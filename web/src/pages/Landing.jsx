@@ -13,8 +13,10 @@ import {
   Users,
   Zap,
   CheckCircle2,
+  Pencil,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import {
   AMP_VALUES,
   ACTIVITIES_SHOWCASE,
@@ -62,6 +64,8 @@ const VALUE_ICONS = {
 };
 
 export default function Landing() {
+  const { isAdmin, hasRole } = useAuth();
+  const canEditContent = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere');
   const [overview, setOverview] = useState(null);
   const [siteContent, setSiteContent] = useState({});
   const [activeSlide, setActiveSlide] = useState(0);
@@ -148,7 +152,15 @@ export default function Landing() {
         <div className="hero-overlay" aria-hidden="true" />
 
         <div className="container hero-content">
-          <div className="eyebrow">Association Montpellier Parkour - Affiliée FPK</div>
+          <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <div className="eyebrow">Association Montpellier Parkour - Affiliée FPK</div>
+            {canEditContent && (
+              <Link to="/admin?tab=content" className="admin-inline-edit-btn">
+                <Pencil size={13} />
+                <span>Éditer cette section</span>
+              </Link>
+            )}
+          </div>
           <h1 className="display-xl mt-2" style={{ maxWidth: 920 }}>
             {siteContent.hero_title ? (
               siteContent.hero_title
@@ -346,10 +358,18 @@ export default function Landing() {
               <div className="eyebrow">Sur le Terrain</div>
               <h2 className="display-lg mt-1">Cours, Initiations &amp; Démonstrations</h2>
             </div>
-            <Link to="/association" className="btn btn-outline-dark">
-              <span>Découvrir l’équipe</span>
-              <ArrowRight size={16} />
-            </Link>
+            <div className="flex-row" style={{ gap: 10 }}>
+              {canEditContent && (
+                <Link to="/admin?tab=content" className="admin-inline-edit-btn">
+                  <Pencil size={13} />
+                  <span>Éditer cette section</span>
+                </Link>
+              )}
+              <Link to="/association" className="btn btn-outline-dark">
+                <span>Découvrir l’équipe</span>
+                <ArrowRight size={16} />
+              </Link>
+            </div>
           </div>
 
           <div className="grid grid-3">

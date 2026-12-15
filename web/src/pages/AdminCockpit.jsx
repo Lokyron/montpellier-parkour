@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   Users,
@@ -133,13 +134,20 @@ function toLocalIso(date) {
 export default function AdminCockpit() {
   const { user } = useAuth();
   const role = user?.role || 'membre';
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const allowedTabs = useMemo(
     () => ADMIN_TABS.filter((t) => t.roles.includes(role)),
     [role]
   );
 
-  const [activeTab, setActiveTab] = useState(() => allowedTabs[0]?.id || 'planning');
+  const [activeTab, setActiveTab] = useState(() => {
+    const requested = searchParams.get('tab');
+    if (requested && allowedTabs.some((t) => t.id === requested)) {
+      return requested;
+    }
+    return allowedTabs[0]?.id || 'planning';
+  });
   const [feedback, setFeedback] = useState({ type: '', text: '' });
   const [loading, setLoading] = useState(false);
 
@@ -201,6 +209,9 @@ export default function AdminCockpit() {
     image_url: '',
   });
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [editProductModal, setEditProductModal] = useState(null);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [deletingProductId, setDeletingProductId] = useState(null);
 
   const [promos, setPromos] = useState([]);
   const [promoForm, setPromoForm] = useState({
@@ -268,10 +279,17 @@ export default function AdminCockpit() {
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
+    const requested = searchParams.get('tab');
+    if (requested && allowedTabs.some((t) => t.id === requested)) {
+      if (requested !== activeTab) {
+        setActiveTab(requested);
+      }
+      return;
+    }
     if (!allowedTabs.some((t) => t.id === activeTab) && allowedTabs.length > 0) {
       setActiveTab(allowedTabs[0].id);
     }
-  }, [allowedTabs, activeTab]);
+  }, [allowedTabs, activeTab, searchParams]);
 
   const loadTabData = useCallback(async (tabId) => {
     setLoading(true);
@@ -756,6 +774,70 @@ export default function AdminCockpit() {
     }
   };
 
+  const openEditProductModal = (product) => {
+    setEditProductModal({
+      id: product.id,
+      name: product.name || '',
+      description: product.description || '',
+      price_eur: ((Number(product.price_cents) || 0) / 100).toFixed(2),
+      image_url: product.image_url || '',
+      active: Number(product.active) !== 0,
+      variants: (product.variants || []).map((v) => ({
+        id: v.id,
+        label: v.label || '',
+        stock: Number(v.stock ?? 0),
+      })),
+    });
+  };
+
+  const handleSaveProductEdit = async (e) => {
+    e.preventDefault();
+    if (!editProductModal) return;
+    setSavingProduct(true);
+    try {
+      await api.put(`/api/admin/products/${editProductModal.id}`, {
+        name: editProductModal.name.trim(),
+        description: editProductModal.description?.trim() || null,
+        price_cents: Math.max(0, Math.round(Number(editProductModal.price_eur || 0) * 100)),
+        image_url: editProductModal.image_url?.trim() || null,
+        active: Boolean(editProductModal.active),
+        variants: editProductModal.variants
+          .filter((v) => v.id || v.label.trim())
+          .map((v) => ({
+            ...(v.id ? { id: v.id } : {}),
+            label: v.label.trim(),
+            stock: Math.max(0, Math.round(Number(v.stock ?? 0))),
+          })),
+      });
+      setFeedback({ type: 'success', text: `Produit "${editProductModal.name}" mis à jour.` });
+      setEditProductModal(null);
+      await loadTabData('shop');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message });
+    } finally {
+      setSavingProduct(false);
+    }
+  };
+
+  const handleDeleteProduct = async (productId, productName) => {
+    if (!window.confirm(`Supprimer le produit "${productName}" du catalogue ?`)) return;
+    setDeletingProductId(productId);
+    try {
+      const res = await api.delete(`/api/admin/products/${productId}`);
+      setFeedback({
+        type: 'success',
+        text: res?.archived
+          ? `Produit "${productName}" archivé (des commandes y sont liées).`
+          : `Produit "${productName}" supprimé définitivement.`,
+      });
+      await loadTabData('shop');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message });
+    } finally {
+      setDeletingProductId(null);
+    }
+  };
+
   const handleOrderStatus = async (orderId, status) => {
     try {
       await api.put(`/api/admin/orders/${orderId}/status`, { status });
@@ -967,6 +1049,7 @@ export default function AdminCockpit() {
       activeTab={activeTab}
       onTabChange={(tabId) => {
         setActiveTab(tabId);
+        setSearchParams({ tab: tabId }, { replace: true });
         setFeedback({ type: '', text: '' });
       }}
       statusIndicator={
@@ -1016,47 +1099,6 @@ export default function AdminCockpit() {
           ['draft', 'pending_docs', 'pending_payment'].includes(d.status)
         );
         const upcomingPaidEvents = events.filter((ev) => Number(ev.active) !== 0);
-
-        const planningWeekMeta = useMemo(() => {
-    const todayIso = toLocalIso(new Date());
-    const byDate = new Map();
-    for (const s of sessions) {
-      const key = (s.session_date || '').slice(0, 10);
-      if (!key) continue;
-      if (!byDate.has(key)) byDate.set(key, []);
-      byDate.get(key).push(s);
-    }
-    const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-    const days = [];
-    for (let i = 0; i < 7; i += 1) {
-      const d = new Date(planningWeekStart);
-      d.setDate(planningWeekStart.getDate() + i);
-      const iso = toLocalIso(d);
-      days.push({
-        iso,
-        dayShort: dayNames[i],
-        dayNum: d.getDate(),
-        monthShort: d.toLocaleDateString('fr-FR', { month: 'short' }),
-        isToday: iso === todayIso,
-        sessions: byDate.get(iso) || [],
-      });
-    }
-    const endDay = new Date(planningWeekStart);
-    endDay.setDate(planningWeekStart.getDate() + 6);
-    const startLabel = planningWeekStart.toLocaleDateString('fr-FR', {
-      day: 'numeric',
-      month: 'short',
-    });
-    const endLabel = endDay.toLocaleDateString('fr-FR', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-    return {
-      days,
-      rangeLabel: `Semaine du ${startLabel} au ${endLabel}`,
-    };
-  }, [planningWeekStart, sessions]);
 
   return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -1506,46 +1548,6 @@ export default function AdminCockpit() {
                 priceEuros: ((Number(g.annual_price_cents) || 0) / 100).toFixed(2),
                 description: g.description || '',
               };
-              const planningWeekMeta = useMemo(() => {
-    const todayIso = toLocalIso(new Date());
-    const byDate = new Map();
-    for (const s of sessions) {
-      const key = (s.session_date || '').slice(0, 10);
-      if (!key) continue;
-      if (!byDate.has(key)) byDate.set(key, []);
-      byDate.get(key).push(s);
-    }
-    const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-    const days = [];
-    for (let i = 0; i < 7; i += 1) {
-      const d = new Date(planningWeekStart);
-      d.setDate(planningWeekStart.getDate() + i);
-      const iso = toLocalIso(d);
-      days.push({
-        iso,
-        dayShort: dayNames[i],
-        dayNum: d.getDate(),
-        monthShort: d.toLocaleDateString('fr-FR', { month: 'short' }),
-        isToday: iso === todayIso,
-        sessions: byDate.get(iso) || [],
-      });
-    }
-    const endDay = new Date(planningWeekStart);
-    endDay.setDate(planningWeekStart.getDate() + 6);
-    const startLabel = planningWeekStart.toLocaleDateString('fr-FR', {
-      day: 'numeric',
-      month: 'short',
-    });
-    const endLabel = endDay.toLocaleDateString('fr-FR', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-    return {
-      days,
-      rangeLabel: `Semaine du ${startLabel} au ${endLabel}`,
-    };
-  }, [planningWeekStart, sessions]);
 
   return (
                 <div key={g.id} className="card">
@@ -2617,7 +2619,7 @@ export default function AdminCockpit() {
                             <span className="font-mono" style={{ fontWeight: 700 }}>{formatEuros(p.price_cents)}</span>
                           </div>
                           <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                            {p.category}
+                            {p.category} {Number(p.active) === 0 ? '• Inactif' : ''}
                           </div>
                         </div>
                       </div>
@@ -2632,6 +2634,26 @@ export default function AdminCockpit() {
                             {v.label}: {v.stock}
                           </span>
                         ))}
+                      </div>
+                      <div className="flex-row" style={{ gap: 8, marginTop: 'auto', paddingTop: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-light"
+                          onClick={() => openEditProductModal(p)}
+                        >
+                          <Pencil size={13} />
+                          <span>Modifier</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-light"
+                          style={{ color: 'var(--danger)' }}
+                          disabled={deletingProductId === p.id}
+                          onClick={() => handleDeleteProduct(p.id, p.name)}
+                        >
+                          <Trash2 size={13} />
+                          <span>{deletingProductId === p.id ? '...' : 'Supprimer'}</span>
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -3667,6 +3689,207 @@ export default function AdminCockpit() {
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {editProductModal && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card modal-card--wide">
+            <div className="modal-card__head">
+              <div>
+                <h2 className="display-md" style={{ fontSize: '1.2rem' }}>
+                  Modifier le produit #{editProductModal.id}
+                </h2>
+                <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.86rem' }}>
+                  Mettez à jour la fiche produit, la photo et les stocks par variante.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-light"
+                onClick={() => setEditProductModal(null)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveProductEdit}
+              style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}
+            >
+              <div className="grid grid-2" style={{ gap: 12 }}>
+                <label className="field">
+                  <span className="field-label">Nom du produit</span>
+                  <input
+                    className="input"
+                    required
+                    value={editProductModal.name}
+                    onChange={(e) =>
+                      setEditProductModal((p) => ({ ...p, name: e.target.value }))
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Prix (€)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className="input"
+                    required
+                    value={editProductModal.price_eur}
+                    onChange={(e) =>
+                      setEditProductModal((p) => ({ ...p, price_eur: e.target.value }))
+                    }
+                  />
+                </label>
+              </div>
+
+              <label className="field">
+                <span className="field-label">Description</span>
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  value={editProductModal.description}
+                  onChange={(e) =>
+                    setEditProductModal((p) => ({ ...p, description: e.target.value }))
+                  }
+                />
+              </label>
+
+              <div className="field">
+                <span className="field-label">Photo (URL ou Upload)</span>
+                <div className="flex-row" style={{ gap: 8 }}>
+                  <input
+                    className="input font-mono"
+                    placeholder="/api/public/media/... ou /assets/..."
+                    value={editProductModal.image_url}
+                    onChange={(e) =>
+                      setEditProductModal((p) => ({ ...p, image_url: e.target.value }))
+                    }
+                  />
+                  <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                    <Upload size={14} />
+                    <span>{uploadingMedia ? '...' : 'Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const url = await uploadMediaFile(file);
+                        if (url) setEditProductModal((p) => ({ ...p, image_url: url }));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                {editProductModal.image_url && (
+                  <div
+                    className="mt-1"
+                    style={{
+                      height: 96,
+                      borderRadius: 'var(--radius)',
+                      overflow: 'hidden',
+                      border: '1px solid var(--border-light)',
+                    }}
+                  >
+                    <img
+                      src={editProductModal.image_url}
+                      alt={editProductModal.name}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.9rem' }}>
+                <input
+                  type="checkbox"
+                  checked={editProductModal.active}
+                  onChange={(e) =>
+                    setEditProductModal((p) => ({ ...p, active: e.target.checked }))
+                  }
+                />
+                <span>Produit actif (visible dans la boutique publique)</span>
+              </label>
+
+              <div className="card card-offwhite" style={{ padding: 12 }}>
+                <div className="flex-between mb-2">
+                  <span className="field-label" style={{ marginBottom: 0 }}>
+                    Variantes & Stocks
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light"
+                    onClick={() =>
+                      setEditProductModal((p) => ({
+                        ...p,
+                        variants: [...p.variants, { label: '', stock: 0 }],
+                      }))
+                    }
+                  >
+                    <Plus size={13} />
+                    <span>Ajouter une variante</span>
+                  </button>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {editProductModal.variants.map((v, idx) => (
+                    <div
+                      key={v.id || `new-${idx}`}
+                      className="grid"
+                      style={{ gridTemplateColumns: '1fr 120px', gap: 8, alignItems: 'center' }}
+                    >
+                      <input
+                        className="input"
+                        placeholder="Libellé (ex: M, L, Unique)"
+                        value={v.label}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditProductModal((p) => ({
+                            ...p,
+                            variants: p.variants.map((item, i) =>
+                              i === idx ? { ...item, label: val } : item
+                            ),
+                          }));
+                        }}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        className="input font-mono"
+                        value={v.stock}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditProductModal((p) => ({
+                            ...p,
+                            variants: p.variants.map((item, i) =>
+                              i === idx ? { ...item, stock: val } : item
+                            ),
+                          }));
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex-between mt-1">
+                <button
+                  type="button"
+                  className="btn btn-outline-light"
+                  onClick={() => setEditProductModal(null)}
+                >
+                  Annuler
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingProduct}>
+                  <Save size={15} />
+                  <span>{savingProduct ? 'Enregistrement...' : 'Enregistrer'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

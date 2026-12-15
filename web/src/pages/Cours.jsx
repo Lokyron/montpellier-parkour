@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { Calendar, Clock, MapPin, Check, ArrowRight, Info, Tag } from 'lucide-react';
+import { Calendar, Clock, MapPin, Check, ArrowRight, Info, Tag, Pencil } from 'lucide-react';
 import { COURSE_GROUPS, INCLUDED_KIT, OFFICIAL_ASSETS } from '../data/ampData';
+import { useAuth } from '../context/AuthContext';
 
 function CourseColumn({ indexLabel, categoryTitle, subtitle, priceLabel, groups, anchorId }) {
   return (
@@ -89,6 +90,8 @@ function CourseColumn({ indexLabel, categoryTitle, subtitle, priceLabel, groups,
 }
 
 export default function Cours() {
+  const { isAdmin, hasRole } = useAuth();
+  const canEditPricing = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere');
   const youthGroups = COURSE_GROUPS.filter((g) => g.ageCategory === '10-14 ans');
   const adultGroups = COURSE_GROUPS.filter((g) => g.ageCategory === '+15 ans');
 
@@ -96,7 +99,15 @@ export default function Cours() {
     <>
       <section className="page-hero" style={{ padding: '44px 0 38px' }}>
         <div className="container">
-          <div className="eyebrow">Saison Sportive - Montpellier</div>
+          <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <div className="eyebrow">Saison Sportive - Montpellier</div>
+            {canEditPricing && (
+              <Link to="/admin?tab=pricing" className="admin-inline-edit-btn">
+                <Pencil size={13} />
+                <span>Éditer cette section</span>
+              </Link>
+            )}
+          </div>
           <h1 className="display-xl mt-1">Cours &amp; Tarifs</h1>
           <p className="page-hero__lead" style={{ marginTop: 10 }}>
             Deux entraînements par semaine par groupe, encadrés par nos bénévoles diplômés FPK.

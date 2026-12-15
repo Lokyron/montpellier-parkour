@@ -1,13 +1,25 @@
 import { Link } from 'react-router-dom';
-import { Shield, Users, MapPin, Compass, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Shield, Users, MapPin, Compass, ArrowRight, CheckCircle2, Pencil } from 'lucide-react';
 import { AMP_VALUES, TEAM_ROSTER, MONTPELLIER_SPOTS, OFFICIAL_ASSETS } from '../data/ampData';
+import { useAuth } from '../context/AuthContext';
 
 export default function Association() {
+  const { isAdmin, hasRole } = useAuth();
+  const canEditContent = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere');
+
   return (
     <>
       <section className="page-hero">
         <div className="container">
-          <div className="eyebrow">Fondée en 2009 - 100 % Bénévole</div>
+          <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <div className="eyebrow">Fondée en 2009 - 100 % Bénévole</div>
+            {canEditContent && (
+              <Link to="/admin?tab=content" className="admin-inline-edit-btn">
+                <Pencil size={13} />
+                <span>Éditer cette section</span>
+              </Link>
+            )}
+          </div>
           <h1 className="display-xl mt-2">L’Association AMP</h1>
           <p className="page-hero__lead">
             Montpellier Parkour (AMP) est une association loi 1901 dédiée à la pratique et à la

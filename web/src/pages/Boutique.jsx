@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ShoppingBag, MapPin, ArrowRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ShoppingBag, MapPin, ArrowRight, Pencil } from 'lucide-react';
 import { api } from '../lib/api';
 import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
 import { FALLBACK_PRODUCTS } from '../data/ampData';
 
 export default function Boutique() {
+  const { isAdmin, hasRole } = useAuth();
+  const canEditShop = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere');
   const { addShopItem, openDrawer, itemCount, totalCents } = useCart();
   const [products, setProducts] = useState(FALLBACK_PRODUCTS);
   const [selectedVariants, setSelectedVariants] = useState({});
@@ -75,7 +79,15 @@ export default function Boutique() {
     <>
       <section className="page-hero">
         <div className="container">
-          <div className="eyebrow">Équipement Officiel AMP</div>
+          <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <div className="eyebrow">Équipement Officiel AMP</div>
+            {canEditShop && (
+              <Link to="/admin?tab=shop" className="admin-inline-edit-btn">
+                <Pencil size={13} />
+                <span>Éditer cette section</span>
+              </Link>
+            )}
+          </div>
           <h1 className="display-xl mt-2">Boutique</h1>
           <p className="page-hero__lead">
             Textile technique et accessoires aux couleurs de Montpellier Parkour. Stocks suivis en

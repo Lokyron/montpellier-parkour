@@ -1814,3 +1814,29 @@ h4,
   color: var(--text-on-dark);
   border-color: var(--bg-obsidian);
 }
+
+/* Discreet Admin Inline Edit Pill */
+.admin-inline-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: rgba(9, 10, 15, 0.88);
+  color: var(--accent);
+  border: 1px solid rgba(0, 180, 240, 0.45);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  backdrop-filter: blur(6px);
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), transform 0.15s var(--ease);
+}
+
+.admin-inline-edit-btn:hover {
+  background-color: var(--accent);
+  color: var(--bg-obsidian);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}

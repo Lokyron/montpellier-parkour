@@ -730,6 +730,12 @@ router.put(
             db.prepare(
               'UPDATE product_variants SET stock = ?, label = COALESCE(?, label) WHERE id = ? AND product_id = ?'
             ).run(stock, v.label || null, Number(v.id), productId);
+          } else if (v.label && String(v.label).trim()) {
+            const stock = Math.max(0, Math.round(Number(v.stock ?? 0)));
+            const sku = `${existing.slug}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
+            db.prepare(
+              'INSERT INTO product_variants (product_id, label, sku, stock) VALUES (?, ?, ?, ?)'
+            ).run(productId, String(v.label).trim(), sku, stock);
           }
         }
       }
@@ -742,6 +748,36 @@ router.put(
       .prepare('SELECT * FROM product_variants WHERE product_id = ? ORDER BY id ASC')
       .all(productId);
     res.json({ product: { ...updated, variants } });
+  })
+);
+
+router.delete(
+  '/products/:id',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const productId = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
+    if (!existing) {
+      throw new AppError(404, 'Produit introuvable.');
+    }
+
+    const orderCount = db
+      .prepare('SELECT COUNT(*) AS c FROM order_items WHERE product_id = ?')
+      .get(productId).c;
+
+    if (orderCount > 0) {
+      db.prepare('UPDATE products SET active = 0 WHERE id = ?').run(productId);
+      return res.json({ ok: true, archived: true });
+    }
+
+    const tx = db.transaction(() => {
+      db.prepare('DELETE FROM product_variants WHERE product_id = ?').run(productId);
+      db.prepare('DELETE FROM products WHERE id = ?').run(productId);
+    });
+    tx();
+
+    return res.json({ ok: true, archived: false });
   })
 );
 
