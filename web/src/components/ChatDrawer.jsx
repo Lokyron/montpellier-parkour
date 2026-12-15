@@ -416,11 +416,11 @@ export default function ChatDrawer({ isOpen, onClose, onUnreadChange }) {
               <button
                 type="button"
                 className="btn btn-sm btn-outline-light chat-mobile-back"
-                style={{ padding: '4px 8px' }}
                 onClick={() => setMobileShowThread(false)}
                 aria-label="Retour aux canaux"
               >
                 <ChevronLeft size={16} />
+                <span>Canaux</span>
               </button>
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

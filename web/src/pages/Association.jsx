@@ -109,7 +109,7 @@ export default function Association() {
             </div>
           </div>
 
-          <div className="grid mt-4" style={{ gridTemplateColumns: '1.35fr 1fr', gap: 20 }}>
+          <div className="grid gallery-asymmetric-2 mt-4" style={{ gap: 20 }}>
             <div
               className="img-zoom-wrap"
               style={{

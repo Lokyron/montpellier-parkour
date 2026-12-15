@@ -2154,7 +2154,7 @@ export default function AdminCockpit() {
                 )}
               </div>
 
-              <div className="grid" style={{ gridTemplateColumns: 'minmax(300px, 1fr) minmax(0, 1.5fr)', gap: 24, alignItems: 'start' }}>
+              <div className="grid split-admin-grid" style={{ gap: 24, alignItems: 'start' }}>
                 <form
                   onSubmit={handleCreateEvent}
                   className="card card-offwhite"
@@ -2439,7 +2439,7 @@ export default function AdminCockpit() {
           {/* TAB: SHOP & ORDERS */}
           {activeTab === 'shop' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-              <div className="grid" style={{ gridTemplateColumns: 'minmax(280px, 1fr) minmax(0, 1.6fr)', gap: 24, alignItems: 'start' }}>
+              <div className="grid split-admin-grid" style={{ gap: 24, alignItems: 'start' }}>
                 <form
                   onSubmit={handleCreateProduct}
                   className="card card-offwhite"
@@ -2688,7 +2688,7 @@ export default function AdminCockpit() {
 
           {/* TAB: PROMOS & PASS'SPORT */}
           {activeTab === 'promos' && (
-            <div className="grid" style={{ gridTemplateColumns: 'minmax(300px, 1fr) minmax(0, 1.6fr)', gap: 24, alignItems: 'start' }}>
+            <div className="grid split-admin-grid" style={{ gap: 24, alignItems: 'start' }}>
               <form
                 onSubmit={handleCreatePromo}
                 className="card card-offwhite"

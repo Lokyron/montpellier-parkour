@@ -178,9 +178,8 @@ export default function Cours() {
           </div>
 
           <div
-            className="grid"
+            className="grid gallery-asymmetric-3"
             style={{
-              gridTemplateColumns: '1.4fr 1fr 1fr',
               gap: 16,
             }}
           >

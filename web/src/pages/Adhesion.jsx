@@ -417,9 +417,8 @@ export default function Adhesion() {
             </div>
           ) : (
             <div
-              className="grid"
+              className="grid split-aside-grid"
               style={{
-                gridTemplateColumns: 'minmax(0, 1.85fr) minmax(300px, 1fr)',
                 gap: 28,
                 alignItems: 'start',
               }}

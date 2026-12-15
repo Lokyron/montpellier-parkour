@@ -230,7 +230,7 @@ export default function AppShell({
             >
               <Menu size={20} />
             </button>
-            <div>
+            <div style={{ minWidth: 0, flex: 1 }}>
               <h1 className="app-topbar__title">{currentTitle}</h1>
             </div>
           </div>

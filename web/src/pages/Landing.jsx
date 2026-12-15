@@ -176,7 +176,7 @@ export default function Landing() {
               'Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires en extérieur et au Palais Universitaire des sports.'}
           </p>
 
-          <div className="flex-row mt-4">
+          <div className="flex-row hero-cta-row mt-4">
             <Link to="/adhesion" className="btn btn-lg btn-primary">
               <span>Démarrer mon adhésion</span>
               <ArrowRight size={18} />
