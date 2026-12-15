@@ -35,66 +35,77 @@ import {
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import AppShell from '../components/AppShell';
+import { useToast } from '../components/Toast';
 
 const ADMIN_TABS = [
   {
     id: 'overview',
     label: 'Tableau de bord',
     icon: BarChart3,
-    roles: ['super_admin', 'secretaire', 'tresoriere'],
-  },
-  {
-    id: 'pricing',
-    label: 'Tarifs & Réglages',
-    icon: Sliders,
+    group: 'Opérations',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
     id: 'planning',
     label: 'Planning & Appel',
     icon: Calendar,
+    group: 'Opérations',
     roles: ['super_admin', 'secretaire', 'encadrant'],
+  },
+  {
+    id: 'events',
+    label: 'Événements & Check-in',
+    icon: Ticket,
+    group: 'Opérations',
+    roles: ['super_admin', 'secretaire'],
   },
   {
     id: 'dossiers',
     label: 'Dossiers & Pièces',
     icon: FileCheck2,
+    group: 'Adhérents',
     roles: ['super_admin', 'secretaire'],
   },
   {
     id: 'members',
     label: 'Membres & Rôles',
     icon: Users,
+    group: 'Adhérents',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
-    id: 'events',
-    label: 'Événements & Check-in',
-    icon: Ticket,
-    roles: ['super_admin', 'secretaire'],
+    id: 'pricing',
+    label: 'Tarifs & Réglages',
+    icon: Sliders,
+    group: 'Offre & Boutique',
+    roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
     id: 'shop',
     label: 'Boutique & Commandes',
     icon: ShoppingBag,
+    group: 'Offre & Boutique',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
     id: 'promos',
     label: "Promos & Pass'Sport",
     icon: Tag,
+    group: 'Offre & Boutique',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
-  },
-  {
-    id: 'brevo',
-    label: 'Brevo & RGPD',
-    icon: Mail,
-    roles: ['super_admin', 'secretaire'],
   },
   {
     id: 'content',
     label: 'Contenu & Photos',
     icon: Image,
+    group: 'Contenu & Système',
+    roles: ['super_admin', 'secretaire'],
+  },
+  {
+    id: 'brevo',
+    label: 'Brevo & RGPD',
+    icon: Mail,
+    group: 'Contenu & Système',
     roles: ['super_admin', 'secretaire'],
   },
 ];
@@ -133,6 +144,7 @@ function toLocalIso(date) {
 
 export default function AdminCockpit() {
   const { user } = useAuth();
+  const toast = useToast();
   const role = user?.role || 'membre';
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -148,7 +160,18 @@ export default function AdminCockpit() {
     }
     return allowedTabs[0]?.id || 'planning';
   });
-  const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const [feedback, setFeedbackState] = useState({ type: '', text: '' });
+  const setFeedback = useCallback(
+    (next) => {
+      setFeedbackState(next);
+      if (!next?.text) return;
+      if (next.type === 'success') toast.ok(next.text);
+      else if (next.type === 'danger') toast.error(next.text);
+      else if (next.type === 'warning') toast.warn(next.text);
+      else toast.info(next.text);
+    },
+    [toast]
+  );
   const [loading, setLoading] = useState(false);
 
   // Data states
@@ -745,6 +768,7 @@ export default function AdminCockpit() {
       });
       setCheckinResult(res);
       setCheckinCode('');
+      toast.ok('Check-in billet validé.');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }

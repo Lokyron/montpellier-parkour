@@ -28,15 +28,16 @@ import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import AppShell from '../components/AppShell';
+import { useToast } from '../components/Toast';
 
-const TABS = [
-  { id: 'overview', label: 'Tableau de bord', icon: LayoutDashboard },
-  { id: 'calendar', label: 'Calendrier & Entraînements', icon: Calendar },
-  { id: 'membership', label: 'Mon Adhésion & Aides', icon: FileCheck2 },
-  { id: 'minors', label: 'Mes Mineurs', icon: Users },
-  { id: 'tickets', label: 'Mes Billets (QR)', icon: Ticket },
-  { id: 'orders', label: 'Mes Commandes', icon: ShoppingBag },
-  { id: 'security', label: 'Sécurité (2FA)', icon: ShieldCheck },
+const MEMBER_TABS = [
+  { id: 'overview', label: 'Tableau de bord', icon: LayoutDashboard, group: 'Mon Espace' },
+  { id: 'membership', label: 'Mon Adhésion & Aides', icon: FileCheck2, group: 'Mon Espace' },
+  { id: 'minors', label: 'Mes Mineurs', icon: Users, group: 'Mon Espace' },
+  { id: 'calendar', label: 'Calendrier & Entraînements', icon: Calendar, group: 'Activités & Boutique' },
+  { id: 'tickets', label: 'Mes Billets (QR)', icon: Ticket, group: 'Activités & Boutique' },
+  { id: 'orders', label: 'Mes Commandes', icon: ShoppingBag, group: 'Activités & Boutique' },
+  { id: 'security', label: 'Sécurité (2FA)', icon: ShieldCheck, group: 'Compte' },
 ];
 
 const LEGACY_TAB_MAP = {
@@ -97,11 +98,12 @@ function toLocalIso(date) {
 
 export default function MemberPortal() {
   const { user, refresh: refreshAuth } = useAuth();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab') || 'overview';
   const mappedTab = LEGACY_TAB_MAP[rawTab] || rawTab;
   const [activeTab, setActiveTab] = useState(
-    TABS.some((t) => t.id === mappedTab) ? mappedTab : 'overview'
+    MEMBER_TABS.some((t) => t.id === mappedTab) ? mappedTab : 'overview'
   );
   const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(new Date()));
   const [groupFilter, setGroupFilter] = useState('all');
@@ -120,6 +122,18 @@ export default function MemberPortal() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+
+  const notify = useCallback(
+    (next) => {
+      setFeedback(next);
+      if (!next?.text) return;
+      if (next.type === 'success') toast.ok(next.text);
+      else if (next.type === 'danger') toast.error(next.text);
+      else if (next.type === 'warning') toast.warn(next.text);
+      else toast.info(next.text);
+    },
+    [toast]
+  );
 
   // Minor form state
   const [minorModalOpen, setMinorModalOpen] = useState(false);
@@ -178,11 +192,11 @@ export default function MemberPortal() {
   useEffect(() => {
     const paymentParam = searchParams.get('payment');
     if (paymentParam === 'success') {
-      setFeedback({ type: 'success', text: 'Paiement confirmé avec succès.' });
+      notify({ type: 'success', text: 'Paiement confirmé avec succès.' });
     } else if (paymentParam === 'cancelled') {
-      setFeedback({ type: 'danger', text: 'Le paiement a été annulé.' });
+      notify({ type: 'danger', text: 'Le paiement a été annulé.' });
     }
-  }, [searchParams]);
+  }, [searchParams, notify]);
 
   const switchTab = (tabId) => {
     setActiveTab(tabId);
@@ -317,7 +331,7 @@ export default function MemberPortal() {
 
   const shellTabs = useMemo(
     () =>
-      TABS.map((t) =>
+      MEMBER_TABS.map((t) =>
         t.id === 'membership' && pendingDocsCount > 0
           ? { ...t, badge: pendingDocsCount }
           : t
@@ -349,15 +363,15 @@ export default function MemberPortal() {
     try {
       if (editingMinor) {
         await api.put(`/api/minors/${editingMinor.id}`, minorForm);
-        setFeedback({ type: 'success', text: 'Profil mineur mis à jour.' });
+        notify({ type: 'success', text: 'Profil mineur mis à jour.' });
       } else {
         await api.post('/api/minors', minorForm);
-        setFeedback({ type: 'success', text: 'Profil mineur ajouté.' });
+        notify({ type: 'success', text: 'Profil mineur ajouté.' });
       }
       setMinorModalOpen(false);
       await loadAll();
     } catch (err) {
-      setFeedback({ type: 'danger', text: err.message || 'Erreur lors de l’enregistrement.' });
+      notify({ type: 'danger', text: err.message || 'Erreur lors de l’enregistrement.' });
     } finally {
       setSavingMinor(false);
     }
@@ -367,10 +381,10 @@ export default function MemberPortal() {
     setFeedback({ type: '', text: '' });
     try {
       await api.del(`/api/minors/${minorId}`);
-      setFeedback({ type: 'success', text: 'Profil mineur supprimé.' });
+      notify({ type: 'success', text: 'Profil mineur supprimé.' });
       await loadAll();
     } catch (err) {
-      setFeedback({ type: 'danger', text: err.message || 'Suppression impossible.' });
+      notify({ type: 'danger', text: err.message || 'Suppression impossible.' });
     }
   };
 
@@ -386,10 +400,10 @@ export default function MemberPortal() {
       formData.append('doc_type', docType);
       formData.append('file', file);
       await api.post('/api/documents/upload', formData);
-      setFeedback({ type: 'success', text: 'Document transmis et en attente de validation.' });
+      notify({ type: 'success', text: 'Document transmis et en attente de validation.' });
       await loadAll();
     } catch (err) {
-      setFeedback({ type: 'danger', text: err.message || 'Échec de l’envoi du document.' });
+      notify({ type: 'danger', text: err.message || 'Échec de l’envoi du document.' });
     } finally {
       setUploadingKey('');
     }
@@ -402,7 +416,7 @@ export default function MemberPortal() {
     try {
       const res = await api.post(`/api/memberships/${membership.id}/checkout`);
       if (res?.activated || res?.mode === 'free') {
-        setFeedback({ type: 'success', text: 'Adhésion activée !' });
+        notify({ type: 'success', text: 'Adhésion activée !' });
         await loadAll();
         return;
       }
@@ -419,7 +433,7 @@ export default function MemberPortal() {
         window.location.href = res.checkoutUrl;
       }
     } catch (err) {
-      setFeedback({ type: 'danger', text: err.message || 'Erreur lors du paiement.' });
+      notify({ type: 'danger', text: err.message || 'Erreur lors du paiement.' });
     } finally {
       setCheckoutBusyId(null);
     }
@@ -434,10 +448,10 @@ export default function MemberPortal() {
         entity_id: paymentInfo.entityId,
       });
       setDemoPendingPayment(null);
-      setFeedback({ type: 'success', text: 'Paiement démo confirmé et validé !' });
+      notify({ type: 'success', text: 'Paiement démo confirmé et validé !' });
       await loadAll();
     } catch (err) {
-      setFeedback({ type: 'danger', text: err.message || 'Erreur lors de la confirmation démo.' });
+      notify({ type: 'danger', text: err.message || 'Erreur lors de la confirmation démo.' });
     }
   };
 
@@ -450,7 +464,7 @@ export default function MemberPortal() {
       setTwoFaSetup(res);
       setTwoFaCode('');
     } catch (err) {
-      setFeedback({ type: 'danger', text: err.message || 'Erreur initialisation 2FA.' });
+      notify({ type: 'danger', text: err.message || 'Erreur initialisation 2FA.' });
     } finally {
       setTwoFaBusy(false);
     }
@@ -465,9 +479,9 @@ export default function MemberPortal() {
       setTwoFaSetup(null);
       setTwoFaCode('');
       await refreshAuth();
-      setFeedback({ type: 'success', text: 'Double authentification (2FA) activée.' });
+      notify({ type: 'success', text: 'Double authentification (2FA) activée.' });
     } catch (err) {
-      setFeedback({ type: 'danger', text: err.message || 'Code TOTP invalide.' });
+      notify({ type: 'danger', text: err.message || 'Code TOTP invalide.' });
     } finally {
       setTwoFaBusy(false);
     }
@@ -485,9 +499,9 @@ export default function MemberPortal() {
       setDisablePassword('');
       setDisableCode('');
       await refreshAuth();
-      setFeedback({ type: 'success', text: 'Double authentification désactivée.' });
+      notify({ type: 'success', text: 'Double authentification désactivée.' });
     } catch (err) {
-      setFeedback({ type: 'danger', text: err.message || 'Impossible de désactiver la 2FA.' });
+      notify({ type: 'danger', text: err.message || 'Impossible de désactiver la 2FA.' });
     } finally {
       setTwoFaBusy(false);
     }

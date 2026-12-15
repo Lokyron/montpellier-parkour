@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -18,6 +18,15 @@ const ROLE_LABELS = {
   encadrant: 'Encadrant',
   membre: 'Adhérent',
 };
+
+function getInitials(firstName, lastName, email) {
+  const f = (firstName || '').trim();
+  const l = (lastName || '').trim();
+  if (f && l) return `${f[0]}${l[0]}`.toUpperCase();
+  if (f) return f.slice(0, 2).toUpperCase();
+  if (email) return email.slice(0, 2).toUpperCase();
+  return 'MP';
+}
 
 export default function AppShell({
   mode = 'member',
@@ -40,7 +49,23 @@ export default function AppShell({
     [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() ||
     user?.email ||
     'Utilisateur';
+  const initials = getInitials(user?.firstName, user?.lastName, user?.email);
   const roleLabel = ROLE_LABELS[user?.role] || user?.role || 'Adhérent';
+
+  const groupedTabs = useMemo(() => {
+    const groups = [];
+    const map = new Map();
+    for (const tab of tabs) {
+      const key = tab.group || '__ungrouped__';
+      if (!map.has(key)) {
+        const entry = { label: tab.group || null, items: [] };
+        map.set(key, entry);
+        groups.push(entry);
+      }
+      map.get(key).items.push(tab);
+    }
+    return groups;
+  }, [tabs]);
 
   async function handleLogout() {
     await logout();
@@ -77,34 +102,36 @@ export default function AppShell({
       </div>
 
       <nav className="app-sidebar__nav" aria-label="Navigation espace connecté">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = tab.id === activeTab;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              className={`app-sidebar__tab ${isActive ? 'is-active' : ''}`}
-              onClick={() => handleSelectTab(tab.id)}
-            >
-              <span className="app-sidebar__tab-left">
-                {Icon && <Icon size={17} />}
-                <span>{tab.label}</span>
-              </span>
-              {tab.badge !== undefined && tab.badge !== null && tab.badge !== 0 && (
-                <span className="app-sidebar__tab-badge">{tab.badge}</span>
-              )}
-            </button>
-          );
-        })}
+        {groupedTabs.map((group, idx) => (
+          <div key={group.label || `group-${idx}`} className="app-sidebar__group">
+            {group.label && (
+              <div className="app-sidebar__group-label">{group.label}</div>
+            )}
+            {group.items.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = tab.id === activeTab;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`app-sidebar__tab ${isActive ? 'is-active' : ''}`}
+                  onClick={() => handleSelectTab(tab.id)}
+                >
+                  <span className="app-sidebar__tab-left">
+                    {Icon && <Icon size={17} />}
+                    <span>{tab.label}</span>
+                  </span>
+                  {tab.badge !== undefined && tab.badge !== null && tab.badge !== 0 && (
+                    <span className="app-sidebar__tab-badge">{tab.badge}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       <div className="app-sidebar__footer">
-        <div className="app-sidebar__user">
-          <div className="app-sidebar__user-name">{fullName}</div>
-          <div className="app-sidebar__user-role">{roleLabel}</div>
-        </div>
-
         <div className="app-sidebar__actions">
           {isMemberMode && isAdmin && (
             <Link
@@ -127,7 +154,7 @@ export default function AppShell({
             >
               <span className="flex-row" style={{ gap: 8 }}>
                 <UserCheck size={15} />
-                <span>Espace Membre</span>
+                <span>Vue membre</span>
               </span>
               <ChevronRight size={14} />
             </Link>
@@ -140,19 +167,29 @@ export default function AppShell({
           >
             <span className="flex-row" style={{ gap: 8 }}>
               <ArrowLeft size={15} />
-              <span>Retour au site public</span>
+              <span>Retour au site</span>
             </span>
           </Link>
+        </div>
 
+        <div className="app-sidebar__user-card">
+          <div className="app-sidebar__avatar" aria-hidden="true">
+            {initials}
+          </div>
+          <div className="app-sidebar__user-meta">
+            <div className="app-sidebar__user-name" title={fullName}>
+              {fullName}
+            </div>
+            <div className="app-sidebar__user-role">{roleLabel}</div>
+          </div>
           <button
             type="button"
-            className="app-sidebar__action-link app-sidebar__logout-btn"
+            className="app-sidebar__logout-icon-btn"
             onClick={handleLogout}
+            title="Déconnexion"
+            aria-label="Déconnexion"
           >
-            <span className="flex-row" style={{ gap: 8 }}>
-              <LogOut size={15} />
-              <span>Déconnexion</span>
-            </span>
+            <LogOut size={16} />
           </button>
         </div>
       </div>
