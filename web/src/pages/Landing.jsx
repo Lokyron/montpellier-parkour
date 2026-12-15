@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   MapPin,
   ShieldCheck,
   ShoppingBag,
@@ -21,6 +23,37 @@ import {
   FALLBACK_PRODUCTS,
 } from '../data/ampData';
 
+const DEFAULT_HERO_CAROUSEL = [
+  '/assets/official/hero-parkour.jpg',
+  '/assets/official/groupe-amp.jpg',
+  '/assets/official/activite-cours.jpg',
+];
+
+function parseHeroCarousel(raw) {
+  let list = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      list = raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+  if (!Array.isArray(list)) return DEFAULT_HERO_CAROUSEL;
+  const urls = list
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      if (item && typeof item === 'object') {
+        return (item.url || item.src || item.image_url || item.image || '').trim();
+      }
+      return '';
+    })
+    .filter(Boolean);
+  return urls.length > 0 ? urls : DEFAULT_HERO_CAROUSEL;
+}
+
 const VALUE_ICONS = {
   entraide: Users,
   depassement: Zap,
@@ -30,21 +63,69 @@ const VALUE_ICONS = {
 
 export default function Landing() {
   const [overview, setOverview] = useState(null);
+  const [siteContent, setSiteContent] = useState({});
+  const [activeSlide, setActiveSlide] = useState(0);
 
   useEffect(() => {
     let active = true;
-    api
-      .get('/api/public/overview')
-      .then((data) => {
-        if (active && data) setOverview(data);
-      })
-      .catch(() => {
-        // Fallback data renders seamlessly when API is offline
-      });
+    Promise.allSettled([
+      api.get('/api/public/overview'),
+      api.get('/api/public/site-content'),
+    ]).then(([overviewRes, contentRes]) => {
+      if (!active) return;
+      if (overviewRes.status === 'fulfilled' && overviewRes.value) {
+        setOverview(overviewRes.value);
+      }
+      if (contentRes.status === 'fulfilled' && contentRes.value) {
+        const raw = contentRes.value;
+        const normalized = raw.content && typeof raw.content === 'object' ? raw.content : raw;
+        setSiteContent(normalized || {});
+      }
+    });
     return () => {
       active = false;
     };
   }, []);
+
+  const heroSlides = useMemo(
+    () => parseHeroCarousel(siteContent?.hero_slides || siteContent?.hero_carousel),
+    [siteContent?.hero_slides, siteContent?.hero_carousel]
+  );
+
+  useEffect(() => {
+    if (activeSlide >= heroSlides.length) {
+      setActiveSlide(0);
+    }
+  }, [heroSlides.length, activeSlide]);
+
+  useEffect(() => {
+    if (heroSlides.length <= 1) return undefined;
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % heroSlides.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [heroSlides.length, activeSlide]);
+
+  const goPrevSlide = () => {
+    setActiveSlide((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
+  };
+
+  const goNextSlide = () => {
+    setActiveSlide((prev) => (prev + 1) % heroSlides.length);
+  };
+
+  const activityImages = {
+    cours: siteContent.cours_img || OFFICIAL_ASSETS.activities.cours,
+    initiation: siteContent.initiation_img || OFFICIAL_ASSETS.activities.initiation,
+    demo: siteContent.demo_img || OFFICIAL_ASSETS.activities.demo,
+  };
+
+  const activities = ACTIVITIES_SHOWCASE.map((act) => ({
+    ...act,
+    image: activityImages[act.id] || act.image,
+  }));
+
+  const groupImage = siteContent.groupe_img || OFFICIAL_ASSETS.group;
 
   const nextEvents =
     overview?.events?.length > 0 ? overview.events.slice(0, 3) : FALLBACK_EVENTS.slice(0, 3);
@@ -53,28 +134,34 @@ export default function Landing() {
 
   return (
     <>
-      {/* Hero Section */}
-      <section
-        className="page-hero"
-        style={{
-          padding: '92px 0 78px',
-          position: 'relative',
-          overflow: 'hidden',
-          backgroundImage: `linear-gradient(105deg, rgba(9, 10, 15, 0.94) 0%, rgba(9, 10, 15, 0.82) 55%, rgba(9, 10, 15, 0.68) 100%), url(${OFFICIAL_ASSETS.hero})`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }}
-      >
-        <div className="container" style={{ position: 'relative', zIndex: 1 }}>
+      {/* Hero Section with Dynamic Photo Carousel */}
+      <section className="hero">
+        <div className="hero-carousel" aria-hidden="true">
+          {heroSlides.map((src, idx) => (
+            <div
+              key={`${src}-${idx}`}
+              className={`hero-slide${idx === activeSlide ? ' is-active' : ''}`}
+              style={{ backgroundImage: `url(${src})` }}
+            />
+          ))}
+        </div>
+        <div className="hero-overlay" aria-hidden="true" />
+
+        <div className="container hero-content">
           <div className="eyebrow">Association Montpellier Parkour - Affiliée FPK</div>
           <h1 className="display-xl mt-2" style={{ maxWidth: 920 }}>
-            L’Art du Déplacement.{' '}
-            <span className="text-accent">Sans Artifice.</span>
+            {siteContent.hero_title ? (
+              siteContent.hero_title
+            ) : (
+              <>
+                L’Art du Déplacement.{' '}
+                <span className="text-accent">Sans Artifice.</span>
+              </>
+            )}
           </h1>
           <p className="page-hero__lead">
-            Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une
-            pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires
-            en extérieur et au Palais Universitaire des sports.
+            {siteContent.hero_subtitle ||
+              'Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires en extérieur et au Palais Universitaire des sports.'}
           </p>
 
           <div className="flex-row mt-4">
@@ -89,6 +176,42 @@ export default function Landing() {
               <span>Stages vacances</span>
             </Link>
           </div>
+
+          {heroSlides.length > 1 && (
+            <div className="hero-carousel-controls">
+              <div className="hero-indicators" role="tablist" aria-label="Diapositives du bandeau">
+                {heroSlides.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === activeSlide}
+                    aria-label={`Afficher la photo ${idx + 1}`}
+                    className={`hero-indicator${idx === activeSlide ? ' is-active' : ''}`}
+                    onClick={() => setActiveSlide(idx)}
+                  />
+                ))}
+              </div>
+              <div className="hero-nav-group">
+                <button
+                  type="button"
+                  className="hero-nav-btn"
+                  onClick={goPrevSlide}
+                  aria-label="Photo précédente"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <button
+                  type="button"
+                  className="hero-nav-btn"
+                  onClick={goNextSlide}
+                  aria-label="Photo suivante"
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+            </div>
+          )}
 
           <div
             className="grid grid-4 mt-4"
@@ -230,7 +353,7 @@ export default function Landing() {
           </div>
 
           <div className="grid grid-3">
-            {ACTIVITIES_SHOWCASE.map((act) => (
+            {activities.map((act) => (
               <article
                 key={act.id}
                 className="card card-dark"
@@ -278,7 +401,7 @@ export default function Landing() {
           >
             <div style={{ height: 250, overflow: 'hidden' }}>
               <img
-                src={OFFICIAL_ASSETS.group}
+                src={groupImage}
                 alt="Groupe Association Montpellier Parkour"
                 style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
               />
@@ -440,7 +563,9 @@ export default function Landing() {
             ))}
           </div>
 
-          <div className="flex-between mt-4 mb-3" style={{ paddingTop: 40, borderTop: '1px solid var(--border-light)' }}>
+          <div className="section-divider" />
+
+          <div className="flex-between mb-3">
             <div>
               <div className="eyebrow eyebrow--light">Équipement officiel</div>
               <h2 className="display-lg mt-1">Boutique de l’association</h2>

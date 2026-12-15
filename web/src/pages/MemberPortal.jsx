@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -105,10 +105,17 @@ export default function MemberPortal() {
   );
   const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(new Date()));
   const [groupFilter, setGroupFilter] = useState('all');
+  const [miniCalOpen, setMiniCalOpen] = useState(false);
+  const [miniCalMonth, setMiniCalMonth] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const miniCalRef = useRef(null);
 
   const [minors, setMinors] = useState([]);
   const [memberships, setMemberships] = useState([]);
   const [sessions, setSessions] = useState([]);
+  const [invitedEvents, setInvitedEvents] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -138,13 +145,14 @@ export default function MemberPortal() {
       const [minorsRes, membRes, sessRes, tickRes, ordRes] = await Promise.all([
         api.get('/api/minors').catch(() => ({ minors: [] })),
         api.get('/api/memberships').catch(() => ({ memberships: [] })),
-        api.get('/api/planning/sessions').catch(() => ({ sessions: [] })),
+        api.get('/api/planning/sessions?mine=1').catch(() => ({ sessions: [], invited_events: [] })),
         api.get('/api/tickets/mine').catch(() => ({ tickets: [] })),
         api.get('/api/shop/orders/mine').catch(() => ({ orders: [] })),
       ]);
       setMinors(minorsRes?.minors || []);
       setMemberships(membRes?.memberships || []);
       setSessions(sessRes?.sessions || []);
+      setInvitedEvents(sessRes?.invited_events || []);
       setTickets(tickRes?.tickets || []);
       setOrders(ordRes?.orders || []);
     } finally {
@@ -155,6 +163,17 @@ export default function MemberPortal() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!miniCalOpen) return undefined;
+    const handleOutside = (e) => {
+      if (miniCalRef.current && !miniCalRef.current.contains(e.target)) {
+        setMiniCalOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [miniCalOpen]);
 
   useEffect(() => {
     const paymentParam = searchParams.get('payment');
@@ -255,6 +274,46 @@ export default function MemberPortal() {
       return next;
     });
   };
+
+  const memberActiveGroups = useMemo(() => {
+    const map = new Map();
+    for (const m of memberships) {
+      if (!['active', 'pending_docs', 'pending_payment'].includes(m.status)) continue;
+      if (m.group_id && m.group_name && !map.has(String(m.group_id))) {
+        map.set(String(m.group_id), { id: String(m.group_id), name: m.group_name, status: m.status });
+      }
+    }
+    return Array.from(map.values());
+  }, [memberships]);
+
+  const miniCalCells = useMemo(() => {
+    const year = miniCalMonth.getFullYear();
+    const month = miniCalMonth.getMonth();
+    const firstOfMonth = new Date(year, month, 1);
+    const startOffset = (firstOfMonth.getDay() + 6) % 7; // Monday = 0
+    const gridStart = new Date(year, month, 1 - startOffset);
+
+    const weekStartIso = toLocalIso(weekStart);
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekStart.getDate() + 6);
+    const weekEndIso = toLocalIso(weekEnd);
+
+    const cells = [];
+    for (let i = 0; i < 42; i += 1) {
+      const d = new Date(gridStart);
+      d.setDate(gridStart.getDate() + i);
+      const iso = toLocalIso(d);
+      cells.push({
+        iso,
+        dayNum: d.getDate(),
+        inMonth: d.getMonth() === month,
+        isToday: iso === todayIso,
+        inWeek: iso >= weekStartIso && iso <= weekEndIso,
+        dateObj: d,
+      });
+    }
+    return cells;
+  }, [miniCalMonth, weekStart, todayIso]);
 
   const shellTabs = useMemo(
     () =>
@@ -930,13 +989,22 @@ export default function MemberPortal() {
               {/* TAB 4: CALENDAR & TRAINING (7-Day Week View) */}
               {activeTab === 'calendar' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-                  <div className="flex-between">
+                  <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
                     <div>
                       <h2 className="display-md">Planning de la Semaine</h2>
                       <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
-                        Retrouvez vos créneaux, l’arrêt de tram ou gymnase exact et les notes des encadrants.
+                        Vos créneaux personnalisés, l’arrêt de tram ou gymnase exact et les notes des encadrants.
                       </p>
                     </div>
+                    {memberActiveGroups.length > 0 && (
+                      <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                        {memberActiveGroups.map((g) => (
+                          <span key={g.id} className="badge badge-accent-light">
+                            Groupe actif : {g.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Week Navigation Bar */}
@@ -953,7 +1021,11 @@ export default function MemberPortal() {
                       <button
                         type="button"
                         className="btn btn-sm btn-dark"
-                        onClick={() => setWeekStart(getMondayOfWeek(new Date()))}
+                        onClick={() => {
+                          const now = new Date();
+                          setWeekStart(getMondayOfWeek(now));
+                          setMiniCalMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+                        }}
                       >
                         Aujourd’hui
                       </button>
@@ -965,6 +1037,88 @@ export default function MemberPortal() {
                         <span>Semaine suiv.</span>
                         <ChevronRight size={15} />
                       </button>
+
+                      {/* Mini-Calendar Week Picker Popover */}
+                      <div className="mini-cal-anchor" ref={miniCalRef}>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${miniCalOpen ? 'btn-primary' : 'btn-outline-light'}`}
+                          onClick={() => {
+                            setMiniCalMonth(new Date(weekStart.getFullYear(), weekStart.getMonth(), 1));
+                            setMiniCalOpen((o) => !o);
+                          }}
+                        >
+                          <Calendar size={14} />
+                          <span>Choisir une semaine</span>
+                        </button>
+
+                        {miniCalOpen && (
+                          <div className="mini-cal-popover" role="dialog" aria-label="Sélecteur de semaine">
+                            <div className="mini-cal-head">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-light"
+                                style={{ padding: '4px 8px' }}
+                                onClick={() =>
+                                  setMiniCalMonth(
+                                    (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                                  )
+                                }
+                                aria-label="Mois précédent"
+                              >
+                                <ChevronLeft size={14} />
+                              </button>
+                              <span className="mini-cal-title">
+                                {miniCalMonth.toLocaleDateString('fr-FR', {
+                                  month: 'long',
+                                  year: 'numeric',
+                                })}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-light"
+                                style={{ padding: '4px 8px' }}
+                                onClick={() =>
+                                  setMiniCalMonth(
+                                    (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                                  )
+                                }
+                                aria-label="Mois suivant"
+                              >
+                                <ChevronRight size={14} />
+                              </button>
+                            </div>
+
+                            <div className="mini-cal-grid">
+                              {['Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa', 'Di'].map((dow) => (
+                                <div key={dow} className="mini-cal-dow">
+                                  {dow}
+                                </div>
+                              ))}
+                              {miniCalCells.map((cell) => (
+                                <button
+                                  key={cell.iso}
+                                  type="button"
+                                  className={[
+                                    'mini-cal-day',
+                                    !cell.inMonth ? 'mini-cal-day--muted' : '',
+                                    cell.inWeek ? 'mini-cal-day--in-week' : '',
+                                    cell.isToday ? 'mini-cal-day--today' : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                  onClick={() => {
+                                    setWeekStart(getMondayOfWeek(cell.dateObj));
+                                    setMiniCalOpen(false);
+                                  }}
+                                >
+                                  {cell.dayNum}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <div className="week-nav-group">
@@ -1058,6 +1212,65 @@ export default function MemberPortal() {
                         </div>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Invited Events below the 7-day grid */}
+                  <div className="card card-offwhite">
+                    <div className="flex-between mb-2" style={{ flexWrap: 'wrap', gap: 10 }}>
+                      <div>
+                        <h3 className="display-md" style={{ fontSize: '1.1rem' }}>
+                          Événements &amp; Stages pour vos groupes
+                        </h3>
+                        <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.84rem' }}>
+                          Événements ciblant vos groupes ou auxquels vous êtes inscrit.
+                        </p>
+                      </div>
+                      <Link to="/stages" className="btn btn-sm btn-outline-light">
+                        <Ticket size={14} />
+                        <span>Tous les événements</span>
+                      </Link>
+                    </div>
+
+                    {invitedEvents.length === 0 ? (
+                      <div className="text-muted-light" style={{ fontSize: '0.88rem' }}>
+                        Aucun événement ciblé pour vos groupes actuellement.
+                      </div>
+                    ) : (
+                      <div className="grid grid-2" style={{ gap: 12 }}>
+                        {invitedEvents.map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="card"
+                            style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
+                          >
+                            <div className="flex-between" style={{ gap: 8 }}>
+                              <span className="badge badge-accent-light font-mono" style={{ textTransform: 'uppercase' }}>
+                                {ev.event_type}
+                              </span>
+                              <span className="font-mono text-muted-light" style={{ fontSize: '0.78rem' }}>
+                                {ev.start_date}
+                              </span>
+                            </div>
+                            <strong style={{ fontSize: '0.98rem' }}>{ev.title}</strong>
+                            <div className="flex-row text-muted-light" style={{ fontSize: '0.82rem' }}>
+                              <MapPin size={13} />
+                              <span>{ev.location}</span>
+                            </div>
+                            <div className="flex-between mt-1">
+                              {ev.is_registered ? (
+                                <span className="badge badge-success">Inscrit</span>
+                              ) : (
+                                <span className="badge badge-neutral-light">Ouvert</span>
+                              )}
+                              <Link to="/stages" className="btn btn-sm btn-dark">
+                                <span>Voir / S’inscrire</span>
+                                <ExternalLink size={13} />
+                              </Link>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

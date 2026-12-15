@@ -139,6 +139,7 @@ router.post(
         basePriceCents: totalCents,
         codes: promoCode ? [promoCode] : [],
         allowedKinds: ['promo'],
+        userId: req.user.id,
       });
 
       if (promoCode) {
@@ -152,8 +153,8 @@ router.post(
       const orderInfo = db
         .prepare(
           `INSERT INTO orders
-             (user_id, total_cents, discount_cents, stripe_fee_cents, final_cents, status, pickup_note)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+             (user_id, total_cents, discount_cents, stripe_fee_cents, final_cents, status, pickup_note, promo_code)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           req.user.id,
@@ -162,7 +163,8 @@ router.post(
           pricing.stripe_fee_cents,
           pricing.final_price_cents,
           initialStatus,
-          pickupNote
+          pickupNote,
+          promoCode
         );
 
       const orderId = orderInfo.lastInsertRowid;

@@ -34,11 +34,51 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'valid_from',
       sql: 'ALTER TABLE promo_codes ADD COLUMN valid_from TEXT',
     },
+    {
+      name: 'max_uses_per_user',
+      sql: 'ALTER TABLE promo_codes ADD COLUMN max_uses_per_user INTEGER',
+    },
+    {
+      name: 'applicable_group_ids_json',
+      sql: 'ALTER TABLE promo_codes ADD COLUMN applicable_group_ids_json TEXT',
+    },
+    {
+      name: 'applicable_event_ids_json',
+      sql: 'ALTER TABLE promo_codes ADD COLUMN applicable_event_ids_json TEXT',
+    },
+    {
+      name: 'applicable_user_ids_json',
+      sql: 'ALTER TABLE promo_codes ADD COLUMN applicable_user_ids_json TEXT',
+    },
+    {
+      name: 'applicable_age_category',
+      sql: 'ALTER TABLE promo_codes ADD COLUMN applicable_age_category TEXT',
+    },
   ],
   events: [
     {
       name: 'image_url',
       sql: 'ALTER TABLE events ADD COLUMN image_url TEXT',
+    },
+    {
+      name: 'target_group_ids_json',
+      sql: 'ALTER TABLE events ADD COLUMN target_group_ids_json TEXT',
+    },
+  ],
+  orders: [
+    {
+      name: 'promo_code',
+      sql: 'ALTER TABLE orders ADD COLUMN promo_code TEXT',
+    },
+  ],
+  event_registrations: [
+    {
+      name: 'promo_code',
+      sql: 'ALTER TABLE event_registrations ADD COLUMN promo_code TEXT',
+    },
+    {
+      name: 'discount_cents',
+      sql: 'ALTER TABLE event_registrations ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0',
     },
   ],
 };

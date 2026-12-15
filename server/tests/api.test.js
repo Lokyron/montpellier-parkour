@@ -1280,3 +1280,682 @@ test('Course groups CRUD (POST/DELETE + 409 guard), promo valid_from/DELETE & wi
   assert.equal(migrated.tshirt.image_url, '/assets/official/activite-cours.jpg');
   assert.equal(migrated.sweat.image_url, '/custom/keep-me.jpg');
 });
+
+test('Site content seed/get/update, media upload (AVIF/WEBP/PNG/JPG) & path traversal guard', async () => {
+  const anon = new TestClient();
+  const membre = new TestClient();
+  await membre.login('membre@montpellier-parkour.com');
+  const coach = new TestClient();
+  await coach.login('coach@montpellier-parkour.com');
+  const tresoriere = new TestClient();
+  await tresoriere.login('tresoriere@montpellier-parkour.com');
+  const secretaire = new TestClient();
+  await secretaire.login('secretaire@montpellier-parkour.com');
+
+  // 1. Seeded site_content defaults
+  const initialRes = await anon.request('GET', '/api/public/site-content');
+  assert.equal(initialRes.status, 200);
+  const c = initialRes.data.content;
+  assert.deepEqual(c.hero_slides, [
+    '/assets/official/hero-parkour.jpg',
+    '/assets/official/groupe-amp.jpg',
+    '/assets/official/activite-cours.jpg',
+  ]);
+  assert.ok(c.hero_title);
+  assert.ok(c.hero_subtitle);
+  assert.equal(c.cours_img, '/assets/official/activite-cours.jpg');
+  assert.equal(c.demo_img, '/assets/official/activite-demo.jpg');
+  assert.equal(c.initiation_img, '/assets/official/activite-initiation.jpg');
+  assert.equal(c.histoire_img, '/assets/official/parkour-histoire.jpg');
+
+  // 2. RBAC on PUT /api/admin/site-content
+  assert.equal(
+    (await membre.request('PUT', '/api/admin/site-content', { body: { hero_title: 'Hack' } })).status,
+    403
+  );
+  assert.equal(
+    (await coach.request('PUT', '/api/admin/site-content', { body: { hero_title: 'Hack' } })).status,
+    403
+  );
+  assert.equal(
+    (await tresoriere.request('PUT', '/api/admin/site-content', { body: { hero_title: 'Hack' } }))
+      .status,
+    403
+  );
+
+  // Bad payload rejected
+  assert.equal(
+    (
+      await secretaire.request('PUT', '/api/admin/site-content', {
+        body: { hero_slides: 'not-an-array' },
+      })
+    ).status,
+    400
+  );
+
+  // 3. Media upload RBAC, format validation, AVIF serving, and traversal guard
+  const fdPdf = new FormData();
+  fdPdf.append('file', new Blob([Buffer.from('%PDF-1.4')], { type: 'application/pdf' }), 'bad.pdf');
+  assert.equal((await secretaire.request('POST', '/api/admin/media/upload', { formData: fdPdf })).status, 400);
+
+  const fdSvg = new FormData();
+  fdSvg.append(
+    'file',
+    new Blob([Buffer.from('<svg></svg>')], { type: 'image/svg+xml' }),
+    'xss.svg'
+  );
+  assert.equal((await secretaire.request('POST', '/api/admin/media/upload', { formData: fdSvg })).status, 400);
+
+  const fdBlocked = new FormData();
+  fdBlocked.append('file', new Blob([Buffer.from('PNGDATA')], { type: 'image/png' }), 'pic.png');
+  assert.equal((await coach.request('POST', '/api/admin/media/upload', { formData: fdBlocked })).status, 403);
+
+  const avifBytes = Buffer.from('FAKEAVIFDATA12345');
+  const fdAvif = new FormData();
+  fdAvif.append('file', new Blob([avifBytes], { type: 'image/avif' }), 'hero-custom.avif');
+  const uploadRes = await tresoriere.request('POST', '/api/admin/media/upload', {
+    formData: fdAvif,
+  });
+  assert.equal(uploadRes.status, 201);
+  assert.ok(uploadRes.data.url.startsWith('/api/public/media/'));
+  assert.ok(uploadRes.data.url.endsWith('.avif'));
+
+  const served = await anon.request('GET', uploadRes.data.url);
+  assert.equal(served.status, 200);
+  assert.ok(String(served.headers['content-type']).includes('image/avif'));
+  assert.deepEqual(served.bodyBuffer, avifBytes);
+
+  // Path traversal attempts must be rejected
+  assert.equal((await anon.request('GET', '/api/public/media/..%2F..%2Fpackage.json')).status, 400);
+  assert.equal((await anon.request('GET', '/api/public/media/..%5Camp-test.db')).status, 400);
+  assert.equal((await anon.request('GET', '/api/public/media/does-not-exist.jpg')).status, 404);
+
+  // 4. Update site-content referencing uploaded URL and verify persistence
+  const updRes = await secretaire.request('PUT', '/api/admin/site-content', {
+    body: {
+      hero_title: 'Montpellier Parkour — Saison 2026-2027',
+      hero_slides: [uploadRes.data.url, '/assets/official/groupe-amp.jpg'],
+      cours_img: uploadRes.data.url,
+    },
+  });
+  assert.equal(updRes.status, 200);
+  assert.equal(updRes.data.content.hero_title, 'Montpellier Parkour — Saison 2026-2027');
+  assert.deepEqual(updRes.data.content.hero_slides, [
+    uploadRes.data.url,
+    '/assets/official/groupe-amp.jpg',
+  ]);
+  assert.equal(updRes.data.content.cours_img, uploadRes.data.url);
+  assert.equal(updRes.data.content.demo_img, '/assets/official/activite-demo.jpg');
+
+  const afterGet = await anon.request('GET', '/api/public/site-content');
+  assert.equal(afterGet.status, 200);
+  assert.equal(afterGet.data.content.hero_title, 'Montpellier Parkour — Saison 2026-2027');
+  assert.equal(afterGet.data.content.cours_img, uploadRes.data.url);
+});
+
+test('Manual membership creation + payment link and full payment activation', async () => {
+  const membre = new TestClient();
+  await membre.login('membre@montpellier-parkour.com');
+  const coach = new TestClient();
+  await coach.login('coach@montpellier-parkour.com');
+  const tresoriere = new TestClient();
+  await tresoriere.login('tresoriere@montpellier-parkour.com');
+
+  const overview = await membre.request('GET', '/api/public/overview');
+  const group15Avance = overview.data.course_groups.find((g) => g.slug === '15-avance');
+
+  // Register a clean user with minor
+  const targetUserClient = new TestClient();
+  const regRes = await targetUserClient.request('POST', '/api/auth/register', {
+    body: {
+      email: 'manual.member@example.com',
+      password: 'Password123!',
+      first_name: 'Jules',
+      last_name: 'Verne',
+    },
+  });
+  const targetUserId = regRes.data.user.id;
+  const minorRes = await targetUserClient.request('POST', '/api/minors', {
+    body: { first_name: 'Milo', last_name: 'Verne', birth_date: '2014-08-08' },
+  });
+  const targetMinorId = minorRes.data.minor.id;
+
+  // RBAC: membre and coach cannot create manual membership
+  assert.equal(
+    (
+      await membre.request('POST', '/api/admin/memberships/manual', {
+        body: { user_id: targetUserId, group_id: group15Avance.id },
+      })
+    ).status,
+    403
+  );
+  assert.equal(
+    (
+      await coach.request('POST', '/api/admin/memberships/manual', {
+        body: { user_id: targetUserId, group_id: group15Avance.id },
+      })
+    ).status,
+    403
+  );
+
+  // Mismatched minor belonging to another parent rejected
+  const otherMinor = getDb()
+    .prepare('SELECT id FROM minors WHERE parent_user_id != ? LIMIT 1')
+    .get(targetUserId);
+  assert.equal(
+    (
+      await tresoriere.request('POST', '/api/admin/memberships/manual', {
+        body: {
+          user_id: targetUserId,
+          minor_id: otherMinor.id,
+          group_id: group15Avance.id,
+        },
+      })
+    ).status,
+    400
+  );
+
+  // Create manual membership with Pass'Sport + promo code
+  const manualRes = await tresoriere.request('POST', '/api/admin/memberships/manual', {
+    body: {
+      user_id: targetUserId,
+      minor_id: targetMinorId,
+      group_id: group15Avance.id,
+      pass_sport_code: 'PASSSPORT50',
+      promo_code: 'BIENVENUE10',
+      is_adult_practitioner: false,
+      image_rights_accepted: false,
+    },
+  });
+  assert.equal(manualRes.status, 201);
+  assert.ok(manualRes.data.sessionId);
+  assert.ok(manualRes.data.checkoutUrl.includes(manualRes.data.sessionId));
+  const created = manualRes.data.membership;
+  assert.equal(created.status, 'pending_payment');
+  assert.equal(created.user_id, targetUserId);
+  assert.equal(created.minor_id, targetMinorId);
+  assert.equal(created.base_price_cents, 18000);
+  assert.equal(created.discount_cents, 6300);
+  assert.equal(created.final_price_cents, 11700);
+  assert.equal(created.image_rights_accepted, false);
+  assert.equal(created.is_adult_practitioner, false);
+  assert.equal(created.stripe_session_id, manualRes.data.sessionId);
+
+  // User completes checkout via demo-confirm using the generated payment link session
+  const confirmRes = await targetUserClient.request('POST', '/api/payments/demo-confirm', {
+    body: {
+      type: 'membership',
+      session_id: manualRes.data.sessionId,
+      entity_id: created.id,
+    },
+  });
+  assert.equal(confirmRes.status, 200);
+  assert.equal(confirmRes.data.result.membership.status, 'active');
+  assert.ok(confirmRes.data.result.membership.paid_at);
+});
+
+test('Advanced promo rules: per-user limits across surfaces, group/event/user/age targeting', async () => {
+  const tresoriere = new TestClient();
+  await tresoriere.login('tresoriere@montpellier-parkour.com');
+  const admin = new TestClient();
+  await admin.login('admin@montpellier-parkour.com');
+
+  const userA = new TestClient();
+  const regA = await userA.request('POST', '/api/auth/register', {
+    body: {
+      email: 'promo.usera@example.com',
+      password: 'Password123!',
+      first_name: 'Alice',
+      last_name: 'Promo',
+    },
+  });
+  const userAId = regA.data.user.id;
+
+  const userB = new TestClient();
+  const regB = await userB.request('POST', '/api/auth/register', {
+    body: {
+      email: 'promo.userb@example.com',
+      password: 'Password123!',
+      first_name: 'Bob',
+      last_name: 'Promo',
+    },
+  });
+  const userBId = regB.data.user.id;
+
+  const overview = await userA.request('GET', '/api/public/overview');
+  const g1014Deb = overview.data.course_groups.find((g) => g.slug === '10-14-debutant');
+  const g15Deb = overview.data.course_groups.find((g) => g.slug === '15-debutant');
+  const g15Av = overview.data.course_groups.find((g) => g.slug === '15-avance');
+
+  // 1. Group + Age Category + User + Per-User Limit promo
+  const createPromo = await tresoriere.request('POST', '/api/admin/promos', {
+    body: {
+      code: 'VIP15ONLY',
+      kind: 'promo',
+      discount_type: 'fixed',
+      discount_value: 2500,
+      max_uses_per_user: 1,
+      applicable_group_ids_json: [g15Deb.id],
+      applicable_user_ids_json: [userAId],
+      applicable_age_category: '15+',
+    },
+  });
+  assert.equal(createPromo.status, 201);
+  assert.equal(createPromo.data.promo.max_uses_per_user, 1);
+  assert.equal(createPromo.data.promo.applicable_age_category, '15+');
+  assert.deepEqual(createPromo.data.promo.applicable_group_ids, [g15Deb.id]);
+  assert.deepEqual(createPromo.data.promo.applicable_user_ids, [userAId]);
+
+  // Wrong user (userB) blocked
+  assert.equal(
+    (
+      await userB.request('POST', '/api/promos/validate', {
+        body: { code: 'VIP15ONLY', group_id: g15Deb.id },
+      })
+    ).status,
+    400
+  );
+
+  // Wrong group (g15Av, even though age_category is 15+) blocked
+  assert.equal(
+    (
+      await userA.request('POST', '/api/promos/validate', {
+        body: { code: 'VIP15ONLY', group_id: g15Av.id },
+      })
+    ).status,
+    400
+  );
+
+  // Wrong age category (g1014Deb) blocked
+  assert.equal(
+    (
+      await userA.request('POST', '/api/promos/validate', {
+        body: { code: 'VIP15ONLY', group_id: g1014Deb.id },
+      })
+    ).status,
+    400
+  );
+
+  // Matching user + group succeeds
+  const okVal = await userA.request('POST', '/api/promos/validate', {
+    body: { code: 'VIP15ONLY', group_id: g15Deb.id },
+  });
+  assert.equal(okVal.status, 200);
+  assert.equal(okVal.data.discount_cents, 2500);
+
+  // Use it on a manual membership and confirm payment -> status becomes active
+  const manual1 = await tresoriere.request('POST', '/api/admin/memberships/manual', {
+    body: { user_id: userAId, group_id: g15Deb.id, promo_code: 'VIP15ONLY' },
+  });
+  assert.equal(manual1.status, 201);
+  await userA.request('POST', '/api/payments/demo-confirm', {
+    body: {
+      type: 'membership',
+      session_id: manual1.data.sessionId,
+      entity_id: manual1.data.membership.id,
+    },
+  });
+
+  // Second usage by userA MUST be rejected by max_uses_per_user = 1
+  const secondVal = await userA.request('POST', '/api/promos/validate', {
+    body: { code: 'VIP15ONLY', group_id: g15Deb.id },
+  });
+  assert.equal(secondVal.status, 400);
+
+  const secondManual = await tresoriere.request('POST', '/api/admin/memberships/manual', {
+    body: { user_id: userAId, group_id: g15Deb.id, promo_code: 'VIP15ONLY' },
+  });
+  assert.equal(secondManual.status, 400);
+
+  // 2. Age-category-only promo
+  const agePromoRes = await tresoriere.request('POST', '/api/admin/promos', {
+    body: {
+      code: 'JEUNES1014',
+      kind: 'promo',
+      discount_type: 'percent',
+      discount_value: 10,
+      applicable_age_category: '10-14',
+    },
+  });
+  assert.equal(agePromoRes.status, 201);
+  assert.equal(
+    (
+      await userA.request('POST', '/api/promos/validate', {
+        body: { code: 'JEUNES1014', group_id: g15Deb.id },
+      })
+    ).status,
+    400
+  );
+  assert.equal(
+    (
+      await userA.request('POST', '/api/promos/validate', {
+        body: { code: 'JEUNES1014', group_id: g1014Deb.id },
+      })
+    ).status,
+    200
+  );
+
+  // 3. Event-targeted promo + cross-surface max_uses_per_user (events + shop)
+  const ev1Res = await admin.request('POST', '/api/admin/events', {
+    body: {
+      title: 'Stage Ciblé Promo 1',
+      event_type: 'stage',
+      start_date: '2027-06-10',
+      location: 'Antigone',
+      price_member_cents: 2000,
+      price_non_member_cents: 3000,
+    },
+  });
+  const ev2Res = await admin.request('POST', '/api/admin/events', {
+    body: {
+      title: 'Stage Ciblé Promo 2',
+      event_type: 'stage',
+      start_date: '2027-06-12',
+      location: 'Corum',
+      price_member_cents: 2000,
+      price_non_member_cents: 3000,
+    },
+  });
+  const ev1Id = ev1Res.data.event.id;
+  const ev2Id = ev2Res.data.event.id;
+
+  const evPromo = await tresoriere.request('POST', '/api/admin/promos', {
+    body: {
+      code: 'STAGE5EUR',
+      kind: 'promo',
+      discount_type: 'fixed',
+      discount_value: 500,
+      max_uses_per_user: 1,
+      applicable_event_ids_json: [ev1Id],
+    },
+  });
+  assert.equal(evPromo.status, 201);
+
+  // Cannot use event promo on membership or wrong event
+  assert.equal(
+    (
+      await userA.request('POST', '/api/promos/validate', {
+        body: { code: 'STAGE5EUR', group_id: g15Deb.id },
+      })
+    ).status,
+    400
+  );
+  assert.equal(
+    (
+      await userA.request('POST', `/api/events/${ev2Id}/register`, {
+        body: { participant_name: 'Alice Promo', promo_code: 'STAGE5EUR' },
+      })
+    ).status,
+    400
+  );
+
+  // Works on targeted event ev1
+  const regEv1 = await userA.request('POST', `/api/events/${ev1Id}/register`, {
+    body: { participant_name: 'Alice Promo', promo_code: 'STAGE5EUR' },
+  });
+  assert.equal(regEv1.status, 201);
+  assert.equal(regEv1.data.discount_cents, 500);
+  assert.equal(regEv1.data.total_cents, 1500);
+  assert.equal(regEv1.data.promo_code, 'STAGE5EUR');
+
+  await userA.request('POST', '/api/payments/demo-confirm', {
+    body: {
+      type: 'event',
+      session_id: regEv1.data.sessionId,
+      entity_id: regEv1.data.registrations[0].id,
+    },
+  });
+
+  // Update promo via PUT to add ev2Id, but userA still hit max_uses_per_user = 1!
+  const updEvPromo = await tresoriere.request('PUT', `/api/admin/promos/${evPromo.data.promo.id}`, {
+    body: { applicable_event_ids_json: [ev1Id, ev2Id] },
+  });
+  assert.equal(updEvPromo.status, 200);
+  assert.deepEqual(updEvPromo.data.promo.applicable_event_ids, [ev1Id, ev2Id]);
+
+  assert.equal(
+    (
+      await userA.request('POST', `/api/events/${ev2Id}/register`, {
+        body: { participant_name: 'Alice Promo', promo_code: 'STAGE5EUR' },
+      })
+    ).status,
+    400
+  );
+
+  // userB (who has NOT used it) CAN use STAGE5EUR on ev2
+  const regEv2B = await userB.request('POST', `/api/events/${ev2Id}/register`, {
+    body: { participant_name: 'Bob Promo', promo_code: 'STAGE5EUR' },
+  });
+  assert.equal(regEv2B.status, 201);
+  assert.equal(regEv2B.data.discount_cents, 500);
+  assert.equal(regEv2B.data.total_cents, 2500);
+
+  // 4. Cross-surface per-user limit on shop orders
+  const shopPromo = await tresoriere.request('POST', '/api/admin/promos', {
+    body: {
+      code: 'SHOPONCE',
+      kind: 'promo',
+      discount_type: 'fixed',
+      discount_value: 200,
+      max_uses_per_user: 1,
+    },
+  });
+  assert.equal(shopPromo.status, 201);
+
+  const productsRes = await userA.request('GET', '/api/shop/products');
+  const bracelet = productsRes.data.products.find((p) => p.slug === 'bracelet-silicone-amp');
+  const brVarId = bracelet.variants[0].id;
+
+  const shopOrder1 = await userA.request('POST', '/api/shop/checkout', {
+    body: { items: [{ variant_id: brVarId, quantity: 1 }], promo_code: 'SHOPONCE' },
+  });
+  assert.equal(shopOrder1.status, 201);
+  await userA.request('POST', '/api/payments/demo-confirm', {
+    body: {
+      type: 'order',
+      session_id: shopOrder1.data.sessionId,
+      entity_id: shopOrder1.data.order.id,
+    },
+  });
+
+  // Second shop order with SHOPONCE by userA rejected
+  const shopOrder2 = await userA.request('POST', '/api/shop/checkout', {
+    body: { items: [{ variant_id: brVarId, quantity: 1 }], promo_code: 'SHOPONCE' },
+  });
+  assert.equal(shopOrder2.status, 400);
+});
+
+test('Event group targeting, member feed (/api/planning/sessions?mine=1) & legacy DB migration', async () => {
+  const anon = new TestClient();
+  const admin = new TestClient();
+  await admin.login('admin@montpellier-parkour.com');
+
+  const member = new TestClient();
+  await member.login('membre@montpellier-parkour.com');
+  // Lucas Martin has active membership in 15-debutant and pending_docs minor membership in 10-14-debutant
+  const overview = await member.request('GET', '/api/public/overview');
+  const g15Deb = overview.data.course_groups.find((g) => g.slug === '15-debutant');
+  const g1014Deb = overview.data.course_groups.find((g) => g.slug === '10-14-debutant');
+  const g15Av = overview.data.course_groups.find((g) => g.slug === '15-avance');
+
+  // Unauthenticated ?mine=1 must return 401
+  assert.equal((await anon.request('GET', '/api/planning/sessions?mine=1')).status, 401);
+
+  // Create targeted events
+  const evMatchedRes = await admin.request('POST', '/api/admin/events', {
+    body: {
+      title: 'Session Spéciale 15+ Débutant',
+      event_type: 'autre',
+      start_date: '2027-07-01',
+      location: 'Antigone',
+      target_group_ids_json: [g15Deb.id],
+    },
+  });
+  assert.equal(evMatchedRes.status, 201);
+  assert.deepEqual(evMatchedRes.data.event.target_group_ids, [g15Deb.id]);
+
+  const evOtherRes = await admin.request('POST', '/api/admin/events', {
+    body: {
+      title: 'Session Élite 15+ Avancé',
+      event_type: 'autre',
+      start_date: '2027-07-02',
+      location: 'Palais Universitaire',
+      target_group_ids_json: [g15Av.id],
+      price_member_cents: 0,
+      price_non_member_cents: 0,
+    },
+  });
+  assert.equal(evOtherRes.status, 201);
+
+  const evOpenRes = await admin.request('POST', '/api/admin/events', {
+    body: {
+      title: 'Jam Ouverte à Tous',
+      event_type: 'interclub',
+      start_date: '2027-07-03',
+      location: 'Esplanade',
+    },
+  });
+  assert.equal(evOpenRes.status, 201);
+
+  // Edit event targeting via PUT
+  const evUpdRes = await admin.request('PUT', `/api/admin/events/${evOtherRes.data.event.id}`, {
+    body: { target_group_ids_json: [g15Av.id] },
+  });
+  assert.equal(evUpdRes.status, 200);
+
+  // Member feed (?mine=1): sessions filtered to Lucas's + minor's groups; invited_events excludes evOther
+  const mineRes1 = await member.request('GET', '/api/planning/sessions?mine=1');
+  assert.equal(mineRes1.status, 200);
+  const allowedGroupIds = new Set([g15Deb.id, g1014Deb.id]);
+  assert.ok(mineRes1.data.sessions.length > 0);
+  for (const s of mineRes1.data.sessions) {
+    assert.ok(allowedGroupIds.has(s.group_id), `Unexpected session group_id ${s.group_id}`);
+  }
+  const invitedIds1 = new Set(mineRes1.data.invited_events.map((e) => e.id));
+  assert.ok(invitedIds1.has(evMatchedRes.data.event.id));
+  assert.ok(invitedIds1.has(evOpenRes.data.event.id));
+  assert.ok(!invitedIds1.has(evOtherRes.data.event.id));
+
+  // Once member registers for evOther, it MUST appear in invited_events
+  const regOther = await member.request('POST', `/api/events/${evOtherRes.data.event.id}/register`, {
+    body: { participant_name: 'Lucas Martin' },
+  });
+  assert.equal(regOther.status, 201);
+
+  const mineRes2 = await member.request('GET', '/api/planning/sessions?mine=1');
+  assert.equal(mineRes2.status, 200);
+  const invitedIds2 = new Set(mineRes2.data.invited_events.map((e) => e.id));
+  assert.ok(invitedIds2.has(evOtherRes.data.event.id));
+
+  // Legacy DB migration check for new promo_codes, events, orders, and event_registrations columns
+  const legacyV4Path = path.join(tmpDir, 'legacy-v4-upgrade.db');
+  const legacyV4 = new Database(legacyV4Path);
+  legacyV4.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL,
+      phone TEXT,
+      role TEXT NOT NULL DEFAULT 'membre',
+      totp_secret TEXT,
+      totp_enabled INTEGER NOT NULL DEFAULT 0,
+      brevo_synced_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      description TEXT,
+      start_date TEXT NOT NULL,
+      end_date TEXT,
+      location TEXT NOT NULL,
+      capacity INTEGER NOT NULL DEFAULT 30,
+      price_member_cents INTEGER NOT NULL DEFAULT 0,
+      price_non_member_cents INTEGER NOT NULL DEFAULT 0,
+      family_discount_percent INTEGER NOT NULL DEFAULT 0,
+      requires_authorization INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      image_url TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE event_registrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      minor_id INTEGER,
+      participant_name TEXT NOT NULL,
+      ticket_code TEXT NOT NULL UNIQUE,
+      qr_payload TEXT NOT NULL,
+      amount_paid_cents INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'pending_payment',
+      checked_in_at TEXT,
+      stripe_session_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      total_cents INTEGER NOT NULL,
+      discount_cents INTEGER NOT NULL DEFAULT 0,
+      stripe_fee_cents INTEGER NOT NULL DEFAULT 0,
+      final_cents INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending_payment',
+      pickup_note TEXT,
+      stripe_session_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE promo_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL,
+      discount_type TEXT NOT NULL,
+      discount_value INTEGER NOT NULL,
+      max_uses INTEGER,
+      current_uses INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      valid_from TEXT,
+      expires_at TEXT
+    );
+  `);
+  legacyV4.close();
+
+  const v4Script = `
+    import { initDb, closeDb, getDb } from './src/db.js';
+    import { seedDatabase } from './src/seed.js';
+    initDb();
+    seedDatabase();
+    const db = getDb();
+    const promoCols = db.prepare('PRAGMA table_info(promo_codes)').all().map((c) => c.name);
+    const eventCols = db.prepare('PRAGMA table_info(events)').all().map((c) => c.name);
+    const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+    const regCols = db.prepare('PRAGMA table_info(event_registrations)').all().map((c) => c.name);
+    const siteContentRow = db.prepare("SELECT value FROM app_settings WHERE key = 'site_content'").get();
+    console.log(JSON.stringify({ promoCols, eventCols, orderCols, regCols, hasSiteContent: Boolean(siteContentRow) }));
+    closeDb();
+  `;
+  const v4Out = execFileSync(process.execPath, ['--input-type=module', '-e', v4Script], {
+    cwd: path.resolve(import.meta.dirname, '..'),
+    env: { ...process.env, DB_PATH: legacyV4Path, UPLOADS_DIR: path.join(tmpDir, 'legacy-v4-uploads') },
+    encoding: 'utf8',
+  });
+  const v4Migrated = JSON.parse(v4Out.trim());
+  for (const col of [
+    'max_uses_per_user',
+    'applicable_group_ids_json',
+    'applicable_event_ids_json',
+    'applicable_user_ids_json',
+    'applicable_age_category',
+  ]) {
+    assert.ok(v4Migrated.promoCols.includes(col), `Missing promo_codes column ${col}`);
+  }
+  assert.ok(v4Migrated.eventCols.includes('target_group_ids_json'));
+  assert.ok(v4Migrated.orderCols.includes('promo_code'));
+  assert.ok(v4Migrated.regCols.includes('promo_code'));
+  assert.ok(v4Migrated.regCols.includes('discount_cents'));
+  assert.equal(v4Migrated.hasSiteContent, true);
+});

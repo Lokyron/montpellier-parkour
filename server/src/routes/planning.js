@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getDb } from '../db.js';
 import { authenticate, optionalAuth, requireRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
+import { getInvitedEventsForUser } from './events.js';
 
 const router = Router();
 
@@ -11,9 +12,39 @@ router.get(
   asyncHandler(async (req, res) => {
     const db = getDb();
     const { group_id, from, to, upcoming } = req.query;
+    const mine = req.query.mine === '1' || req.query.mine === 'true';
+
+    if (mine && !req.user) {
+      throw new AppError(401, 'Authentification requise.');
+    }
 
     const conditions = [];
     const params = [];
+
+    let invitedEvents;
+    let userGroupIds = null;
+    if (mine) {
+      userGroupIds = new Set(
+        db
+          .prepare(
+            `SELECT DISTINCT m.group_id
+             FROM memberships m
+             LEFT JOIN minors mi ON mi.id = m.minor_id
+             WHERE (m.user_id = ? OR mi.parent_user_id = ?)
+               AND m.status IN ('active', 'pending_docs', 'pending_payment')`
+          )
+          .all(req.user.id, req.user.id)
+          .map((r) => r.group_id)
+      );
+      invitedEvents = getInvitedEventsForUser(db, req.user.id, userGroupIds);
+
+      if (userGroupIds.size === 0) {
+        return res.json({ sessions: [], invited_events: invitedEvents });
+      }
+      const groupList = [...userGroupIds];
+      conditions.push(`ps.group_id IN (${groupList.map(() => '?').join(',')})`);
+      params.push(...groupList);
+    }
 
     if (group_id) {
       conditions.push('ps.group_id = ?');
@@ -104,10 +135,14 @@ router.get(
               }
             : {}),
         })),
+        ...(mine ? { invited_events: invitedEvents } : {}),
       });
     }
 
-    return res.json({ sessions });
+    return res.json({
+      sessions,
+      ...(mine ? { invited_events: invitedEvents } : {}),
+    });
   })
 );
 

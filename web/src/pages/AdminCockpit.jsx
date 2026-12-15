@@ -22,6 +22,14 @@ import {
   Pencil,
   Sliders,
   Save,
+  Image,
+  Upload,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUp,
+  ArrowDown,
+  Copy,
+  X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -82,6 +90,12 @@ const ADMIN_TABS = [
     icon: Mail,
     roles: ['super_admin', 'secretaire'],
   },
+  {
+    id: 'content',
+    label: 'Contenu & Photos',
+    icon: Image,
+    roles: ['super_admin', 'secretaire'],
+  },
 ];
 
 const ROLES_LIST = ['super_admin', 'secretaire', 'tresoriere', 'encadrant', 'membre'];
@@ -98,6 +112,22 @@ const OFFICIAL_EVENT_PHOTOS = [
 
 function formatEuros(cents) {
   return `${((Number(cents) || 0) / 100).toFixed(2).replace('.', ',')} €`;
+}
+
+function getMondayOfWeek(baseDate) {
+  const d = new Date(baseDate);
+  d.setHours(0, 0, 0, 0);
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  return d;
+}
+
+function toLocalIso(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export default function AdminCockpit() {
@@ -122,6 +152,9 @@ export default function AdminCockpit() {
 
   const [courseGroups, setCourseGroups] = useState([]);
   const [sessions, setSessions] = useState([]);
+  const [planningWeekStart, setPlanningWeekStart] = useState(() => getMondayOfWeek(new Date()));
+  const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [sessionModalTab, setSessionModalTab] = useState('edit'); // 'edit' | 'attendance'
   const [sessionForm, setSessionForm] = useState({
     id: null,
     group_id: '',
@@ -151,6 +184,7 @@ export default function AdminCockpit() {
     family_discount_percent: 20,
     requires_authorization: true,
     image_url: '/assets/official/activite-demo.jpg',
+    target_group_ids: [],
   });
   const [checkinCode, setCheckinCode] = useState('');
   const [checkinResult, setCheckinResult] = useState(null);
@@ -164,19 +198,50 @@ export default function AdminCockpit() {
     price_eur: 20,
     variant_label: 'M',
     variant_stock: 10,
+    image_url: '',
   });
+  const [uploadingMedia, setUploadingMedia] = useState(false);
 
   const [promos, setPromos] = useState([]);
   const [promoForm, setPromoForm] = useState({
     code: '',
     kind: 'promo',
     discount_type: 'fixed',
-    discount_value: 1000,
+    discount_value: 10,
     max_uses: '',
+    max_uses_per_user: '',
+    applicable_age_category: '',
+    applicable_group_ids: [],
+    applicable_event_ids: [],
+    applicable_user_ids: [],
     valid_from: '',
     expires_at: '',
     active: true,
   });
+
+  // Manual membership modal state
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [manualForm, setManualForm] = useState({
+    user_id: '',
+    group_id: '',
+    promo_code: '',
+  });
+  const [manualResult, setManualResult] = useState(null);
+  const [creatingManual, setCreatingManual] = useState(false);
+  const [copiedCheckout, setCopiedCheckout] = useState(false);
+
+  // Site Content & Photos state
+  const [siteContentDraft, setSiteContentDraft] = useState({
+    hero_title: '',
+    hero_subtitle: '',
+    hero_slides: [],
+    cours_img: '',
+    demo_img: '',
+    initiation_img: '',
+    histoire_img: '',
+  });
+  const [newSlideUrl, setNewSlideUrl] = useState('');
+  const [savingContent, setSavingContent] = useState(false);
 
   const [emailLogs, setEmailLogs] = useState([]);
   const [rgpdSeason, setRgpdSeason] = useState('');
@@ -253,8 +318,12 @@ export default function AdminCockpit() {
           setSeasonDraft(setRes.settings.current_season || '2026-2027');
         }
       } else if (tabId === 'members') {
-        const res = await api.get('/api/admin/members');
+        const [res, ov] = await Promise.all([
+          api.get('/api/admin/members'),
+          api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
+        ]);
         setMembers(res?.members || []);
+        if (ov?.course_groups) setCourseGroups(ov.course_groups);
       } else if (tabId === 'dossiers') {
         const q = dossierFilter ? `?status=${encodeURIComponent(dossierFilter)}` : '';
         const res = await api.get(`/api/admin/dossiers${q}`);
@@ -271,8 +340,12 @@ export default function AdminCockpit() {
           setSessionForm((p) => ({ ...p, group_id: String(groups[0].id) }));
         }
       } else if (tabId === 'events') {
-        const res = await api.get('/api/events?all=1');
+        const [res, ov] = await Promise.all([
+          api.get('/api/events?all=1'),
+          api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
+        ]);
         setEvents(res?.events || []);
+        if (ov?.course_groups) setCourseGroups(ov.course_groups);
       } else if (tabId === 'shop') {
         const [prodRes, ordRes] = await Promise.all([
           api.get('/api/shop/products'),
@@ -281,11 +354,36 @@ export default function AdminCockpit() {
         setProducts(prodRes?.products || []);
         setOrders(ordRes?.orders || []);
       } else if (tabId === 'promos') {
-        const res = await api.get('/api/admin/promos');
+        const [res, ov, evRes, memRes] = await Promise.all([
+          api.get('/api/admin/promos'),
+          api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
+          api.get('/api/events?all=1').catch(() => ({ events: [] })),
+          api.get('/api/admin/members').catch(() => ({ members: [] })),
+        ]);
         setPromos(res?.promos || []);
+        if (ov?.course_groups) setCourseGroups(ov.course_groups);
+        if (evRes?.events) setEvents(evRes.events);
+        if (memRes?.members) setMembers(memRes.members);
       } else if (tabId === 'brevo') {
         const res = await api.get('/api/admin/email-logs');
         setEmailLogs(res?.logs || []);
+      } else if (tabId === 'content') {
+        const res = await api.get('/api/public/site-content');
+        const c = res?.content || {};
+        const slides = Array.isArray(c.hero_slides)
+          ? c.hero_slides
+          : Array.isArray(c.hero_carousel)
+          ? c.hero_carousel
+          : [];
+        setSiteContentDraft({
+          hero_title: c.hero_title || '',
+          hero_subtitle: c.hero_subtitle || '',
+          hero_slides: slides,
+          cours_img: c.cours_img || '',
+          demo_img: c.demo_img || '',
+          initiation_img: c.initiation_img || '',
+          histoire_img: c.histoire_img || '',
+        });
       }
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message || 'Erreur de chargement.' });
@@ -449,6 +547,66 @@ export default function AdminCockpit() {
     }
   };
 
+  const uploadMediaFile = async (file) => {
+    setUploadingMedia(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await api.upload('/api/admin/media/upload', fd);
+      return res?.url || '';
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Erreur lors de l’envoi de l’image.' });
+      return '';
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
+  const openCreateSessionModal = (dateIso = '') => {
+    setSessionForm({
+      id: null,
+      group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
+      title: '',
+      session_date: dateIso || toLocalIso(new Date()),
+      start_time: '18:30',
+      end_time: '20:00',
+      location_type: 'outdoor',
+      meeting_point: '',
+      notes: '',
+    });
+    setAttendanceModal(null);
+    setSessionModalTab('edit');
+    setSessionModalOpen(true);
+  };
+
+  const openExistingSessionModal = async (s) => {
+    setSessionForm({
+      id: s.id,
+      group_id: String(s.group_id),
+      title: s.title,
+      session_date: s.session_date,
+      start_time: s.start_time,
+      end_time: s.end_time,
+      location_type: s.location_type,
+      meeting_point: s.meeting_point,
+      notes: s.notes || '',
+    });
+    setSessionModalTab('edit');
+    setSessionModalOpen(true);
+    try {
+      const res = await api.get(`/api/planning/sessions/${s.id}/attendance`);
+      const draft = {};
+      for (const a of res.attendance || []) {
+        const key = a.minor_id ? `minor-${a.minor_id}` : `user-${a.user_id}`;
+        draft[key] = a.status;
+      }
+      setAttendanceDraft(draft);
+      setAttendanceModal(res);
+    } catch {
+      setAttendanceModal(null);
+    }
+  };
+
   const handleSaveSession = async (e) => {
     e.preventDefault();
     try {
@@ -469,17 +627,7 @@ export default function AdminCockpit() {
         await api.post('/api/planning/sessions', payload);
         setFeedback({ type: 'success', text: 'Séance publiée au planning.' });
       }
-      setSessionForm({
-        id: null,
-        group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
-        title: '',
-        session_date: '',
-        start_time: '18:30',
-        end_time: '20:00',
-        location_type: 'outdoor',
-        meeting_point: '',
-        notes: '',
-      });
+      setSessionModalOpen(false);
       await loadTabData('planning');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
@@ -489,23 +637,10 @@ export default function AdminCockpit() {
   const handleDeleteSession = async (id) => {
     try {
       await api.del(`/api/planning/sessions/${id}`);
+      setSessionModalOpen(false);
+      setAttendanceModal(null);
       setFeedback({ type: 'success', text: 'Séance supprimée.' });
       await loadTabData('planning');
-    } catch (err) {
-      setFeedback({ type: 'danger', text: err.message });
-    }
-  };
-
-  const openAttendance = async (sessionId) => {
-    try {
-      const res = await api.get(`/api/planning/sessions/${sessionId}/attendance`);
-      const draft = {};
-      for (const a of res.attendance || []) {
-        const key = a.minor_id ? `minor-${a.minor_id}` : `user-${a.user_id}`;
-        draft[key] = a.status;
-      }
-      setAttendanceDraft(draft);
-      setAttendanceModal(res);
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
@@ -535,6 +670,7 @@ export default function AdminCockpit() {
       await api.post(`/api/planning/sessions/${attendanceModal.session.id}/attendance`, {
         entries,
       });
+      setSessionModalOpen(false);
       setAttendanceModal(null);
       setFeedback({ type: 'success', text: 'Feuille d’appel enregistrée.' });
       await loadTabData('planning');
@@ -565,9 +701,17 @@ export default function AdminCockpit() {
           : 0,
         requires_authorization: eventForm.requires_authorization,
         image_url: eventForm.image_url?.trim() || null,
+        target_group_ids_json:
+          eventForm.target_group_ids.length > 0 ? eventForm.target_group_ids : null,
       });
       setFeedback({ type: 'success', text: 'Événement créé.' });
-      setEventForm((p) => ({ ...p, title: '', location: '', description: '' }));
+      setEventForm((p) => ({
+        ...p,
+        title: '',
+        location: '',
+        description: '',
+        target_group_ids: [],
+      }));
       await loadTabData('events');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
@@ -595,6 +739,7 @@ export default function AdminCockpit() {
         name: productForm.name,
         category: productForm.category,
         description: productForm.description || null,
+        image_url: productForm.image_url?.trim() || null,
         price_cents: Math.round(Number(productForm.price_eur) * 100),
         variants: [
           {
@@ -604,7 +749,7 @@ export default function AdminCockpit() {
         ],
       });
       setFeedback({ type: 'success', text: 'Produit ajouté au catalogue.' });
-      setProductForm((p) => ({ ...p, name: '', description: '' }));
+      setProductForm((p) => ({ ...p, name: '', description: '', image_url: '' }));
       await loadTabData('shop');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
@@ -624,12 +769,25 @@ export default function AdminCockpit() {
   const handleCreatePromo = async (e) => {
     e.preventDefault();
     try {
+      const rawVal = Number(promoForm.discount_value);
+      const discountValue =
+        promoForm.discount_type === 'fixed' ? Math.round(rawVal * 100) : Math.round(rawVal);
       await api.post('/api/admin/promos', {
         code: promoForm.code.trim().toUpperCase(),
         kind: promoForm.kind,
         discount_type: promoForm.discount_type,
-        discount_value: Number(promoForm.discount_value),
+        discount_value: discountValue,
         max_uses: promoForm.max_uses ? Number(promoForm.max_uses) : null,
+        max_uses_per_user: promoForm.max_uses_per_user
+          ? Number(promoForm.max_uses_per_user)
+          : null,
+        applicable_age_category: promoForm.applicable_age_category || null,
+        applicable_group_ids_json:
+          promoForm.applicable_group_ids.length > 0 ? promoForm.applicable_group_ids : null,
+        applicable_event_ids_json:
+          promoForm.applicable_event_ids.length > 0 ? promoForm.applicable_event_ids : null,
+        applicable_user_ids_json:
+          promoForm.applicable_user_ids.length > 0 ? promoForm.applicable_user_ids : null,
         valid_from: promoForm.valid_from || null,
         expires_at: promoForm.expires_at || null,
         active: promoForm.active,
@@ -639,6 +797,11 @@ export default function AdminCockpit() {
         ...p,
         code: '',
         max_uses: '',
+        max_uses_per_user: '',
+        applicable_age_category: '',
+        applicable_group_ids: [],
+        applicable_event_ids: [],
+        applicable_user_ids: [],
         valid_from: '',
         expires_at: '',
         active: true,
@@ -647,6 +810,66 @@ export default function AdminCockpit() {
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
+  };
+
+  const handleCreateManualMembership = async (e) => {
+    e.preventDefault();
+    setCreatingManual(true);
+    setManualResult(null);
+    setCopiedCheckout(false);
+    try {
+      const res = await api.post('/api/admin/memberships/manual', {
+        user_id: Number(manualForm.user_id),
+        group_id: Number(manualForm.group_id),
+        promo_code: manualForm.promo_code.trim() || null,
+      });
+      setManualResult(res);
+      setFeedback({ type: 'success', text: 'Adhésion manuelle créée avec lien de paiement.' });
+      await loadTabData('members');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message });
+    } finally {
+      setCreatingManual(false);
+    }
+  };
+
+  const handleSaveSiteContent = async (e) => {
+    e.preventDefault();
+    setSavingContent(true);
+    try {
+      const res = await api.put('/api/admin/site-content', siteContentDraft);
+      if (res?.content) {
+        setSiteContentDraft((prev) => ({
+          ...prev,
+          ...res.content,
+          hero_slides: Array.isArray(res.content.hero_slides)
+            ? res.content.hero_slides
+            : prev.hero_slides,
+        }));
+      }
+      setFeedback({ type: 'success', text: 'Contenu & photos du site enregistrés.' });
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message });
+    } finally {
+      setSavingContent(false);
+    }
+  };
+
+  const moveHeroSlide = (index, delta) => {
+    setSiteContentDraft((prev) => {
+      const list = [...prev.hero_slides];
+      const target = index + delta;
+      if (target < 0 || target >= list.length) return prev;
+      [list[index], list[target]] = [list[target], list[index]];
+      return { ...prev, hero_slides: list };
+    });
+  };
+
+  const removeHeroSlide = (index) => {
+    setSiteContentDraft((prev) => ({
+      ...prev,
+      hero_slides: prev.hero_slides.filter((_, idx) => idx !== index),
+    }));
   };
 
   const handleTogglePromo = async (promo) => {
@@ -695,6 +918,47 @@ export default function AdminCockpit() {
       setFeedback({ type: 'danger', text: err.message });
     }
   };
+
+  const planningWeekMeta = useMemo(() => {
+    const todayIso = toLocalIso(new Date());
+    const byDate = new Map();
+    for (const s of sessions) {
+      const key = (s.session_date || '').slice(0, 10);
+      if (!key) continue;
+      if (!byDate.has(key)) byDate.set(key, []);
+      byDate.get(key).push(s);
+    }
+    const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+    const days = [];
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(planningWeekStart);
+      d.setDate(planningWeekStart.getDate() + i);
+      const iso = toLocalIso(d);
+      days.push({
+        iso,
+        dayShort: dayNames[i],
+        dayNum: d.getDate(),
+        monthShort: d.toLocaleDateString('fr-FR', { month: 'short' }),
+        isToday: iso === todayIso,
+        sessions: byDate.get(iso) || [],
+      });
+    }
+    const endDay = new Date(planningWeekStart);
+    endDay.setDate(planningWeekStart.getDate() + 6);
+    const startLabel = planningWeekStart.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+    });
+    const endLabel = endDay.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    return {
+      days,
+      rangeLabel: `Semaine du ${startLabel} au ${endLabel}`,
+    };
+  }, [planningWeekStart, sessions]);
 
   return (
     <AppShell
@@ -753,7 +1017,48 @@ export default function AdminCockpit() {
         );
         const upcomingPaidEvents = events.filter((ev) => Number(ev.active) !== 0);
 
-        return (
+        const planningWeekMeta = useMemo(() => {
+    const todayIso = toLocalIso(new Date());
+    const byDate = new Map();
+    for (const s of sessions) {
+      const key = (s.session_date || '').slice(0, 10);
+      if (!key) continue;
+      if (!byDate.has(key)) byDate.set(key, []);
+      byDate.get(key).push(s);
+    }
+    const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+    const days = [];
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(planningWeekStart);
+      d.setDate(planningWeekStart.getDate() + i);
+      const iso = toLocalIso(d);
+      days.push({
+        iso,
+        dayShort: dayNames[i],
+        dayNum: d.getDate(),
+        monthShort: d.toLocaleDateString('fr-FR', { month: 'short' }),
+        isToday: iso === todayIso,
+        sessions: byDate.get(iso) || [],
+      });
+    }
+    const endDay = new Date(planningWeekStart);
+    endDay.setDate(planningWeekStart.getDate() + 6);
+    const startLabel = planningWeekStart.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+    });
+    const endLabel = endDay.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    return {
+      days,
+      rangeLabel: `Semaine du ${startLabel} au ${endLabel}`,
+    };
+  }, [planningWeekStart, sessions]);
+
+  return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
             {/* Top Executive KPI Strip */}
             <div
@@ -1201,7 +1506,48 @@ export default function AdminCockpit() {
                 priceEuros: ((Number(g.annual_price_cents) || 0) / 100).toFixed(2),
                 description: g.description || '',
               };
-              return (
+              const planningWeekMeta = useMemo(() => {
+    const todayIso = toLocalIso(new Date());
+    const byDate = new Map();
+    for (const s of sessions) {
+      const key = (s.session_date || '').slice(0, 10);
+      if (!key) continue;
+      if (!byDate.has(key)) byDate.set(key, []);
+      byDate.get(key).push(s);
+    }
+    const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+    const days = [];
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(planningWeekStart);
+      d.setDate(planningWeekStart.getDate() + i);
+      const iso = toLocalIso(d);
+      days.push({
+        iso,
+        dayShort: dayNames[i],
+        dayNum: d.getDate(),
+        monthShort: d.toLocaleDateString('fr-FR', { month: 'short' }),
+        isToday: iso === todayIso,
+        sessions: byDate.get(iso) || [],
+      });
+    }
+    const endDay = new Date(planningWeekStart);
+    endDay.setDate(planningWeekStart.getDate() + 6);
+    const startLabel = planningWeekStart.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+    });
+    const endLabel = endDay.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    return {
+      days,
+      rangeLabel: `Semaine du ${startLabel} au ${endLabel}`,
+    };
+  }, [planningWeekStart, sessions]);
+
+  return (
                 <div key={g.id} className="card">
                   <div className="flex-between mb-2">
                     <span className="badge badge-accent-light font-mono">
@@ -1373,7 +1719,36 @@ export default function AdminCockpit() {
 
           {/* TAB: MEMBERS & ROLES */}
           {activeTab === 'members' && (
-            <div className="table-wrap">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <div>
+                  <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
+                    Annuaire des Membres ({members.length})
+                  </h2>
+                  <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.84rem' }}>
+                    Gérez les rôles ou générez une adhésion manuelle avec lien de paiement direct.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setManualForm({
+                      user_id: members[0] ? String(members[0].id) : '',
+                      group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
+                      promo_code: '',
+                    });
+                    setManualResult(null);
+                    setCopiedCheckout(false);
+                    setManualModalOpen(true);
+                  }}
+                >
+                  <Plus size={15} />
+                  <span>Créer une adhésion manuelle</span>
+                </button>
+              </div>
+
+              <div className="table-wrap">
               <table className="table">
                 <thead>
                   <tr>
@@ -1430,6 +1805,7 @@ export default function AdminCockpit() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
@@ -1566,196 +1942,150 @@ export default function AdminCockpit() {
           )}
 
           {/* TAB: PLANNING & ATTENDANCE */}
+          {/* TAB: PLANNING & ATTENDANCE (7-Day Interactive Week Calendar) */}
           {activeTab === 'planning' && (
-            <div className="grid" style={{ gridTemplateColumns: 'minmax(300px, 1fr) minmax(0, 1.6fr)', gap: 24, alignItems: 'start' }}>
-              <form
-                onSubmit={handleSaveSession}
-                className="card card-offwhite"
-                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-              >
-                <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
-                  {sessionForm.id ? 'Modifier la séance' : 'Publier une séance'}
-                </h2>
-
-                <label className="field">
-                  <span className="field-label">Groupe</span>
-                  <select
-                    className="select"
-                    required
-                    value={sessionForm.group_id}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, group_id: e.target.value }))}
-                  >
-                    {courseGroups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Titre</span>
-                  <input
-                    className="input"
-                    required
-                    placeholder="Ex: Franchissement & Précision"
-                    value={sessionForm.title}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, title: e.target.value }))}
-                  />
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Date</span>
-                  <input
-                    type="date"
-                    className="input"
-                    required
-                    value={sessionForm.session_date}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, session_date: e.target.value }))}
-                  />
-                </label>
-
-                <div className="grid grid-2" style={{ gap: 10 }}>
-                  <label className="field">
-                    <span className="field-label">Début</span>
-                    <input
-                      type="time"
-                      className="input"
-                      required
-                      value={sessionForm.start_time}
-                      onChange={(e) => setSessionForm((p) => ({ ...p, start_time: e.target.value }))}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Fin</span>
-                    <input
-                      type="time"
-                      className="input"
-                      required
-                      value={sessionForm.end_time}
-                      onChange={(e) => setSessionForm((p) => ({ ...p, end_time: e.target.value }))}
-                    />
-                  </label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <div>
+                  <h2 className="display-md" style={{ fontSize: '1.2rem' }}>
+                    Planning &amp; Feuilles d’Appel
+                  </h2>
+                  <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
+                    Cliquez sur un créneau pour modifier ses infos ou faire l’appel, ou sur + pour ajouter une séance.
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => openCreateSessionModal()}
+                >
+                  <Plus size={15} />
+                  <span>Ajouter un créneau</span>
+                </button>
+              </div>
 
-                <label className="field">
-                  <span className="field-label">Lieu</span>
-                  <select
-                    className="select"
-                    value={sessionForm.location_type}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, location_type: e.target.value }))}
+              <div className="week-toolbar">
+                <div className="week-nav-group">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light"
+                    onClick={() =>
+                      setPlanningWeekStart((prev) => {
+                        const next = new Date(prev);
+                        next.setDate(prev.getDate() - 7);
+                        return next;
+                      })
+                    }
                   >
-                    <option value="outdoor">Extérieur (Tramway)</option>
-                    <option value="indoor">Gymnase (Indoor)</option>
-                  </select>
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Point de RDV exact (Tram / Gymnase)</span>
-                  <input
-                    className="input"
-                    required
-                    placeholder="Ex: Arrêt Tram Antigone (L1/L4)"
-                    value={sessionForm.meeting_point}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, meeting_point: e.target.value }))}
-                  />
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Consignes coach</span>
-                  <textarea
-                    rows={2}
-                    className="textarea"
-                    value={sessionForm.notes}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, notes: e.target.value }))}
-                  />
-                </label>
-
-                <div className="flex-row">
-                  <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-                    <Plus size={15} />
-                    <span>{sessionForm.id ? 'Mettre à jour' : 'Publier'}</span>
+                    <ChevronLeft size={15} />
+                    <span>Semaine préc.</span>
                   </button>
-                  {sessionForm.id && (
-                    <button
-                      type="button"
-                      className="btn btn-outline-light"
-                      onClick={() =>
-                        setSessionForm((p) => ({ ...p, id: null, title: '', meeting_point: '', notes: '' }))
-                      }
-                    >
-                      Annuler
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-dark"
+                    onClick={() => setPlanningWeekStart(getMondayOfWeek(new Date()))}
+                  >
+                    Aujourd’hui
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light"
+                    onClick={() =>
+                      setPlanningWeekStart((prev) => {
+                        const next = new Date(prev);
+                        next.setDate(prev.getDate() + 7);
+                        return next;
+                      })
+                    }
+                  >
+                    <span>Semaine suiv.</span>
+                    <ChevronRight size={15} />
+                  </button>
                 </div>
-              </form>
+                <span className="week-range-label">{planningWeekMeta.rangeLabel}</span>
+              </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {sessions.map((s) => (
-                  <div key={s.id} className="card card-offwhite">
-                    <div className="flex-between">
-                      <span className="badge badge-accent-light">{s.group_name}</span>
-                      <span className="font-mono text-muted-light" style={{ fontSize: '0.8rem' }}>
-                        {s.session_date} • {s.start_time}-{s.end_time}
-                      </span>
-                    </div>
-                    <h3 className="display-md mt-2" style={{ fontSize: '1.1rem' }}>
-                      {s.title}
-                    </h3>
-                    <div className="flex-row mt-1 text-muted-light" style={{ fontSize: '0.88rem' }}>
-                      <MapPin size={14} />
-                      <span>{s.meeting_point}</span>
-                    </div>
-                    {s.attendance_summary && (
-                      <div className="flex-row mt-2 font-mono" style={{ fontSize: '0.78rem' }}>
-                        <span className="badge badge-success">
-                          Présents : {s.attendance_summary.present_count}
-                        </span>
-                        <span className="badge badge-warning">
-                          Excusés : {s.attendance_summary.excused_count}
-                        </span>
-                        <span className="badge badge-danger">
-                          Absents : {s.attendance_summary.absent_count}
+              <div className="week-grid">
+                {planningWeekMeta.days.map((day) => (
+                  <div
+                    key={day.iso}
+                    className={`week-day ${day.isToday ? 'week-day--today' : ''}`}
+                  >
+                    <div className="week-day__head">
+                      <div>
+                        <span className="week-day__name">{day.dayShort}</span>{' '}
+                        <span className="week-day__num">
+                          {day.dayNum}{' '}
+                          <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>
+                            {day.monthShort}
+                          </span>
                         </span>
                       </div>
-                    )}
-                    <div className="flex-row mt-3">
                       <button
                         type="button"
-                        onClick={() => openAttendance(s.id)}
-                        className="btn btn-sm btn-dark"
+                        className="week-day__add-btn"
+                        title={`Ajouter un créneau le ${day.iso}`}
+                        onClick={() => openCreateSessionModal(day.iso)}
                       >
-                        <Clock size={14} />
-                        <span>Faire l’appel</span>
+                        <Plus size={13} />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSessionForm({
-                            id: s.id,
-                            group_id: String(s.group_id),
-                            title: s.title,
-                            session_date: s.session_date,
-                            start_time: s.start_time,
-                            end_time: s.end_time,
-                            location_type: s.location_type,
-                            meeting_point: s.meeting_point,
-                            notes: s.notes || '',
-                          })
-                        }
-                        className="btn btn-sm btn-outline-light"
-                      >
-                        <Pencil size={14} />
-                        <span>Modifier</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteSession(s.id)}
-                        className="btn btn-sm btn-outline-light"
-                        style={{ color: '#DC2626' }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                    </div>
+                    <div className="week-day__body">
+                      {day.sessions.length === 0 ? (
+                        <div className="week-day__empty">Aucune séance</div>
+                      ) : (
+                        day.sessions.map((s) => (
+                          <div
+                            key={s.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => openExistingSessionModal(s)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openExistingSessionModal(s);
+                              }
+                            }}
+                            className="week-session week-session--interactive"
+                          >
+                            <div className="flex-between" style={{ gap: 6 }}>
+                              <span className="week-session__time">
+                                {s.start_time} - {s.end_time}
+                              </span>
+                              <span
+                                className="badge badge-neutral-light font-mono"
+                                style={{ fontSize: '0.64rem', padding: '2px 5px' }}
+                              >
+                                {s.location_type === 'indoor' ? 'Indoor' : 'Outdoor'}
+                              </span>
+                            </div>
+                            <span
+                              className="badge badge-accent-light"
+                              style={{ alignSelf: 'flex-start', fontSize: '0.68rem' }}
+                            >
+                              {s.group_name}
+                            </span>
+                            <div className="week-session__title">{s.title}</div>
+                            <div className="week-session__meta">
+                              <MapPin size={12} className="text-accent-light" style={{ flexShrink: 0, marginTop: 2 }} />
+                              <span>{s.meeting_point}</span>
+                            </div>
+                            {s.attendance_summary && (
+                              <div className="flex-row" style={{ flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                                <span className="badge badge-success" style={{ fontSize: '0.65rem', padding: '2px 6px' }}>
+                                  P: {s.attendance_summary.present_count}
+                                </span>
+                                <span className="badge badge-warning" style={{ fontSize: '0.65rem', padding: '2px 6px' }}>
+                                  E: {s.attendance_summary.excused_count}
+                                </span>
+                                <span className="badge badge-danger" style={{ fontSize: '0.65rem', padding: '2px 6px' }}>
+                                  A: {s.attendance_summary.absent_count}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1910,6 +2240,57 @@ export default function AdminCockpit() {
                       />
                     </div>
                   )}
+
+                  {/* Target Course Groups */}
+                  <div className="field">
+                    <span className="field-label">Groupes ciblés (optionnel)</span>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                        padding: 10,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 'var(--radius)',
+                        backgroundColor: 'var(--bg-white)',
+                      }}
+                    >
+                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={eventForm.target_group_ids.length === 0}
+                          onChange={() => setEventForm((p) => ({ ...p, target_group_ids: [] }))}
+                        />
+                        <span>
+                          <strong>Tous les groupes</strong> (ouvert à tous)
+                        </span>
+                      </label>
+                      {courseGroups.map((g) => {
+                        const checked = eventForm.target_group_ids.includes(g.id);
+                        return (
+                          <label
+                            key={g.id}
+                            className="flex-row"
+                            style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setEventForm((p) => ({
+                                  ...p,
+                                  target_group_ids: checked
+                                    ? p.target_group_ids.filter((id) => id !== g.id)
+                                    : [...p.target_group_ids, g.id],
+                                }))
+                              }
+                            />
+                            <span>{g.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   <label
                     className="flex-row"
@@ -2101,6 +2482,52 @@ export default function AdminCockpit() {
                       />
                     </label>
                   </div>
+                  <div className="field">
+                    <span className="field-label">Photo témoin (URL ou Upload)</span>
+                    <div className="flex-row" style={{ gap: 8 }}>
+                      <input
+                        className="input font-mono"
+                        placeholder="/api/public/media/... ou /assets/..."
+                        value={productForm.image_url}
+                        onChange={(e) =>
+                          setProductForm((p) => ({ ...p, image_url: e.target.value }))
+                        }
+                      />
+                      <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                        <Upload size={14} />
+                        <span>{uploadingMedia ? '...' : 'Upload'}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          style={{ display: 'none' }}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const url = await uploadMediaFile(file);
+                            if (url) setProductForm((p) => ({ ...p, image_url: url }));
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                    {productForm.image_url && (
+                      <div
+                        className="mt-1"
+                        style={{
+                          height: 84,
+                          borderRadius: 'var(--radius)',
+                          overflow: 'hidden',
+                          border: '1px solid var(--border-light)',
+                        }}
+                      >
+                        <img
+                          src={productForm.image_url}
+                          alt="Aperçu produit"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      </div>
+                    )}
+                  </div>
                   <button type="submit" className="btn btn-primary">
                     <Plus size={15} />
                     <span>Créer le produit</span>
@@ -2152,12 +2579,49 @@ export default function AdminCockpit() {
                 </h3>
                 <div className="grid grid-3">
                   {products.map((p) => (
-                    <div key={p.id} className="card card-light" style={{ padding: 14 }}>
-                      <div className="flex-between">
-                        <strong>{p.name}</strong>
-                        <span className="font-mono">{formatEuros(p.price_cents)}</span>
+                    <div key={p.id} className="card card-light" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                        {p.image_url ? (
+                          <img
+                            src={p.image_url}
+                            alt={p.name}
+                            style={{
+                              width: 52,
+                              height: 52,
+                              objectFit: 'cover',
+                              borderRadius: 'var(--radius)',
+                              border: '1px solid var(--border-light)',
+                              flexShrink: 0,
+                            }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: 52,
+                              height: 52,
+                              borderRadius: 'var(--radius)',
+                              border: '1px solid var(--border-light)',
+                              backgroundColor: 'var(--bg-offwhite)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <ShoppingBag size={18} className="text-muted-light" />
+                          </div>
+                        )}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="flex-between" style={{ gap: 6 }}>
+                            <strong style={{ fontSize: '0.95rem' }}>{p.name}</strong>
+                            <span className="font-mono" style={{ fontWeight: 700 }}>{formatEuros(p.price_cents)}</span>
+                          </div>
+                          <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                            {p.category}
+                          </div>
+                        </div>
                       </div>
-                      <div className="mt-2 flex-row" style={{ gap: 6 }}>
+                      <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         {(p.variants || []).map((v) => (
                           <span
                             key={v.id}
@@ -2219,15 +2683,18 @@ export default function AdminCockpit() {
                         setPromoForm((p) => ({ ...p, discount_type: e.target.value }))
                       }
                     >
-                      <option value="fixed">Montant (centimes)</option>
+                      <option value="fixed">Montant (€)</option>
                       <option value="percent">Pourcentage (%)</option>
                     </select>
                   </label>
                   <label className="field">
-                    <span className="field-label">Valeur</span>
+                    <span className="field-label">
+                      {promoForm.discount_type === 'fixed' ? 'Montant (€)' : 'Pourcentage (%)'}
+                    </span>
                     <input
                       type="number"
-                      min={1}
+                      min={promoForm.discount_type === 'fixed' ? 0.5 : 1}
+                      step={promoForm.discount_type === 'fixed' ? '0.5' : '1'}
                       max={promoForm.discount_type === 'percent' ? 100 : undefined}
                       className="input font-mono"
                       required
@@ -2238,17 +2705,165 @@ export default function AdminCockpit() {
                     />
                   </label>
                 </div>
+                <div className="grid grid-2" style={{ gap: 10 }}>
+                  <label className="field">
+                    <span className="field-label">Max global</span>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input font-mono"
+                      placeholder="Illimité"
+                      value={promoForm.max_uses}
+                      onChange={(e) => setPromoForm((p) => ({ ...p, max_uses: e.target.value }))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Max / personne</span>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input font-mono"
+                      placeholder="Illimité"
+                      value={promoForm.max_uses_per_user}
+                      onChange={(e) =>
+                        setPromoForm((p) => ({ ...p, max_uses_per_user: e.target.value }))
+                      }
+                    />
+                  </label>
+                </div>
                 <label className="field">
-                  <span className="field-label">Utilisations max (optionnel)</span>
-                  <input
-                    type="number"
-                    min={1}
-                    className="input font-mono"
-                    placeholder="Illimité"
-                    value={promoForm.max_uses}
-                    onChange={(e) => setPromoForm((p) => ({ ...p, max_uses: e.target.value }))}
-                  />
+                  <span className="field-label">Catégorie d’âge ciblée</span>
+                  <select
+                    className="select"
+                    value={promoForm.applicable_age_category}
+                    onChange={(e) =>
+                      setPromoForm((p) => ({ ...p, applicable_age_category: e.target.value }))
+                    }
+                  >
+                    <option value="">Toutes catégories</option>
+                    <option value="10-14">10-14 ans</option>
+                    <option value="15+">15+ ans</option>
+                  </select>
                 </label>
+                {courseGroups.length > 0 && (
+                  <div className="field">
+                    <span className="field-label">Groupes ciblés (optionnel)</span>
+                    <div
+                      style={{
+                        maxHeight: 110,
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        padding: 8,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 'var(--radius)',
+                        backgroundColor: 'var(--bg-white)',
+                      }}
+                    >
+                      {courseGroups.map((g) => {
+                        const checked = promoForm.applicable_group_ids.includes(g.id);
+                        return (
+                          <label key={g.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPromoForm((p) => ({
+                                  ...p,
+                                  applicable_group_ids: checked
+                                    ? p.applicable_group_ids.filter((id) => id !== g.id)
+                                    : [...p.applicable_group_ids, g.id],
+                                }))
+                              }
+                            />
+                            <span>{g.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {events.length > 0 && (
+                  <div className="field">
+                    <span className="field-label">Événements ciblés (optionnel)</span>
+                    <div
+                      style={{
+                        maxHeight: 110,
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        padding: 8,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 'var(--radius)',
+                        backgroundColor: 'var(--bg-white)',
+                      }}
+                    >
+                      {events.map((ev) => {
+                        const checked = promoForm.applicable_event_ids.includes(ev.id);
+                        return (
+                          <label key={ev.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPromoForm((p) => ({
+                                  ...p,
+                                  applicable_event_ids: checked
+                                    ? p.applicable_event_ids.filter((id) => id !== ev.id)
+                                    : [...p.applicable_event_ids, ev.id],
+                                }))
+                              }
+                            />
+                            <span>{ev.title}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {members.length > 0 && (
+                  <div className="field">
+                    <span className="field-label">Membres ciblés (optionnel)</span>
+                    <div
+                      style={{
+                        maxHeight: 110,
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        padding: 8,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 'var(--radius)',
+                        backgroundColor: 'var(--bg-white)',
+                      }}
+                    >
+                      {members.map((m) => {
+                        const checked = promoForm.applicable_user_ids.includes(m.id);
+                        return (
+                          <label key={m.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPromoForm((p) => ({
+                                  ...p,
+                                  applicable_user_ids: checked
+                                    ? p.applicable_user_ids.filter((id) => id !== m.id)
+                                    : [...p.applicable_user_ids, m.id],
+                                }))
+                              }
+                            />
+                            <span>
+                              {m.first_name} {m.last_name} ({m.email})
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="grid grid-2" style={{ gap: 10 }}>
                   <label className="field">
                     <span className="field-label">Valide du</span>
@@ -2438,79 +3053,618 @@ export default function AdminCockpit() {
             </div>
           )}
 
-      {/* Attendance Modal */}
-      {attendanceModal && (
+      {/* TAB: CONTENT & PHOTOS (super_admin & secretaire) */}
+      {activeTab === 'content' && (
+        <form
+          onSubmit={handleSaveSiteContent}
+          style={{ display: 'flex', flexDirection: 'column', gap: 24 }}
+        >
+          <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h2 className="display-md" style={{ fontSize: '1.2rem' }}>
+                Contenu &amp; Photos de la Vitrine
+              </h2>
+              <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
+                Modifiez les textes d’accroche, le carrousel Hero et les photos des sections publiques.
+              </p>
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={savingContent}>
+              <Save size={15} />
+              <span>{savingContent ? 'Enregistrement...' : 'Enregistrer les modifications'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-2" style={{ gap: 24, alignItems: 'start' }}>
+            {/* Textes Hero */}
+            <div className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <h3 className="display-md" style={{ fontSize: '1.08rem' }}>
+                Textes Hero
+              </h3>
+              <label className="field">
+                <span className="field-label">Titre principal (hero_title)</span>
+                <input
+                  className="input"
+                  placeholder="Association Montpellier Parkour"
+                  value={siteContentDraft.hero_title}
+                  onChange={(e) =>
+                    setSiteContentDraft((p) => ({ ...p, hero_title: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Sous-titre (hero_subtitle)</span>
+                <textarea
+                  rows={3}
+                  className="textarea"
+                  placeholder="Club affilié à la Fédération de Parkour..."
+                  value={siteContentDraft.hero_subtitle}
+                  onChange={(e) =>
+                    setSiteContentDraft((p) => ({ ...p, hero_subtitle: e.target.value }))
+                  }
+                />
+              </label>
+            </div>
+
+            {/* Carrousel Hero */}
+            <div className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="flex-between">
+                <h3 className="display-md" style={{ fontSize: '1.08rem' }}>
+                  Carrousel Hero ({siteContentDraft.hero_slides.length} photo(s))
+                </h3>
+                <label className="btn btn-sm btn-dark" style={{ cursor: 'pointer' }}>
+                  <Upload size={14} />
+                  <span>{uploadingMedia ? 'Envoi...' : 'Uploader une photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const url = await uploadMediaFile(file);
+                      if (url) {
+                        setSiteContentDraft((p) => ({
+                          ...p,
+                          hero_slides: [...p.hero_slides, url],
+                        }));
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div className="flex-row" style={{ gap: 8 }}>
+                <input
+                  className="input font-mono"
+                  placeholder="Ajouter une URL (ex: /assets/official/hero-parkour.jpg)"
+                  value={newSlideUrl}
+                  onChange={(e) => setNewSlideUrl(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-light"
+                  onClick={() => {
+                    const trimmed = newSlideUrl.trim();
+                    if (!trimmed) return;
+                    setSiteContentDraft((p) => ({
+                      ...p,
+                      hero_slides: [...p.hero_slides, trimmed],
+                    }));
+                    setNewSlideUrl('');
+                  }}
+                >
+                  <Plus size={14} />
+                  <span>Ajouter</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {siteContentDraft.hero_slides.length === 0 ? (
+                  <div className="text-muted-light" style={{ fontSize: '0.84rem' }}>
+                    Aucune slide configurée.
+                  </div>
+                ) : (
+                  siteContentDraft.hero_slides.map((slideUrl, idx) => (
+                    <div
+                      key={`${slideUrl}-${idx}`}
+                      className="card card-light flex-between"
+                      style={{ padding: 8, gap: 10 }}
+                    >
+                      <div className="flex-row" style={{ gap: 10, minWidth: 0, flex: 1 }}>
+                        <img
+                          src={slideUrl}
+                          alt={`Slide ${idx + 1}`}
+                          style={{
+                            width: 64,
+                            height: 40,
+                            objectFit: 'cover',
+                            borderRadius: 'var(--radius)',
+                            border: '1px solid var(--border-light)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          className="font-mono"
+                          style={{
+                            fontSize: '0.76rem',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {slideUrl}
+                        </span>
+                      </div>
+                      <div className="flex-row" style={{ gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-light"
+                          disabled={idx === 0}
+                          onClick={() => moveHeroSlide(idx, -1)}
+                          title="Monter"
+                        >
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-light"
+                          disabled={idx === siteContentDraft.hero_slides.length - 1}
+                          onClick={() => moveHeroSlide(idx, 1)}
+                          title="Descendre"
+                        >
+                          <ArrowDown size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-light"
+                          style={{ color: 'var(--status-danger)' }}
+                          onClick={() => removeHeroSlide(idx)}
+                          title="Supprimer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Section Photos */}
+          <div className="card card-offwhite">
+            <h3 className="display-md mb-2" style={{ fontSize: '1.08rem' }}>
+              Photos des Sections
+            </h3>
+            <div className="grid grid-2" style={{ gap: 16 }}>
+              {[
+                { key: 'cours_img', label: 'Cours Hebdomadaires (cours_img)' },
+                { key: 'initiation_img', label: 'Stages & Initiations (initiation_img)' },
+                { key: 'demo_img', label: 'Démonstrations (demo_img)' },
+                { key: 'histoire_img', label: 'Histoire du Parkour (histoire_img)' },
+              ].map((item) => (
+                <div
+                  key={item.key}
+                  className="card card-light"
+                  style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                  <div className="flex-between">
+                    <span className="field-label">{item.label}</span>
+                    <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
+                      <Upload size={13} />
+                      <span>Upload</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        style={{ display: 'none' }}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const url = await uploadMediaFile(file);
+                          if (url) setSiteContentDraft((p) => ({ ...p, [item.key]: url }));
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <input
+                    className="input font-mono"
+                    value={siteContentDraft[item.key] || ''}
+                    onChange={(e) =>
+                      setSiteContentDraft((p) => ({ ...p, [item.key]: e.target.value }))
+                    }
+                    placeholder="/assets/official/..."
+                  />
+                  {siteContentDraft[item.key] && (
+                    <div
+                      style={{
+                        height: 110,
+                        borderRadius: 'var(--radius)',
+                        overflow: 'hidden',
+                        border: '1px solid var(--border-light)',
+                      }}
+                    >
+                      <img
+                        src={siteContentDraft[item.key]}
+                        alt={item.label}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* Manual Membership Modal */}
+      {manualModalOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-panel" style={{ maxWidth: 680 }}>
-            <div className="flex-between mb-2">
-              <span className="badge badge-accent-light">Feuille d’appel</span>
+          <div className="modal-card">
+            <div className="modal-card__head">
+              <div>
+                <span className="badge badge-accent-light">Adhésion manuelle</span>
+                <h2 className="display-md mt-1" style={{ fontSize: '1.2rem' }}>
+                  Créer une adhésion &amp; lien de paiement
+                </h2>
+              </div>
               <button
                 type="button"
                 className="btn btn-sm btn-outline-light"
-                onClick={() => setAttendanceModal(null)}
+                onClick={() => setManualModalOpen(false)}
               >
-                Fermer
+                <X size={15} />
               </button>
             </div>
-            <h2 className="display-md">{attendanceModal.session?.title}</h2>
-            <p className="text-muted-light font-mono mt-1" style={{ fontSize: '0.85rem' }}>
-              {attendanceModal.session?.session_date} • {attendanceModal.session?.meeting_point}
-            </p>
 
-            <div className="mt-3" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {(attendanceModal.roster || []).length === 0 ? (
-                <div className="card card-offwhite">Aucun inscrit dans ce groupe.</div>
-              ) : (
-                attendanceModal.roster.map((r) => {
-                  const key = r.minor_id ? `minor-${r.minor_id}` : `user-${r.user_id}`;
-                  const label = r.minor_first_name
-                    ? `${r.minor_first_name} ${r.minor_last_name} (Mineur)`
-                    : `${r.user_first_name} ${r.user_last_name}`;
-                  const current = attendanceDraft[key] || '';
+            <form
+              onSubmit={handleCreateManualMembership}
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <label className="field">
+                <span className="field-label">Membre</span>
+                <select
+                  className="select"
+                  required
+                  value={manualForm.user_id}
+                  onChange={(e) => setManualForm((p) => ({ ...p, user_id: e.target.value }))}
+                >
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.first_name} {m.last_name} ({m.email})
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-                  return (
-                    <div key={key} className="card card-offwhite flex-between" style={{ padding: 12 }}>
-                      <div>
-                        <strong>{label}</strong>
-                        <div className="font-mono text-muted-light" style={{ fontSize: '0.75rem' }}>
-                          Statut adhésion : {r.membership_status}
-                        </div>
-                      </div>
-                      <div className="flex-row" style={{ gap: 6 }}>
-                        {[
-                          { val: 'present', txt: 'Présent' },
-                          { val: 'excused', txt: 'Excusé' },
-                          { val: 'absent', txt: 'Absent' },
-                        ].map((opt) => (
-                          <button
-                            key={opt.val}
-                            type="button"
-                            onClick={() =>
-                              setAttendanceDraft((p) => ({ ...p, [key]: opt.val }))
-                            }
-                            className={`btn btn-sm ${
-                              current === opt.val ? 'btn-primary' : 'btn-outline-light'
-                            }`}
-                          >
-                            {opt.txt}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
+              <label className="field">
+                <span className="field-label">Groupe de cours</span>
+                <select
+                  className="select"
+                  required
+                  value={manualForm.group_id}
+                  onChange={(e) => setManualForm((p) => ({ ...p, group_id: e.target.value }))}
+                >
+                  {courseGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} ({formatEuros(g.annual_price_cents)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="field">
+                <span className="field-label">Code promo / Pass’Sport (optionnel)</span>
+                <input
+                  className="input font-mono"
+                  placeholder="EX: PASSSPORT2026"
+                  value={manualForm.promo_code}
+                  onChange={(e) => setManualForm((p) => ({ ...p, promo_code: e.target.value }))}
+                />
+              </label>
+
+              <button type="submit" className="btn btn-primary" disabled={creatingManual}>
+                <Plus size={15} />
+                <span>{creatingManual ? 'Création...' : 'Générer l’adhésion & le lien'}</span>
+              </button>
+            </form>
+
+            {manualResult?.checkoutUrl && (
+              <div className="card card-offwhite mt-3" style={{ padding: 14 }}>
+                <div className="font-mono" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                  LIEN DE PAIEMENT GÉNÉRÉ ({formatEuros(manualResult.pricing?.final_price_cents)})
+                </div>
+                <div
+                  className="font-mono mt-1"
+                  style={{
+                    fontSize: '0.78rem',
+                    wordBreak: 'break-all',
+                    padding: 8,
+                    background: 'var(--bg-white)',
+                    border: '1px solid var(--border-light)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  {manualResult.checkoutUrl}
+                </div>
+                <div className="flex-row mt-2" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-dark"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(manualResult.checkoutUrl);
+                      setCopiedCheckout(true);
+                    }}
+                  >
+                    <Copy size={14} />
+                    <span>
+                      {copiedCheckout ? 'Lien copié !' : 'Copier le lien de paiement'}
+                    </span>
+                  </button>
+                  <a
+                    href={manualResult.checkoutUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-sm btn-outline-light"
+                  >
+                    <ExternalLink size={14} />
+                    <span>Ouvrir</span>
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Unified Planning Session Modal (Create OR Edit + Attendance) */}
+      {sessionModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card modal-card--wide">
+            <div className="modal-card__head">
+              <div>
+                <span className="badge badge-accent-light">
+                  {sessionForm.id ? 'Séance existante' : 'Nouveau créneau'}
+                </span>
+                <h2 className="display-md mt-1" style={{ fontSize: '1.2rem' }}>
+                  {sessionForm.id ? sessionForm.title || 'Modifier le créneau' : 'Ajouter un créneau'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-light"
+                onClick={() => {
+                  setSessionModalOpen(false);
+                  setAttendanceModal(null);
+                }}
+              >
+                <X size={15} />
+              </button>
             </div>
 
-        {(attendanceModal.roster || []).length > 0 && (
-              <div className="mt-3 flex-between">
-                <span className="text-muted-light" style={{ fontSize: '0.85rem' }}>
-                  Cliquez sur Enregistrer pour valider l’appel.
-                </span>
-                <button type="button" onClick={handleSaveAttendance} className="btn btn-primary">
-                  <CheckCircle2 size={16} />
-                  <span>Enregistrer l’appel</span>
+            {sessionForm.id && (
+              <div className="modal-card__tabs">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${sessionModalTab === 'edit' ? 'btn-dark' : 'btn-outline-light'}`}
+                  onClick={() => setSessionModalTab('edit')}
+                >
+                  <Pencil size={14} />
+                  <span>Modifier le créneau</span>
                 </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${sessionModalTab === 'attendance' ? 'btn-dark' : 'btn-outline-light'}`}
+                  onClick={() => setSessionModalTab('attendance')}
+                >
+                  <Clock size={14} />
+                  <span>Faire l’appel</span>
+                </button>
+              </div>
+            )}
+
+            {sessionModalTab === 'edit' && (
+              <form
+                onSubmit={handleSaveSession}
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <label className="field">
+                  <span className="field-label">Groupe</span>
+                  <select
+                    className="select"
+                    required
+                    value={sessionForm.group_id}
+                    onChange={(e) => setSessionForm((p) => ({ ...p, group_id: e.target.value }))}
+                  >
+                    {courseGroups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span className="field-label">Titre</span>
+                  <input
+                    className="input"
+                    required
+                    placeholder="Ex: Franchissement & Précision"
+                    value={sessionForm.title}
+                    onChange={(e) => setSessionForm((p) => ({ ...p, title: e.target.value }))}
+                  />
+                </label>
+
+                <div className="grid grid-3" style={{ gap: 10 }}>
+                  <label className="field">
+                    <span className="field-label">Date</span>
+                    <input
+                      type="date"
+                      className="input"
+                      required
+                      value={sessionForm.session_date}
+                      onChange={(e) =>
+                        setSessionForm((p) => ({ ...p, session_date: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Début</span>
+                    <input
+                      type="time"
+                      className="input"
+                      required
+                      value={sessionForm.start_time}
+                      onChange={(e) =>
+                        setSessionForm((p) => ({ ...p, start_time: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Fin</span>
+                    <input
+                      type="time"
+                      className="input"
+                      required
+                      value={sessionForm.end_time}
+                      onChange={(e) => setSessionForm((p) => ({ ...p, end_time: e.target.value }))}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-2" style={{ gap: 10 }}>
+                  <label className="field">
+                    <span className="field-label">Lieu</span>
+                    <select
+                      className="select"
+                      value={sessionForm.location_type}
+                      onChange={(e) =>
+                        setSessionForm((p) => ({ ...p, location_type: e.target.value }))
+                      }
+                    >
+                      <option value="outdoor">Extérieur (Tramway)</option>
+                      <option value="indoor">Gymnase (Indoor)</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Point de RDV exact</span>
+                    <input
+                      className="input"
+                      required
+                      placeholder="Ex: Arrêt Tram Antigone (L1/L4)"
+                      value={sessionForm.meeting_point}
+                      onChange={(e) =>
+                        setSessionForm((p) => ({ ...p, meeting_point: e.target.value }))
+                      }
+                    />
+                  </label>
+                </div>
+
+                <label className="field">
+                  <span className="field-label">Consignes coach</span>
+                  <textarea
+                    rows={2}
+                    className="textarea"
+                    value={sessionForm.notes}
+                    onChange={(e) => setSessionForm((p) => ({ ...p, notes: e.target.value }))}
+                  />
+                </label>
+
+                <div className="flex-between mt-2" style={{ gap: 10 }}>
+                  {sessionForm.id ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSession(sessionForm.id)}
+                      className="btn btn-sm btn-outline-light"
+                      style={{ color: 'var(--status-danger)' }}
+                    >
+                      <Trash2 size={14} />
+                      <span>Supprimer le créneau</span>
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <button type="submit" className="btn btn-primary">
+                    <Save size={15} />
+                    <span>{sessionForm.id ? 'Enregistrer' : 'Publier au planning'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {sessionModalTab === 'attendance' && (
+              <div>
+                {!attendanceModal ? (
+                  <div className="card card-offwhite">Chargement de la feuille d’appel...</div>
+                ) : (
+                  <>
+                    <p className="text-muted-light font-mono" style={{ fontSize: '0.84rem', marginTop: 0 }}>
+                      {attendanceModal.session?.session_date} • {attendanceModal.session?.meeting_point}
+                    </p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {(attendanceModal.roster || []).length === 0 ? (
+                        <div className="card card-offwhite">Aucun inscrit dans ce groupe.</div>
+                      ) : (
+                        attendanceModal.roster.map((r) => {
+                          const key = r.minor_id ? `minor-${r.minor_id}` : `user-${r.user_id}`;
+                          const label = r.minor_first_name
+                            ? `${r.minor_first_name} ${r.minor_last_name} (Mineur)`
+                            : `${r.user_first_name} ${r.user_last_name}`;
+                          const current = attendanceDraft[key] || '';
+
+                          return (
+                            <div
+                              key={key}
+                              className="card card-offwhite flex-between"
+                              style={{ padding: 12, flexWrap: 'wrap', gap: 8 }}
+                            >
+                              <div>
+                                <strong>{label}</strong>
+                                <div className="font-mono text-muted-light" style={{ fontSize: '0.75rem' }}>
+                                  Statut adhésion : {r.membership_status}
+                                </div>
+                              </div>
+                              <div className="flex-row" style={{ gap: 6 }}>
+                                {[
+                                  { val: 'present', txt: 'Présent' },
+                                  { val: 'excused', txt: 'Excusé' },
+                                  { val: 'absent', txt: 'Absent' },
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.val}
+                                    type="button"
+                                    onClick={() =>
+                                      setAttendanceDraft((p) => ({ ...p, [key]: opt.val }))
+                                    }
+                                    className={`btn btn-sm ${
+                                      current === opt.val ? 'btn-primary' : 'btn-outline-light'
+                                    }`}
+                                  >
+                                    {opt.txt}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {(attendanceModal.roster || []).length > 0 && (
+                      <div className="mt-3 flex-between">
+                        <span className="text-muted-light" style={{ fontSize: '0.85rem' }}>
+                          Cliquez sur Enregistrer pour valider l’appel.
+                        </span>
+                        <button type="button" onClick={handleSaveAttendance} className="btn btn-primary">
+                          <CheckCircle2 size={16} />
+                          <span>Enregistrer l’appel</span>
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </div>

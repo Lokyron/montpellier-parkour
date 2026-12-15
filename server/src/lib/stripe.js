@@ -239,6 +239,15 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId }) {
         updateStmt.run(sessionId || null, r.id);
       }
 
+      const usedEventCodes = new Set(
+        pending
+          .map((r) => String(r.promo_code || '').trim().toUpperCase())
+          .filter(Boolean)
+      );
+      for (const code of usedEventCodes) {
+        incrementPromoUsage(code);
+      }
+
       const updated = db
         .prepare('SELECT * FROM event_registrations WHERE id IN (' + regs.map(() => '?').join(',') + ')')
         .all(...regs.map((r) => r.id));

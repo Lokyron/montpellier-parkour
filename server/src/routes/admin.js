@@ -2,12 +2,26 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import multer from 'multer';
 import { getConfig } from '../config.js';
 import { getDb, getSetting, setSetting } from '../db.js';
 import { authenticate, requireRole, ROLES, sanitizeUser } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
-import { formatMembershipRow } from './memberships.js';
+import { createCheckoutSession } from '../lib/stripe.js';
+import {
+  calculateMembershipPricing,
+  normalizeOptionalIdArrayJson,
+  parseIdArrayJson,
+} from '../lib/pricing.js';
+import { updateSiteContent } from '../lib/siteContent.js';
+import {
+  formatMembershipRow,
+  normalizeBirthDate,
+  normalizeHealthQuestionnaireJson,
+  parseBooleanFlag,
+} from './memberships.js';
+import { formatEventRow } from './events.js';
 
 const router = Router();
 
@@ -15,6 +29,44 @@ router.use(authenticate);
 
 const ALLOWED_AGE_CATEGORIES = ['10-14', '15+', 'all'];
 const ALLOWED_COURSE_LEVELS = ['debutant', 'avance', 'tous'];
+const ALLOWED_MEDIA_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif']);
+const ALLOWED_MEDIA_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+]);
+
+const mediaStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    const dir = path.join(getConfig().uploadsDir, 'site');
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const safeExt = ALLOWED_MEDIA_EXTENSIONS.has(ext) ? ext : '.jpg';
+    cb(null, `${crypto.randomUUID()}${safeExt}`);
+  },
+});
+
+const mediaUpload = multer({
+  storage: mediaStorage,
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_MEDIA_EXTENSIONS.has(ext) || !ALLOWED_MEDIA_MIME_TYPES.has(file.mimetype)) {
+      return cb(
+        new AppError(
+          400,
+          'Format d’image non autorisé. Formats acceptés : JPG, PNG, WEBP, AVIF.'
+        )
+      );
+    }
+    return cb(null, true);
+  },
+});
 
 function slugify(str) {
   return String(str || '')
@@ -73,6 +125,40 @@ function validatePromoDateRange(validFrom, expiresAt) {
       'La date de début (valid_from) doit être antérieure à la date d’expiration (expires_at).'
     );
   }
+}
+
+function parseOptionalPositiveInt(raw, fieldLabel) {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 1) {
+    throw new AppError(400, `${fieldLabel} doit être un entier positif.`);
+  }
+  return num;
+}
+
+function parseOptionalAgeCategory(raw) {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  const val = String(raw).trim();
+  if (!val) return null;
+  if (!ALLOWED_AGE_CATEGORIES.includes(val)) {
+    throw new AppError(
+      400,
+      `applicable_age_category invalide. Valeurs autorisées : ${ALLOWED_AGE_CATEGORIES.join(', ')}.`
+    );
+  }
+  return val;
+}
+
+function formatPromoRow(promo) {
+  if (!promo) return null;
+  return {
+    ...promo,
+    applicable_group_ids: parseIdArrayJson(promo.applicable_group_ids_json),
+    applicable_event_ids: parseIdArrayJson(promo.applicable_event_ids_json),
+    applicable_user_ids: parseIdArrayJson(promo.applicable_user_ids_json),
+  };
 }
 
 router.get(
@@ -392,6 +478,12 @@ router.post(
       req.body?.image_url !== undefined && req.body?.image_url !== null
         ? String(req.body.image_url).trim() || null
         : null;
+    const targetGroupIdsRaw =
+      req.body?.target_group_ids_json !== undefined
+        ? req.body.target_group_ids_json
+        : req.body?.target_group_ids;
+    const targetGroupIdsJson =
+      normalizeOptionalIdArrayJson(targetGroupIdsRaw, 'target_group_ids_json') ?? null;
 
     if (!title || !startDate || !location) {
       throw new AppError(400, 'Titre, date de début et lieu sont obligatoires.');
@@ -410,9 +502,9 @@ router.post(
     const info = db
       .prepare(
         `INSERT INTO events
-           (slug, title, event_type, description, image_url, start_date, end_date, location, capacity,
+           (slug, title, event_type, description, image_url, target_group_ids_json, start_date, end_date, location, capacity,
             price_member_cents, price_non_member_cents, family_discount_percent, requires_authorization, active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
       )
       .run(
         slug,
@@ -420,6 +512,7 @@ router.post(
         eventType,
         description,
         imageUrl,
+        targetGroupIdsJson,
         startDate,
         endDate,
         location,
@@ -431,7 +524,7 @@ router.post(
       );
 
     const event = db.prepare('SELECT * FROM events WHERE id = ?').get(info.lastInsertRowid);
-    res.status(201).json({ event });
+    res.status(201).json({ event: formatEventRow(event) });
   })
 );
 
@@ -445,6 +538,15 @@ router.put(
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
     }
+
+    const targetGroupIdsRaw =
+      req.body?.target_group_ids_json !== undefined
+        ? req.body.target_group_ids_json
+        : req.body?.target_group_ids;
+    const normalizedTargets = normalizeOptionalIdArrayJson(
+      targetGroupIdsRaw,
+      'target_group_ids_json'
+    );
 
     const fields = {
       title: req.body?.title !== undefined ? String(req.body.title).trim() : existing.title,
@@ -460,6 +562,8 @@ router.put(
             ? String(req.body.image_url).trim() || null
             : null
           : existing.image_url,
+      target_group_ids_json:
+        normalizedTargets !== undefined ? normalizedTargets : existing.target_group_ids_json,
       start_date:
         req.body?.start_date !== undefined
           ? String(req.body.start_date).trim()
@@ -494,7 +598,7 @@ router.put(
 
     db.prepare(
       `UPDATE events
-       SET title = ?, event_type = ?, description = ?, image_url = ?, start_date = ?, end_date = ?,
+       SET title = ?, event_type = ?, description = ?, image_url = ?, target_group_ids_json = ?, start_date = ?, end_date = ?,
            location = ?, capacity = ?, price_member_cents = ?, price_non_member_cents = ?,
            family_discount_percent = ?, requires_authorization = ?, active = ?
        WHERE id = ?`
@@ -503,6 +607,7 @@ router.put(
       fields.event_type,
       fields.description,
       fields.image_url,
+      fields.target_group_ids_json,
       fields.start_date,
       fields.end_date,
       fields.location,
@@ -516,7 +621,7 @@ router.put(
     );
 
     const event = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
-    res.json({ event });
+    res.json({ event: formatEventRow(event) });
   })
 );
 
@@ -743,7 +848,7 @@ router.get(
   requireRole('super_admin', 'tresoriere'),
   (_req, res) => {
     const db = getDb();
-    const promos = db.prepare('SELECT * FROM promo_codes ORDER BY id DESC').all();
+    const promos = db.prepare('SELECT * FROM promo_codes ORDER BY id DESC').all().map(formatPromoRow);
     res.json({ promos });
   }
 );
@@ -756,13 +861,35 @@ router.post(
     const kind = String(req.body?.kind || 'promo').trim();
     const discountType = String(req.body?.discount_type || 'fixed').trim();
     const discountValue = Math.round(Number(req.body?.discount_value));
-    const maxUses =
-      req.body?.max_uses !== undefined && req.body?.max_uses !== null && req.body?.max_uses !== ''
-        ? Number(req.body.max_uses)
-        : null;
+    const maxUses = parseOptionalPositiveInt(req.body?.max_uses, 'max_uses') ?? null;
+    const maxUsesPerUser =
+      parseOptionalPositiveInt(req.body?.max_uses_per_user, 'max_uses_per_user') ?? null;
     const validFrom = parseOptionalPromoDate(req.body?.valid_from, 'valid_from');
     const expiresAt = parseOptionalPromoDate(req.body?.expires_at, 'expires_at');
     const active = req.body?.active !== undefined ? (req.body.active ? 1 : 0) : 1;
+
+    const applicableGroupIdsJson =
+      normalizeOptionalIdArrayJson(
+        req.body?.applicable_group_ids_json !== undefined
+          ? req.body.applicable_group_ids_json
+          : req.body?.applicable_group_ids,
+        'applicable_group_ids_json'
+      ) ?? null;
+    const applicableEventIdsJson =
+      normalizeOptionalIdArrayJson(
+        req.body?.applicable_event_ids_json !== undefined
+          ? req.body.applicable_event_ids_json
+          : req.body?.applicable_event_ids,
+        'applicable_event_ids_json'
+      ) ?? null;
+    const applicableUserIdsJson =
+      normalizeOptionalIdArrayJson(
+        req.body?.applicable_user_ids_json !== undefined
+          ? req.body.applicable_user_ids_json
+          : req.body?.applicable_user_ids,
+        'applicable_user_ids_json'
+      ) ?? null;
+    const applicableAgeCategory = parseOptionalAgeCategory(req.body?.applicable_age_category) ?? null;
 
     if (!code) {
       throw new AppError(400, 'Code promotionnel obligatoire.');
@@ -779,21 +906,36 @@ router.post(
     if (discountType === 'percent' && discountValue > 100) {
       throw new AppError(400, 'Une réduction en pourcentage ne peut dépasser 100 %.');
     }
-    if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) {
-      throw new AppError(400, 'Le nombre maximal d’utilisations (max_uses) doit être un entier positif.');
-    }
     validatePromoDateRange(validFrom, expiresAt);
 
     const db = getDb();
     const info = db
       .prepare(
-        `INSERT INTO promo_codes (code, kind, discount_type, discount_value, max_uses, active, valid_from, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO promo_codes (
+           code, kind, discount_type, discount_value, max_uses, max_uses_per_user,
+           active, valid_from, expires_at,
+           applicable_group_ids_json, applicable_event_ids_json, applicable_user_ids_json, applicable_age_category
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(code, kind, discountType, discountValue, maxUses, active, validFrom, expiresAt);
+      .run(
+        code,
+        kind,
+        discountType,
+        discountValue,
+        maxUses,
+        maxUsesPerUser,
+        active,
+        validFrom,
+        expiresAt,
+        applicableGroupIdsJson,
+        applicableEventIdsJson,
+        applicableUserIdsJson,
+        applicableAgeCategory
+      );
 
     const promo = db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(info.lastInsertRowid);
-    res.status(201).json({ promo });
+    res.status(201).json({ promo: formatPromoRow(promo) });
   })
 );
 
@@ -808,16 +950,40 @@ router.put(
       throw new AppError(404, 'Code promo introuvable.');
     }
 
-    const active = req.body?.active !== undefined ? (req.body.active ? 1 : 0) : existing.active;
-    const maxUses =
-      req.body?.max_uses !== undefined
-        ? req.body.max_uses === null || req.body.max_uses === ''
-          ? null
-          : Number(req.body.max_uses)
-        : existing.max_uses;
-    if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) {
-      throw new AppError(400, 'Le nombre maximal d’utilisations (max_uses) doit être un entier positif.');
+    const kind = req.body?.kind !== undefined ? String(req.body.kind).trim() : existing.kind;
+    if (!['pass_sport', 'coup_de_pouce', 'promo'].includes(kind)) {
+      throw new AppError(400, 'Type de code invalide.');
     }
+
+    const discountType =
+      req.body?.discount_type !== undefined
+        ? String(req.body.discount_type).trim()
+        : existing.discount_type;
+    if (!['fixed', 'percent'].includes(discountType)) {
+      throw new AppError(400, "discount_type doit être 'fixed' ou 'percent'.");
+    }
+
+    const discountValue =
+      req.body?.discount_value !== undefined
+        ? Math.round(Number(req.body.discount_value))
+        : existing.discount_value;
+    if (!Number.isFinite(discountValue) || discountValue <= 0) {
+      throw new AppError(400, 'Valeur de réduction invalide.');
+    }
+    if (discountType === 'percent' && discountValue > 100) {
+      throw new AppError(400, 'Une réduction en pourcentage ne peut dépasser 100 %.');
+    }
+
+    const active = req.body?.active !== undefined ? (req.body.active ? 1 : 0) : existing.active;
+    const parsedMaxUses = parseOptionalPositiveInt(req.body?.max_uses, 'max_uses');
+    const maxUses = parsedMaxUses !== undefined ? parsedMaxUses : existing.max_uses;
+
+    const parsedMaxUsesPerUser = parseOptionalPositiveInt(
+      req.body?.max_uses_per_user,
+      'max_uses_per_user'
+    );
+    const maxUsesPerUser =
+      parsedMaxUsesPerUser !== undefined ? parsedMaxUsesPerUser : existing.max_uses_per_user;
 
     const validFrom =
       req.body?.valid_from !== undefined
@@ -829,11 +995,51 @@ router.put(
         : existing.expires_at;
     validatePromoDateRange(validFrom, expiresAt);
 
+    const nextGroupIds = normalizeOptionalIdArrayJson(
+      req.body?.applicable_group_ids_json !== undefined
+        ? req.body.applicable_group_ids_json
+        : req.body?.applicable_group_ids,
+      'applicable_group_ids_json'
+    );
+    const nextEventIds = normalizeOptionalIdArrayJson(
+      req.body?.applicable_event_ids_json !== undefined
+        ? req.body.applicable_event_ids_json
+        : req.body?.applicable_event_ids,
+      'applicable_event_ids_json'
+    );
+    const nextUserIds = normalizeOptionalIdArrayJson(
+      req.body?.applicable_user_ids_json !== undefined
+        ? req.body.applicable_user_ids_json
+        : req.body?.applicable_user_ids,
+      'applicable_user_ids_json'
+    );
+    const nextAgeCategory = parseOptionalAgeCategory(req.body?.applicable_age_category);
+
     db.prepare(
-      'UPDATE promo_codes SET active = ?, max_uses = ?, valid_from = ?, expires_at = ? WHERE id = ?'
-    ).run(active, maxUses, validFrom, expiresAt, promoId);
+      `UPDATE promo_codes
+       SET kind = ?, discount_type = ?, discount_value = ?,
+           active = ?, max_uses = ?, max_uses_per_user = ?,
+           valid_from = ?, expires_at = ?,
+           applicable_group_ids_json = ?, applicable_event_ids_json = ?,
+           applicable_user_ids_json = ?, applicable_age_category = ?
+       WHERE id = ?`
+    ).run(
+      kind,
+      discountType,
+      discountValue,
+      active,
+      maxUses,
+      maxUsesPerUser,
+      validFrom,
+      expiresAt,
+      nextGroupIds !== undefined ? nextGroupIds : existing.applicable_group_ids_json,
+      nextEventIds !== undefined ? nextEventIds : existing.applicable_event_ids_json,
+      nextUserIds !== undefined ? nextUserIds : existing.applicable_user_ids_json,
+      nextAgeCategory !== undefined ? nextAgeCategory : existing.applicable_age_category,
+      promoId
+    );
     const promo = db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(promoId);
-    res.json({ promo });
+    res.json({ promo: formatPromoRow(promo) });
   })
 );
 
@@ -1273,6 +1479,170 @@ router.post(
       deletedFilesCount,
       docTypes,
       season: season || 'all',
+    });
+  })
+);
+
+router.put(
+  '/site-content',
+  requireRole('super_admin', 'secretaire'),
+  asyncHandler(async (req, res) => {
+    const content = updateSiteContent(req.body);
+    res.json({ content });
+  })
+);
+
+router.post(
+  '/media/upload',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  mediaUpload.any(),
+  asyncHandler(async (req, res) => {
+    const file = req.file || (Array.isArray(req.files) ? req.files[0] : null);
+    if (!file) {
+      throw new AppError(400, 'Aucun fichier image transmis.');
+    }
+    const filename = path.basename(file.path);
+    res.status(201).json({
+      url: `/api/public/media/${filename}`,
+      filename,
+    });
+  })
+);
+
+router.post(
+  '/memberships/manual',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const userId = Number(req.body?.user_id);
+    const groupId = Number(req.body?.group_id);
+    const minorId =
+      req.body?.minor_id !== undefined && req.body?.minor_id !== null && req.body?.minor_id !== ''
+        ? Number(req.body.minor_id)
+        : null;
+
+    if (!Number.isInteger(userId) || userId <= 0) {
+      throw new AppError(400, 'user_id valide est obligatoire.');
+    }
+    if (!Number.isInteger(groupId) || groupId <= 0) {
+      throw new AppError(400, 'group_id valide est obligatoire.');
+    }
+    if (minorId !== null && (!Number.isInteger(minorId) || minorId <= 0)) {
+      throw new AppError(400, 'minor_id invalide.');
+    }
+
+    const db = getDb();
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    if (!user) {
+      throw new AppError(404, 'Utilisateur introuvable.');
+    }
+
+    const group = db.prepare('SELECT * FROM course_groups WHERE id = ?').get(groupId);
+    if (!group) {
+      throw new AppError(404, 'Groupe de cours introuvable.');
+    }
+
+    if (minorId !== null) {
+      const minor = db.prepare('SELECT * FROM minors WHERE id = ?').get(minorId);
+      if (!minor) {
+        throw new AppError(404, 'Profil mineur introuvable.');
+      }
+      if (minor.parent_user_id !== user.id) {
+        throw new AppError(400, 'Ce profil mineur n’est pas rattaché à cet utilisateur.');
+      }
+    }
+
+    const promoCode = req.body?.promo_code ? String(req.body.promo_code).trim().toUpperCase() : null;
+    const passSportCode = req.body?.pass_sport_code
+      ? String(req.body.pass_sport_code).trim().toUpperCase()
+      : null;
+    const season = String(req.body?.season || getSetting('current_season', '2026-2027')).trim();
+    const imageRightsAccepted = parseBooleanFlag(req.body?.image_rights_accepted, true);
+    const isAdultPractitioner = parseBooleanFlag(req.body?.is_adult_practitioner, false);
+    const birthDate = normalizeBirthDate(req.body?.birth_date);
+    const healthRaw =
+      req.body?.health_questionnaire_json !== undefined
+        ? req.body.health_questionnaire_json
+        : req.body?.health_questionnaire;
+    const healthQuestionnaireJson = normalizeHealthQuestionnaireJson(healthRaw);
+
+    const pricing = calculateMembershipPricing({
+      group,
+      userId: user.id,
+      passSportCode,
+      promoCode,
+    });
+
+    const info = db
+      .prepare(
+        `INSERT INTO memberships (
+           user_id, minor_id, group_id, season, status,
+           base_price_cents, discount_cents, stripe_fee_cents, final_price_cents,
+           promo_code, pass_sport_code,
+           image_rights_accepted, is_adult_practitioner, birth_date, health_questionnaire_json
+         ) VALUES (?, ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        user.id,
+        minorId,
+        group.id,
+        season,
+        pricing.base_price_cents,
+        pricing.discount_cents,
+        pricing.stripe_fee_cents,
+        pricing.final_price_cents,
+        promoCode,
+        passSportCode,
+        imageRightsAccepted,
+        isAdultPractitioner,
+        birthDate,
+        healthQuestionnaireJson
+      );
+
+    const membershipId = info.lastInsertRowid;
+
+    let checkout;
+    try {
+      checkout = await createCheckoutSession({
+        type: 'membership',
+        entityId: membershipId,
+        title: `Adhésion AMP ${season} - ${group.name}`,
+        description: 'Cotisation annuelle, assurance, licence FPK et t-shirt AMP inclus.',
+        amountCents: pricing.final_price_cents,
+        customerEmail: user.email,
+        successPath: `/espace-membre?payment=success&membership_id=${membershipId}`,
+        cancelPath: `/espace-membre?payment=cancelled&membership_id=${membershipId}`,
+      });
+    } catch (err) {
+      db.prepare('DELETE FROM memberships WHERE id = ?').run(membershipId);
+      throw err;
+    }
+
+    db.prepare('UPDATE memberships SET stripe_session_id = ? WHERE id = ?').run(
+      checkout.sessionId,
+      membershipId
+    );
+
+    const row = db
+      .prepare(
+        `SELECT m.*,
+                u.email AS user_email, u.first_name AS user_first_name, u.last_name AS user_last_name,
+                cg.slug AS group_slug, cg.name AS group_name, cg.age_category, cg.level, cg.schedule_json,
+                mi.first_name AS minor_first_name, mi.last_name AS minor_last_name, mi.birth_date AS minor_birth_date
+         FROM memberships m
+         JOIN users u ON u.id = m.user_id
+         JOIN course_groups cg ON cg.id = m.group_id
+         LEFT JOIN minors mi ON mi.id = m.minor_id
+         WHERE m.id = ?`
+      )
+      .get(membershipId);
+
+    res.status(201).json({
+      membership: formatMembershipRow(row),
+      checkoutUrl: checkout.checkoutUrl,
+      sessionId: checkout.sessionId,
+      mode: checkout.mode,
+      simulated: checkout.simulated,
+      pricing,
     });
   })
 );

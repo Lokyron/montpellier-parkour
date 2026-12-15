@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { pathToFileURL } from 'node:url';
 import { getDb, initDb, closeDb } from './db.js';
+import { DEFAULT_SITE_CONTENT } from './lib/siteContent.js';
 
 function nextDateForWeekday(targetWeekday, offsetWeeks = 0) {
   // targetWeekday: 0 = Sun, 1 = Mon, ..., 6 = Sat
@@ -33,6 +34,7 @@ export function seedDatabase() {
     );
     insertSetting.run('stripe_pass_fees', '0');
     insertSetting.run('current_season', '2026-2027');
+    insertSetting.run('site_content', JSON.stringify(DEFAULT_SITE_CONTENT));
 
     // 2. Demo accounts (password: Parkour2026!)
     const passwordHash = bcrypt.hashSync('Parkour2026!', 10);

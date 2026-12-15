@@ -1,7 +1,20 @@
 import { Router } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getConfig } from '../config.js';
 import { getDb, getSetting } from '../db.js';
+import { AppError } from '../middleware/error.js';
+import { getSiteContent } from '../lib/siteContent.js';
 
 const router = Router();
+
+const MEDIA_MIME_TYPES = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+};
 
 const AMP_TEAM = [
   { name: 'Théo', role: 'Président & Encadrant', bio: 'Traceur depuis les débuts, coordination générale et encadrement avancé.' },
@@ -75,6 +88,45 @@ router.get('/overview', (_req, res) => {
       stripe_pass_fees: getSetting('stripe_pass_fees', '0') === '1',
     },
   });
+});
+
+router.get('/site-content', (_req, res) => {
+  res.json({ content: getSiteContent() });
+});
+
+router.get('/media/:filename', (req, res, next) => {
+  try {
+    const rawFilename = String(req.params.filename || '');
+    if (
+      !rawFilename ||
+      rawFilename !== path.basename(rawFilename) ||
+      rawFilename.includes('..') ||
+      rawFilename.includes('/') ||
+      rawFilename.includes('\\') ||
+      !/^[a-zA-Z0-9._-]+$/.test(rawFilename)
+    ) {
+      throw new AppError(400, 'Nom de fichier média invalide.');
+    }
+
+    const mediaRoot = path.resolve(getConfig().uploadsDir, 'site');
+    const resolvedPath = path.resolve(mediaRoot, rawFilename);
+    if (
+      !resolvedPath.startsWith(mediaRoot + path.sep) ||
+      !fs.existsSync(resolvedPath) ||
+      !fs.statSync(resolvedPath).isFile()
+    ) {
+      throw new AppError(404, 'Média introuvable.');
+    }
+
+    const ext = path.extname(rawFilename).toLowerCase();
+    if (MEDIA_MIME_TYPES[ext]) {
+      res.type(MEDIA_MIME_TYPES[ext]);
+    }
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(resolvedPath);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 export default router;

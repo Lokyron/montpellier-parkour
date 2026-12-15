@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { getDb, getSetting } from '../db.js';
 import { authenticate } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
-import { calculatePricing } from '../lib/pricing.js';
+import { calculateMembershipPricing } from '../lib/pricing.js';
 import { createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
 
 const router = Router();
@@ -18,7 +18,7 @@ function parseJsonSafe(raw, fallback = null) {
   }
 }
 
-function parseBooleanFlag(value, defaultValue = false) {
+export function parseBooleanFlag(value, defaultValue = false) {
   if (value === undefined || value === null || value === '') {
     return defaultValue ? 1 : 0;
   }
@@ -30,7 +30,7 @@ function parseBooleanFlag(value, defaultValue = false) {
   return Boolean(value) ? 1 : 0;
 }
 
-function normalizeBirthDate(raw) {
+export function normalizeBirthDate(raw) {
   if (raw === undefined || raw === null || raw === '') return null;
   const value = String(raw).trim();
   if (!value) return null;
@@ -40,7 +40,7 @@ function normalizeBirthDate(raw) {
   return value;
 }
 
-function normalizeHealthQuestionnaireJson(raw) {
+export function normalizeHealthQuestionnaireJson(raw) {
   if (raw === undefined || raw === null || raw === '') return null;
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
@@ -195,10 +195,11 @@ router.post(
       throw new AppError(409, 'Une adhésion existe déjà pour cette personne sur cette saison.');
     }
 
-    const pricing = calculatePricing({
-      basePriceCents: group.annual_price_cents,
-      codes: [passSportCode, promoCode].filter(Boolean),
-      allowedKinds: ['pass_sport', 'coup_de_pouce', 'promo'],
+    const pricing = calculateMembershipPricing({
+      group,
+      userId: req.user.id,
+      passSportCode,
+      promoCode,
     });
 
     const info = db

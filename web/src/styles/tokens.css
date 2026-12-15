@@ -7,10 +7,10 @@
   --bg-offwhite: #F4F7FA;
 
   /* Borders */
-  --border-dark: #1F2437;
-  --border-dark-strong: #2E3652;
-  --border-light: #DCE3EC;
-  --border-light-strong: #B8C4D4;
+  --border-dark: rgba(255, 255, 255, 0.14);
+  --border-dark-strong: rgba(255, 255, 255, 0.24);
+  --border-light: #D5DCE6;
+  --border-light-strong: #B0BCCB;
 
   /* Text */
   --text-on-dark: #FFFFFF;

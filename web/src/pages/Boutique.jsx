@@ -8,6 +8,7 @@ export default function Boutique() {
   const { addShopItem, openDrawer, itemCount, totalCents } = useCart();
   const [products, setProducts] = useState(FALLBACK_PRODUCTS);
   const [selectedVariants, setSelectedVariants] = useState({});
+  const [failedImages, setFailedImages] = useState({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -122,24 +123,24 @@ export default function Boutique() {
                     style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
                   >
                     <div>
-                      {(prod.image_url || prod.image) && (
-                        <div
-                          className="img-zoom-wrap"
-                          style={{
-                            marginBottom: 14,
-                            borderRadius: 'var(--radius)',
-                            border: '1px solid var(--border-light)',
-                          }}
-                        >
+                      <div className="product-media img-zoom-wrap">
+                        {(prod.image_url || prod.image) && !failedImages[prod.id] ? (
                           <img
                             src={prod.image_url || prod.image}
                             alt={prod.name}
-                            style={{ width: '100%', height: 210, objectFit: 'cover', display: 'block' }}
                             loading="lazy"
+                            onError={() =>
+                              setFailedImages((prev) => ({ ...prev, [prod.id]: true }))
+                            }
                           />
-                        </div>
-                      )}
-                      <div className="flex-between">
+                        ) : (
+                          <div className="product-media__fallback">
+                            <ShoppingBag size={28} className="text-accent" />
+                            <span>{prod.category || 'AMP Officiel'}</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="panel-header" style={{ paddingBottom: 10, marginBottom: 12 }}>
                         <span className="font-mono text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
                           {String(idx + 1).padStart(2, '0')} / {prod.category}
                         </span>

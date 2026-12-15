@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS events (
   requires_authorization INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
   image_url TEXT,
+  target_group_ids_json TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -128,6 +129,8 @@ CREATE TABLE IF NOT EXISTS event_registrations (
   ticket_code TEXT NOT NULL UNIQUE,
   qr_payload TEXT NOT NULL,
   amount_paid_cents INTEGER NOT NULL DEFAULT 0,
+  discount_cents INTEGER NOT NULL DEFAULT 0,
+  promo_code TEXT,
   status TEXT NOT NULL DEFAULT 'pending_payment' CHECK(status IN ('pending_payment','confirmed','cancelled')),
   checked_in_at TEXT,
   stripe_session_id TEXT,
@@ -162,6 +165,7 @@ CREATE TABLE IF NOT EXISTS orders (
   final_cents INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending_payment' CHECK(status IN ('pending_payment','paid','ready_pickup','picked_up','cancelled')),
   pickup_note TEXT,
+  promo_code TEXT,
   stripe_session_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -182,10 +186,15 @@ CREATE TABLE IF NOT EXISTS promo_codes (
   discount_type TEXT NOT NULL CHECK(discount_type IN ('fixed','percent')),
   discount_value INTEGER NOT NULL,
   max_uses INTEGER,
+  max_uses_per_user INTEGER,
   current_uses INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
   valid_from TEXT,
-  expires_at TEXT
+  expires_at TEXT,
+  applicable_group_ids_json TEXT,
+  applicable_event_ids_json TEXT,
+  applicable_user_ids_json TEXT,
+  applicable_age_category TEXT
 );
 
 CREATE TABLE IF NOT EXISTS email_logs (

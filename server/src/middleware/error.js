@@ -40,6 +40,10 @@ export function errorHandler(err, req, res, _next) {
     return res.status(400).json({ error: 'Fichier trop volumineux (maximum 10 Mo).' });
   }
 
+  if (err?.name === 'MulterError') {
+    return res.status(400).json({ error: `Erreur lors de l'envoi du fichier : ${err.message}` });
+  }
+
   if (err?.code === 'SQLITE_CONSTRAINT_UNIQUE') {
     return res.status(409).json({ error: 'Un enregistrement identique existe déjà.' });
   }

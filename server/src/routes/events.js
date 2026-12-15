@@ -1,21 +1,63 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import QRCode from 'qrcode';
-import { getDb, getSetting } from '../db.js';
+import { getDb } from '../db.js';
 import { authenticate, optionalAuth, requireRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
+import { calculatePricing, incrementPromoUsage, parseIdArrayJson } from '../lib/pricing.js';
 import { createCheckoutSession } from '../lib/stripe.js';
 import { sendTransactionalEmail } from '../lib/brevo.js';
 
 export const eventsRouter = Router();
 export const ticketsRouter = Router();
 
-eventsRouter.get('/', optionalAuth, (req, res) => {
-  const db = getDb();
-  const isStaff = req.user && ['super_admin', 'secretaire'].includes(req.user.role);
-  const showAll = isStaff && (req.query.all === '1' || req.query.all === 'true');
+/**
+ * Format an event row with parsed target_group_ids and spots_remaining.
+ */
+export function formatEventRow(event) {
+  if (!event) return null;
+  return {
+    ...event,
+    target_group_ids: parseIdArrayJson(event.target_group_ids_json),
+    ...(event.reserved_count !== undefined
+      ? { spots_remaining: Math.max(0, event.capacity - event.reserved_count) }
+      : {}),
+  };
+}
 
-  const rows = db
+/**
+ * Fetch active events visible/targeted for a specific user (empty target groups, matching group membership, or registered).
+ */
+export function getInvitedEventsForUser(db, userId, userGroupIds = null) {
+  const groupIds =
+    userGroupIds ||
+    new Set(
+      db
+        .prepare(
+          `SELECT DISTINCT m.group_id
+           FROM memberships m
+           LEFT JOIN minors mi ON mi.id = m.minor_id
+           WHERE (m.user_id = ? OR mi.parent_user_id = ?)
+             AND m.status IN ('active', 'pending_docs', 'pending_payment')`
+        )
+        .all(userId, userId)
+        .map((r) => r.group_id)
+    );
+
+  const registeredEventIds = new Set(
+    db
+      .prepare(
+        `SELECT DISTINCT r.event_id
+         FROM event_registrations r
+         LEFT JOIN minors mi ON mi.id = r.minor_id
+         WHERE (r.user_id = ? OR mi.parent_user_id = ?)
+           AND r.status IN ('confirmed', 'pending_payment')`
+      )
+      .all(userId, userId)
+      .map((r) => r.event_id)
+  );
+
+  const events = db
     .prepare(
       `SELECT e.*,
               (SELECT COUNT(*) FROM event_registrations r
@@ -23,16 +65,57 @@ eventsRouter.get('/', optionalAuth, (req, res) => {
               (SELECT COUNT(*) FROM event_registrations r
                WHERE r.event_id = e.id AND r.status IN ('confirmed', 'pending_payment')) AS reserved_count
        FROM events e
-       ${showAll ? '' : 'WHERE e.active = 1'}
-       ORDER BY e.start_date ASC`
+       WHERE e.active = 1
+       ORDER BY e.start_date ASC, e.id ASC`
     )
-    .all()
-    .map((e) => ({
-      ...e,
-      spots_remaining: Math.max(0, e.capacity - e.reserved_count),
-    }));
+    .all();
 
-  res.json({ events: rows });
+  return events
+    .filter((ev) => {
+      const targets = parseIdArrayJson(ev.target_group_ids_json);
+      if (targets.length === 0) return true;
+      if (targets.some((gid) => groupIds.has(gid))) return true;
+      return registeredEventIds.has(ev.id);
+    })
+    .map((ev) => ({
+      ...formatEventRow(ev),
+      is_registered: registeredEventIds.has(ev.id),
+    }));
+}
+
+eventsRouter.get('/', optionalAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const mine = req.query.mine === '1' || req.query.mine === 'true';
+
+    if (mine) {
+      if (!req.user) {
+        throw new AppError(401, 'Authentification requise.');
+      }
+      return res.json({ events: getInvitedEventsForUser(db, req.user.id) });
+    }
+
+    const isStaff = req.user && ['super_admin', 'secretaire'].includes(req.user.role);
+    const showAll = isStaff && (req.query.all === '1' || req.query.all === 'true');
+
+    const rows = db
+      .prepare(
+        `SELECT e.*,
+                (SELECT COUNT(*) FROM event_registrations r
+                 WHERE r.event_id = e.id AND r.status = 'confirmed') AS confirmed_count,
+                (SELECT COUNT(*) FROM event_registrations r
+                 WHERE r.event_id = e.id AND r.status IN ('confirmed', 'pending_payment')) AS reserved_count
+         FROM events e
+         ${showAll ? '' : 'WHERE e.active = 1'}
+         ORDER BY e.start_date ASC`
+      )
+      .all()
+      .map(formatEventRow);
+
+    return res.json({ events: rows });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 eventsRouter.get(
@@ -58,10 +141,7 @@ eventsRouter.get(
     }
 
     res.json({
-      event: {
-        ...event,
-        spots_remaining: Math.max(0, event.capacity - event.reserved_count),
-      },
+      event: formatEventRow(event),
     });
   })
 );
@@ -72,6 +152,9 @@ eventsRouter.post(
   asyncHandler(async (req, res) => {
     const eventId = Number(req.params.id);
     const db = getDb();
+    const promoCode = req.body?.promo_code
+      ? String(req.body.promo_code).trim().toUpperCase()
+      : null;
 
     const participantsInput = Array.isArray(req.body?.participants)
       ? req.body.participants
@@ -91,7 +174,8 @@ eventsRouter.post(
     }
 
     let createdRegs = [];
-    let totalAmountCents = 0;
+    let subtotalBeforePromo = 0;
+    let pricing = null;
     let eventRow = null;
 
     const tx = db.transaction(() => {
@@ -138,11 +222,7 @@ eventsRouter.post(
           )
         : false;
 
-      const insertReg = db.prepare(
-        `INSERT INTO event_registrations
-           (event_id, user_id, minor_id, participant_name, ticket_code, qr_payload, amount_paid_cents, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      );
+      const preparedRegs = [];
 
       for (let i = 0; i < participantsInput.length; i += 1) {
         const p = participantsInput[i] || {};
@@ -204,43 +284,84 @@ eventsRouter.post(
           participant: participantName,
         });
 
-        totalAmountCents += unitPrice;
-
-        const info = insertReg.run(
-          eventRow.id,
-          req.user ? req.user.id : null,
+        subtotalBeforePromo += unitPrice;
+        preparedRegs.push({
           minorId,
           participantName,
           ticketCode,
           qrPayload,
           unitPrice,
-          'pending_payment'
-        );
+          discountCents: 0,
+          amountPaidCents: unitPrice,
+        });
+      }
 
+      pricing = calculatePricing({
+        basePriceCents: subtotalBeforePromo,
+        codes: promoCode ? [promoCode] : [],
+        allowedKinds: ['promo'],
+        userId: req.user ? req.user.id : null,
+        eventId: eventRow.id,
+      });
+
+      if (pricing.discount_cents > 0 && subtotalBeforePromo > 0) {
+        let allocatedDiscount = 0;
+        for (const item of preparedRegs) {
+          item.discountCents = Math.floor(
+            (item.unitPrice * pricing.discount_cents) / subtotalBeforePromo
+          );
+          allocatedDiscount += item.discountCents;
+        }
+        let remainder = pricing.discount_cents - allocatedDiscount;
+        for (let i = preparedRegs.length - 1; i >= 0 && remainder > 0; i -= 1) {
+          const room = preparedRegs[i].unitPrice - preparedRegs[i].discountCents;
+          const extra = Math.min(room, remainder);
+          preparedRegs[i].discountCents += extra;
+          remainder -= extra;
+        }
+        for (const item of preparedRegs) {
+          item.amountPaidCents = item.unitPrice - item.discountCents;
+        }
+      }
+
+      const initialStatus = pricing.final_price_cents === 0 ? 'confirmed' : 'pending_payment';
+      if (initialStatus === 'confirmed' && promoCode) {
+        const ok = incrementPromoUsage(promoCode);
+        if (!ok) {
+          throw new AppError(400, `Le code promo "${promoCode}" n'est plus disponible.`);
+        }
+      }
+
+      const insertReg = db.prepare(
+        `INSERT INTO event_registrations
+           (event_id, user_id, minor_id, participant_name, ticket_code, qr_payload, amount_paid_cents, discount_cents, promo_code, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+
+      for (const item of preparedRegs) {
+        const info = insertReg.run(
+          eventRow.id,
+          req.user ? req.user.id : null,
+          item.minorId,
+          item.participantName,
+          item.ticketCode,
+          item.qrPayload,
+          item.amountPaidCents,
+          item.discountCents,
+          promoCode,
+          initialStatus
+        );
         createdRegs.push(
           db.prepare('SELECT * FROM event_registrations WHERE id = ?').get(info.lastInsertRowid)
         );
-      }
-
-      if (totalAmountCents === 0) {
-        const confirmStmt = db.prepare(
-          "UPDATE event_registrations SET status = 'confirmed' WHERE id = ?"
-        );
-        for (const r of createdRegs) {
-          confirmStmt.run(r.id);
-        }
-        createdRegs = createdRegs.map((r) => ({ ...r, status: 'confirmed' }));
       }
     });
 
     tx();
 
-    const stripePassFees = getSetting('stripe_pass_fees', '0') === '1';
-    const stripeFeeCents =
-      stripePassFees && totalAmountCents > 0
-        ? Math.round(totalAmountCents * 0.015) + 25
-        : 0;
-    const finalChargeCents = totalAmountCents + stripeFeeCents;
+    const totalAmountCents = pricing.net_price_cents;
+    const stripeFeeCents = pricing.stripe_fee_cents;
+    const finalChargeCents = pricing.final_price_cents;
 
     const regsWithQr = await Promise.all(
       createdRegs.map(async (r) => ({
@@ -262,6 +383,9 @@ eventsRouter.post(
       }
       return res.status(201).json({
         mode: 'free',
+        base_total_cents: subtotalBeforePromo,
+        discount_cents: pricing.discount_cents,
+        promo_code: promoCode,
         total_cents: 0,
         stripe_fee_cents: 0,
         final_cents: 0,
@@ -289,6 +413,9 @@ eventsRouter.post(
 
     res.status(201).json({
       ...checkout,
+      base_total_cents: subtotalBeforePromo,
+      discount_cents: pricing.discount_cents,
+      promo_code: promoCode,
       total_cents: totalAmountCents,
       stripe_fee_cents: stripeFeeCents,
       final_cents: finalChargeCents,

@@ -43,6 +43,7 @@ export default function Layout({ children }) {
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [checkoutSuccess, setCheckoutSuccess] = useState('');
+  const [failedCartImages, setFailedCartImages] = useState({});
 
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
   const {
@@ -466,20 +467,22 @@ export default function Layout({ children }) {
                             style={{ padding: 14 }}
                           >
                             <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                              {item.imageUrl && (
-                                <img
-                                  src={item.imageUrl}
-                                  alt={item.name}
-                                  style={{
-                                    width: 52,
-                                    height: 52,
-                                    objectFit: 'cover',
-                                    borderRadius: 'var(--radius)',
-                                    border: '1px solid var(--border-dark-strong)',
-                                    flexShrink: 0,
-                                  }}
-                                />
-                              )}
+                              <div className="cart-item-thumb">
+                                {item.imageUrl && !failedCartImages[`${item.productId}-${item.variantId}`] ? (
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.name}
+                                    onError={() =>
+                                      setFailedCartImages((prev) => ({
+                                        ...prev,
+                                        [`${item.productId}-${item.variantId}`]: true,
+                                      }))
+                                    }
+                                  />
+                                ) : (
+                                  <ShoppingBag size={18} className="text-accent" />
+                                )}
+                              </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div className="flex-between">
                                   <strong style={{ fontSize: '0.92rem' }}>{item.name}</strong>
