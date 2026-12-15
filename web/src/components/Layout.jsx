@@ -194,19 +194,21 @@ export default function Layout({ children }) {
           </nav>
 
           <div className="nav-actions nav-actions--desktop">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                setChatOpen(true);
-              }}
-              className="chat-nav-btn"
-              aria-label={`Ouvrir la messagerie (${chatUnread} non lus)`}
-            >
-              <MessageSquare size={15} className="text-accent-light" />
-              <span>Messages</span>
-              {chatUnread > 0 && <span className="cart-badge chat-badge">{chatUnread}</span>}
-            </button>
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setChatOpen(true);
+                }}
+                className="chat-nav-btn"
+                aria-label={`Ouvrir la messagerie (${chatUnread} non lus)`}
+              >
+                <MessageSquare size={15} className="text-accent-light" />
+                <span>Messages</span>
+                {chatUnread > 0 && <span className="cart-badge chat-badge">{chatUnread}</span>}
+              </button>
+            )}
 
             <button
               type="button"
@@ -255,18 +257,20 @@ export default function Layout({ children }) {
           </div>
 
           <div className="mobile-header-actions">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                setChatOpen(true);
-              }}
-              className="chat-nav-btn"
-              aria-label={`Ouvrir la messagerie (${chatUnread} non lus)`}
-            >
-              <MessageSquare size={16} className="text-accent-light" />
-              {chatUnread > 0 && <span className="cart-badge chat-badge">{chatUnread}</span>}
-            </button>
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setChatOpen(true);
+                }}
+                className="chat-nav-btn"
+                aria-label={`Ouvrir la messagerie (${chatUnread} non lus)`}
+              >
+                <MessageSquare size={16} className="text-accent-light" />
+                {chatUnread > 0 && <span className="cart-badge chat-badge">{chatUnread}</span>}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleOpenCart}
@@ -602,11 +606,13 @@ export default function Layout({ children }) {
         </div>
       )}
 
-      <ChatDrawer
-        isOpen={chatOpen}
-        onClose={() => setChatOpen(false)}
-        onUnreadChange={setChatUnread}
-      />
+      {isAuthenticated && (
+        <ChatDrawer
+          isOpen={chatOpen}
+          onClose={() => setChatOpen(false)}
+          onUnreadChange={setChatUnread}
+        />
+      )}
 
       <footer className="site-footer">
         <div className="container">
