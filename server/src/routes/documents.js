@@ -1,0 +1,186 @@
+import { Router } from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
+import { getConfig } from '../config.js';
+import { getDb } from '../db.js';
+import { authenticate } from '../middleware/auth.js';
+import { AppError, asyncHandler } from '../middleware/error.js';
+
+const router = Router();
+
+export const ALLOWED_DOC_TYPES = [
+  'reglement',
+  'droit_image',
+  'rc',
+  'medical',
+  'photo',
+  'pass_sport',
+];
+
+const ALLOWED_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
+const ALLOWED_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    const dir = getConfig().uploadsDir;
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.bin';
+    cb(null, `${crypto.randomUUID()}${safeExt}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_EXTENSIONS.has(ext) || !ALLOWED_MIME_TYPES.has(file.mimetype)) {
+      return cb(
+        new AppError(
+          400,
+          'Format de fichier non autorisé. Formats acceptés : PDF, JPG, PNG, WEBP.'
+        )
+      );
+    }
+    return cb(null, true);
+  },
+});
+
+function cleanupUploadedFile(filePath) {
+  if (filePath && fs.existsSync(filePath)) {
+    try {
+      fs.unlinkSync(filePath);
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+}
+
+router.use(authenticate);
+
+router.post(
+  '/upload',
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    const file = req.file;
+    if (!file) {
+      throw new AppError(400, 'Aucun fichier transmis.');
+    }
+
+    const membershipId = Number(req.body?.membership_id);
+    const docType = String(req.body?.doc_type || '').trim();
+
+    if (!membershipId || !ALLOWED_DOC_TYPES.includes(docType)) {
+      cleanupUploadedFile(file.path);
+      throw new AppError(
+        400,
+        `Paramètres invalides. Types autorisés : ${ALLOWED_DOC_TYPES.join(', ')}.`
+      );
+    }
+
+    const db = getDb();
+    const membership = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membershipId);
+    if (!membership) {
+      cleanupUploadedFile(file.path);
+      throw new AppError(404, 'Dossier d’adhésion introuvable.');
+    }
+
+    if (
+      membership.user_id !== req.user.id &&
+      !['super_admin', 'secretaire'].includes(req.user.role)
+    ) {
+      cleanupUploadedFile(file.path);
+      throw new AppError(403, 'Accès refusé à ce dossier.');
+    }
+
+    const relativeFilename = path.basename(file.path);
+
+    const existing = db
+      .prepare('SELECT * FROM documents WHERE membership_id = ? AND doc_type = ?')
+      .get(membershipId, docType);
+
+    let documentId;
+    if (existing) {
+      const oldFullPath = path.join(getConfig().uploadsDir, path.basename(existing.file_path));
+      db.prepare(
+        `UPDATE documents
+         SET file_path = ?, original_name = ?, status = 'pending',
+             review_note = NULL, reviewed_by = NULL, reviewed_at = NULL,
+             created_at = datetime('now')
+         WHERE id = ?`
+      ).run(relativeFilename, file.originalname, existing.id);
+      cleanupUploadedFile(oldFullPath);
+      documentId = existing.id;
+    } else {
+      const info = db
+        .prepare(
+          `INSERT INTO documents (membership_id, user_id, doc_type, file_path, original_name, status)
+           VALUES (?, ?, ?, ?, ?, 'pending')`
+        )
+        .run(membershipId, membership.user_id, docType, relativeFilename, file.originalname);
+      documentId = info.lastInsertRowid;
+    }
+
+    if (membership.status === 'draft' || membership.status === 'rejected') {
+      db.prepare("UPDATE memberships SET status = 'pending_docs' WHERE id = ?").run(membershipId);
+    }
+
+    const doc = db
+      .prepare(
+        `SELECT id, membership_id, user_id, doc_type, original_name, status, review_note, reviewed_by, reviewed_at, created_at
+         FROM documents WHERE id = ?`
+      )
+      .get(documentId);
+
+    res.status(201).json({
+      document: {
+        ...doc,
+        file_url: `/api/documents/${doc.id}/file`,
+      },
+    });
+  })
+);
+
+router.get(
+  '/:id/file',
+  asyncHandler(async (req, res) => {
+    const docId = Number(req.params.id);
+    const db = getDb();
+    const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
+
+    if (!doc) {
+      throw new AppError(404, 'Pièce justificative introuvable.');
+    }
+
+    const isOwner = doc.user_id === req.user.id;
+    const isStaff = ['super_admin', 'secretaire'].includes(req.user.role);
+    if (!isOwner && !isStaff) {
+      throw new AppError(403, 'Accès refusé à cette pièce justificative.');
+    }
+
+    const uploadsRoot = path.resolve(getConfig().uploadsDir);
+    const resolvedPath = path.resolve(uploadsRoot, path.basename(doc.file_path));
+    if (!resolvedPath.startsWith(uploadsRoot + path.sep) || !fs.existsSync(resolvedPath)) {
+      throw new AppError(404, 'Fichier introuvable sur le disque.');
+    }
+
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${encodeURIComponent(doc.original_name)}"`
+    );
+    res.sendFile(resolvedPath);
+  })
+);
+
+export default router;

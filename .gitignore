@@ -1,0 +1,22 @@
+# Dépendances & builds
+node_modules/
+**/node_modules/
+web/dist/
+
+# Base de données locale & fichiers téléversés
+server/data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Environnement & secrets
+.env
+.env.*
+!.env.example
+
+# Système & éditeurs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*

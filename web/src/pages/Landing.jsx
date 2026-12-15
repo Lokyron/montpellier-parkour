@@ -1,0 +1,480 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowRight,
+  Calendar,
+  MapPin,
+  ShieldCheck,
+  ShoppingBag,
+  Smartphone,
+  Ticket,
+  Users,
+  Zap,
+  CheckCircle2,
+} from 'lucide-react';
+import { api } from '../lib/api';
+import {
+  AMP_VALUES,
+  ACTIVITIES_SHOWCASE,
+  OFFICIAL_ASSETS,
+  FALLBACK_EVENTS,
+  FALLBACK_PRODUCTS,
+} from '../data/ampData';
+
+const VALUE_ICONS = {
+  entraide: Users,
+  depassement: Zap,
+  partage: ShieldCheck,
+  respect: CheckCircle2,
+};
+
+export default function Landing() {
+  const [overview, setOverview] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/api/public/overview')
+      .then((data) => {
+        if (active && data) setOverview(data);
+      })
+      .catch(() => {
+        // Fallback data renders seamlessly when API is offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const nextEvents =
+    overview?.events?.length > 0 ? overview.events.slice(0, 3) : FALLBACK_EVENTS.slice(0, 3);
+  const featuredProducts =
+    overview?.products?.length > 0 ? overview.products.slice(0, 3) : FALLBACK_PRODUCTS.slice(0, 3);
+
+  return (
+    <>
+      {/* Hero Section */}
+      <section
+        className="page-hero"
+        style={{
+          padding: '92px 0 78px',
+          position: 'relative',
+          overflow: 'hidden',
+          backgroundImage: `linear-gradient(105deg, rgba(9, 10, 15, 0.94) 0%, rgba(9, 10, 15, 0.82) 55%, rgba(9, 10, 15, 0.68) 100%), url(${OFFICIAL_ASSETS.hero})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }}
+      >
+        <div className="container" style={{ position: 'relative', zIndex: 1 }}>
+          <div className="eyebrow">Association Montpellier Parkour - Affiliée FPK</div>
+          <h1 className="display-xl mt-2" style={{ maxWidth: 920 }}>
+            L’Art du Déplacement.{' '}
+            <span className="text-accent">Sans Artifice.</span>
+          </h1>
+          <p className="page-hero__lead">
+            Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une
+            pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires
+            en extérieur et au Palais Universitaire des sports.
+          </p>
+
+          <div className="flex-row mt-4">
+            <Link to="/adhesion" className="btn btn-lg btn-primary">
+              <span>Démarrer mon adhésion</span>
+              <ArrowRight size={18} />
+            </Link>
+            <Link to="/cours" className="btn btn-lg btn-outline-dark">
+              <span>Horaires &amp; Tarifs</span>
+            </Link>
+            <Link to="/stages" className="btn btn-lg btn-outline-dark">
+              <span>Stages vacances</span>
+            </Link>
+          </div>
+
+          <div
+            className="grid grid-4 mt-4"
+            style={{
+              paddingTop: 32,
+              borderTop: '1px solid var(--border-dark)',
+              marginTop: 48,
+            }}
+          >
+            <div>
+              <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
+                2009
+              </div>
+              <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
+                Création de l’association à Montpellier
+              </div>
+            </div>
+            <div>
+              <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
+                100 %
+              </div>
+              <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
+                Équipe dirigeante et encadrants bénévoles
+              </div>
+            </div>
+            <div>
+              <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
+                FPK
+              </div>
+              <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
+                Affiliée Fédération de Parkour
+              </div>
+            </div>
+            <div>
+              <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
+                160 €
+              </div>
+              <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
+                Saison complète licence + assurance + t-shirt
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Quick Orientation */}
+      <section className="section band-offwhite">
+        <div className="container">
+          <div className="flex-between mb-3">
+            <div>
+              <div className="eyebrow eyebrow--light">Orientation rapide</div>
+              <h2 className="display-lg mt-1">Trouvez votre créneau</h2>
+            </div>
+            <Link to="/cours" className="btn btn-outline-light">
+              <span>Tout le planning</span>
+              <ArrowRight size={16} />
+            </Link>
+          </div>
+
+          <div className="grid grid-3">
+            <article className="card card-light card-interactive accent-bar-top">
+              <div className="flex-between">
+                <span className="index-num">01</span>
+                <span className="badge badge-accent-light">10 - 14 ans</span>
+              </div>
+              <div className="flex-between mt-2">
+                <h3 className="display-md">Jeunes &amp; Collégiens</h3>
+                <span className="font-mono" style={{ fontWeight: 700 }}>
+                  180 € / an
+                </span>
+              </div>
+              <p className="text-muted-light mt-1" style={{ fontSize: '0.94rem' }}>
+                Groupes Débutant (Mercredi &amp; Samedi) et Avancé (Jeudi au Palais Universitaire
+                &amp; Samedi). Encadrement adapté et progression sécurisée.
+              </p>
+              <Link to="/cours#jeunes" className="btn btn-dark btn-sm mt-3">
+                <span>Voir les horaires</span>
+                <ArrowRight size={14} />
+              </Link>
+            </article>
+
+            <article className="card card-light card-interactive accent-bar-top">
+              <div className="flex-between">
+                <span className="index-num">02</span>
+                <span className="badge badge-accent-light">+15 ans &amp; Adultes</span>
+              </div>
+              <div className="flex-between mt-2">
+                <h3 className="display-md">Lycéens &amp; Adultes</h3>
+                <span className="font-mono" style={{ fontWeight: 700 }}>
+                  160 € - 180 €
+                </span>
+              </div>
+              <p className="text-muted-light mt-1" style={{ fontSize: '0.94rem' }}>
+                Débutant (Mardi &amp; Dimanche) à 160 €/an, Avancé (Jeudi gymnase 2h &amp; Dimanche)
+                à 180 €/an. Conditionnement, technique et lignes urbaines.
+              </p>
+              <Link to="/cours#adultes" className="btn btn-dark btn-sm mt-3">
+                <span>Voir les horaires</span>
+                <ArrowRight size={14} />
+              </Link>
+            </article>
+
+            <article className="card card-dark card-interactive accent-bar-top">
+              <div className="flex-between">
+                <span className="index-num">03</span>
+                <span className="badge badge-accent-dark">Dès 7 ans</span>
+              </div>
+              <div className="flex-between mt-2">
+                <h3 className="display-md">Stages &amp; Événements</h3>
+                <span className="font-mono text-accent" style={{ fontWeight: 700 }}>
+                  Billetterie QR
+                </span>
+              </div>
+              <p className="text-muted-dark mt-1" style={{ fontSize: '0.94rem' }}>
+                Stages vacances dès 7 ans, journées spéciales, jams et voyages AMP. Tarifs
+                préférentiels adhérents et billets QR Code instantanés.
+              </p>
+              <Link to="/stages" className="btn btn-primary btn-sm mt-3">
+                <span>Voir les stages</span>
+                <ArrowRight size={14} />
+              </Link>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      {/* Official Activities Showcase */}
+      <section className="section band-dark" style={{ borderTop: '1px solid var(--border-dark)' }}>
+        <div className="container">
+          <div className="flex-between mb-3">
+            <div>
+              <div className="eyebrow">Sur le Terrain</div>
+              <h2 className="display-lg mt-1">Cours, Initiations &amp; Démonstrations</h2>
+            </div>
+            <Link to="/association" className="btn btn-outline-dark">
+              <span>Découvrir l’équipe</span>
+              <ArrowRight size={16} />
+            </Link>
+          </div>
+
+          <div className="grid grid-3">
+            {ACTIVITIES_SHOWCASE.map((act) => (
+              <article
+                key={act.id}
+                className="card card-dark"
+                style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+              >
+                <div className="img-zoom-wrap" style={{ height: 210 }}>
+                  <img
+                    src={act.image}
+                    alt={act.title}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                  <span
+                    className="badge badge-accent-dark"
+                    style={{
+                      position: 'absolute',
+                      top: 12,
+                      left: 12,
+                      backgroundColor: 'rgba(9, 10, 15, 0.85)',
+                    }}
+                  >
+                    {act.subtitle}
+                  </span>
+                </div>
+                <div style={{ padding: 20, flex: 1 }}>
+                  <h3 className="display-md" style={{ fontSize: '1.2rem' }}>
+                    {act.title}
+                  </h3>
+                  <p className="text-muted-dark mt-1" style={{ fontSize: '0.9rem', marginBottom: 0 }}>
+                    {act.description}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div
+            className="card card-dark mt-4"
+            style={{
+              padding: 0,
+              overflow: 'hidden',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              alignItems: 'center',
+            }}
+          >
+            <div style={{ height: 250, overflow: 'hidden' }}>
+              <img
+                src={OFFICIAL_ASSETS.group}
+                alt="Groupe Association Montpellier Parkour"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            </div>
+            <div style={{ padding: 28 }}>
+              <div className="eyebrow">Communauté AMP</div>
+              <h3 className="display-md mt-1">Un collectif bénévole depuis 2009</h3>
+              <p className="text-muted-dark mt-1" style={{ fontSize: '0.93rem' }}>
+                Jeunes, adultes, encadrants et bénévoles réunis autour d’une pratique sans
+                compétition, centrée sur le partage et la progression sécurisée sur les spots de
+                Montpellier.
+              </p>
+              <Link to="/association" className="btn btn-primary btn-sm mt-2">
+                <span>Rencontrer l’association</span>
+                <ArrowRight size={15} />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Values Section */}
+      <section className="section band-light">
+        <div className="container">
+          <div className="eyebrow eyebrow--light">ADN Montpellier Parkour</div>
+          <h2 className="display-lg mt-1">Quatre piliers depuis 2009</h2>
+
+          <div className="grid grid-4 mt-3">
+            {AMP_VALUES.map((val, idx) => {
+              const Icon = VALUE_ICONS[val.id] || ShieldCheck;
+              return (
+                <div key={val.id} className="card card-offwhite accent-bar-left">
+                  <div className="flex-between">
+                    <Icon size={22} className="text-accent-light" />
+                    <span className="index-num" style={{ fontSize: '1.65rem' }}>
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                  </div>
+                  <h3 className="display-md mt-2" style={{ fontSize: '1.2rem' }}>
+                    {val.title}
+                  </h3>
+                  <p className="text-muted-light mt-1" style={{ fontSize: '0.92rem' }}>
+                    {val.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* TeamPulse Replacement Highlight */}
+      <section className="section band-elevated" style={{ borderTop: '1px solid var(--border-dark)', borderBottom: '1px solid var(--border-dark)' }}>
+        <div className="container">
+          <div className="grid grid-2" style={{ alignItems: 'center', gap: 40 }}>
+            <div>
+              <div className="eyebrow">Plateforme Unifiée &amp; PWA</div>
+              <h2 className="display-lg mt-1">
+                Tout votre club.{' '}
+                <span className="text-accent">Zéro dispersion.</span>
+              </h2>
+              <p className="text-muted-dark mt-2">
+                L’AMP remplace les outils externes par une plateforme installable sur mobile :
+                planning hebdomadaire, annonce du lieu de rendez-vous exact (arrêt de tram ou
+                gymnase), appel par les encadrants, dépôt des pièces et billetterie QR Code.
+              </p>
+              <div className="flex-row mt-3">
+                <Link to="/espace-membre" className="btn btn-primary">
+                  <Smartphone size={16} />
+                  <span>Ouvrir l’Espace Membre</span>
+                </Link>
+                <Link to="/adhesion" className="btn btn-outline-dark">
+                  <span>Créer mon dossier</span>
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid grid-2" style={{ gap: 16 }}>
+              <div className="card card-dark">
+                <MapPin size={20} className="text-accent" />
+                <div className="font-display mt-2" style={{ fontSize: '1rem', textTransform: 'uppercase' }}>
+                  Lieu de RDV en direct
+                </div>
+                <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                  Arrêt de tram ou gymnase publié directement par votre encadrant avant chaque séance.
+                </p>
+              </div>
+              <div className="card card-dark">
+                <Users size={20} className="text-accent" />
+                <div className="font-display mt-2" style={{ fontSize: '1rem', textTransform: 'uppercase' }}>
+                  Comptes Famille
+                </div>
+                <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                  Un compte parent permet de rattacher et suivre plusieurs profils de mineurs.
+                </p>
+              </div>
+              <div className="card card-dark">
+                <Ticket size={20} className="text-accent" />
+                <div className="font-display mt-2" style={{ fontSize: '1rem', textTransform: 'uppercase' }}>
+                  Billets QR Code
+                </div>
+                <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                  Stages, jams et déplacements accessibles avec QR code scannable sur place.
+                </p>
+              </div>
+              <div className="card card-dark">
+                <ShieldCheck size={20} className="text-accent" />
+                <div className="font-display mt-2" style={{ fontSize: '1rem', textTransform: 'uppercase' }}>
+                  Pass’Sport intégré
+                </div>
+                <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                  Déduction immédiate de vos codes Pass’Sport et Coup de Pouce Jeune au centime près.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Next Events & Featured Shop */}
+      <section className="section band-light">
+        <div className="container">
+          <div className="flex-between mb-3">
+            <div>
+              <div className="eyebrow eyebrow--light">À venir</div>
+              <h2 className="display-lg mt-1">Prochains stages &amp; événements</h2>
+            </div>
+            <Link to="/stages" className="btn btn-outline-light">
+              <span>Tous les événements</span>
+              <ArrowRight size={16} />
+            </Link>
+          </div>
+
+          <div className="grid grid-3">
+            {nextEvents.map((ev) => (
+              <article key={ev.id} className="card card-offwhite card-interactive">
+                <div className="flex-between">
+                  <span className="badge badge-accent-light">{ev.category || 'Stage'}</span>
+                  <span className="font-mono" style={{ fontSize: '0.85rem', fontWeight: 700 }}>
+                    {ev.memberPriceEur === 0 ? 'Gratuit adhérent' : `Dès ${ev.memberPriceEur} €`}
+                  </span>
+                </div>
+                <h3 className="display-md mt-2" style={{ fontSize: '1.18rem' }}>
+                  {ev.title}
+                </h3>
+                <div className="flex-row mt-2 text-muted-light" style={{ fontSize: '0.85rem' }}>
+                  <Calendar size={14} />
+                  <span className="font-mono">{ev.date}</span>
+                </div>
+                <div className="flex-row mt-1 text-muted-light" style={{ fontSize: '0.85rem' }}>
+                  <MapPin size={14} />
+                  <span>{ev.location}</span>
+                </div>
+                <Link to="/stages" className="btn btn-dark btn-sm mt-3">
+                  <span>Réserver</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </article>
+            ))}
+          </div>
+
+          <div className="flex-between mt-4 mb-3" style={{ paddingTop: 40, borderTop: '1px solid var(--border-light)' }}>
+            <div>
+              <div className="eyebrow eyebrow--light">Équipement officiel</div>
+              <h2 className="display-lg mt-1">Boutique de l’association</h2>
+            </div>
+            <Link to="/boutique" className="btn btn-outline-light">
+              <ShoppingBag size={16} />
+              <span>Accéder à la boutique</span>
+            </Link>
+          </div>
+
+          <div className="grid grid-3">
+            {featuredProducts.map((prod) => (
+              <article key={prod.id} className="card card-light card-interactive">
+                <div className="flex-between">
+                  <span className="badge badge-neutral-light">{prod.category}</span>
+                  <span className="font-mono" style={{ fontWeight: 700 }}>
+                    {prod.priceEur} €
+                  </span>
+                </div>
+                <h3 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
+                  {prod.name}
+                </h3>
+                <p className="text-muted-light mt-1" style={{ fontSize: '0.9rem' }}>
+                  {prod.description}
+                </p>
+                <Link to="/boutique" className="btn btn-outline-light btn-sm mt-3">
+                  <span>Choisir une taille</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

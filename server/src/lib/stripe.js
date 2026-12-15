@@ -1,0 +1,276 @@
+import crypto from 'node:crypto';
+import Stripe from 'stripe';
+import { getConfig } from '../config.js';
+import { getDb } from '../db.js';
+import { AppError } from '../middleware/error.js';
+import { incrementPromoUsage } from './pricing.js';
+import { sendTransactionalEmail } from './brevo.js';
+
+export function isStripeConfigured() {
+  const { stripeSecretKey } = getConfig();
+  return Boolean(stripeSecretKey && stripeSecretKey.trim().length > 0);
+}
+
+function getStripeClient() {
+  const { stripeSecretKey } = getConfig();
+  if (!stripeSecretKey) return null;
+  return new Stripe(stripeSecretKey);
+}
+
+/**
+ * Create a Stripe Checkout Session or a local simulated demo session when STRIPE_SECRET_KEY is unset.
+ */
+export async function createCheckoutSession({
+  type,
+  entityId,
+  title,
+  description = '',
+  amountCents,
+  customerEmail,
+  metadata = {},
+  successPath = '/espace-membre?payment=success',
+  cancelPath = '/espace-membre?payment=cancelled',
+}) {
+  const { publicUrl } = getConfig();
+  const stripe = getStripeClient();
+  const finalAmount = Math.max(0, Math.round(Number(amountCents) || 0));
+
+  if (!stripe) {
+    const sessionId = `cs_demo_${crypto.randomUUID()}`;
+    return {
+      mode: 'demo',
+      simulated: true,
+      sessionId,
+      checkoutUrl: `${publicUrl}/checkout/demo?session_id=${encodeURIComponent(
+        sessionId
+      )}&type=${encodeURIComponent(type)}&entity_id=${encodeURIComponent(String(entityId))}`,
+    };
+  }
+
+  const session = await stripe.checkout.sessions.create({
+    mode: 'payment',
+    payment_method_types: ['card'],
+    customer_email: customerEmail || undefined,
+    line_items: [
+      {
+        price_data: {
+          currency: 'eur',
+          unit_amount: finalAmount,
+          product_data: {
+            name: title,
+            ...(description ? { description } : {}),
+          },
+        },
+        quantity: 1,
+      },
+    ],
+    metadata: {
+      type,
+      entity_id: String(entityId),
+      ...metadata,
+    },
+    success_url: `${publicUrl}${successPath}${
+      successPath.includes('?') ? '&' : '?'
+    }session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${publicUrl}${cancelPath}`,
+  });
+
+  return {
+    mode: 'stripe',
+    simulated: false,
+    sessionId: session.id,
+    checkoutUrl: session.url,
+  };
+}
+
+/**
+ * Construct and verify a Stripe webhook event using raw body signature verification,
+ * or accept JSON payloads in local demo mode when STRIPE_WEBHOOK_SECRET is unset.
+ */
+export function parseWebhookEvent(rawBody, signatureHeader) {
+  const { stripeWebhookSecret, nodeEnv } = getConfig();
+  const stripe = getStripeClient();
+
+  if (stripe && stripeWebhookSecret) {
+    if (!signatureHeader) {
+      throw new AppError(400, 'En-tête stripe-signature manquant.');
+    }
+    try {
+      return stripe.webhooks.constructEvent(rawBody, signatureHeader, stripeWebhookSecret);
+    } catch (err) {
+      throw new AppError(400, `Signature Stripe invalide: ${err.message}`);
+    }
+  }
+
+  if (stripe && !stripeWebhookSecret && nodeEnv === 'production') {
+    throw new AppError(500, 'STRIPE_WEBHOOK_SECRET non configuré en production.');
+  }
+
+  try {
+    const text = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody);
+    const parsed = JSON.parse(text);
+    if (!parsed || !parsed.type) {
+      throw new Error('Payload webhook invalide');
+    }
+    return parsed;
+  } catch (err) {
+    throw new AppError(400, `Payload webhook invalide: ${err.message}`);
+  }
+}
+
+/**
+ * Idempotently fulfill a completed payment (membership, shop order, or event ticket).
+ */
+export async function fulfillCheckoutSession({ type, entityId, sessionId }) {
+  const db = getDb();
+  let emailJob = null;
+  let result = null;
+
+  const tx = db.transaction(() => {
+    if (type === 'membership') {
+      const membership = entityId
+        ? db.prepare('SELECT * FROM memberships WHERE id = ?').get(Number(entityId))
+        : db.prepare('SELECT * FROM memberships WHERE stripe_session_id = ?').get(sessionId);
+
+      if (!membership) {
+        throw new AppError(404, 'Adhésion introuvable pour ce paiement.');
+      }
+      if (membership.status === 'active') {
+        result = { alreadyProcessed: true, type, membership };
+        return;
+      }
+
+      db.prepare(
+        `UPDATE memberships
+         SET status = 'active',
+             paid_at = COALESCE(paid_at, datetime('now')),
+             stripe_session_id = COALESCE(stripe_session_id, ?)
+         WHERE id = ?`
+      ).run(sessionId || null, membership.id);
+
+      const usedCodes = new Set(
+        [membership.pass_sport_code, membership.promo_code]
+          .map((c) => String(c || '').trim().toUpperCase())
+          .filter(Boolean)
+      );
+      for (const code of usedCodes) {
+        incrementPromoUsage(code);
+      }
+
+      const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membership.id);
+      const user = db.prepare('SELECT email, first_name FROM users WHERE id = ?').get(membership.user_id);
+      const group = db.prepare('SELECT name FROM course_groups WHERE id = ?').get(membership.group_id);
+
+      if (user?.email) {
+        emailJob = {
+          to: user.email,
+          subject: `Adhésion confirmée - ${group?.name || 'Montpellier Parkour'}`,
+          templateCode: 'membership_active',
+          html: `<p>Bonjour ${user.first_name},</p><p>Votre adhésion AMP (${group?.name || ''}) pour la saison ${updated.season} est désormais <strong>active</strong>.</p>`,
+        };
+      }
+
+      result = { alreadyProcessed: false, type, membership: updated };
+      return;
+    }
+
+    if (type === 'order') {
+      const order = entityId
+        ? db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(entityId))
+        : db.prepare('SELECT * FROM orders WHERE stripe_session_id = ?').get(sessionId);
+
+      if (!order) {
+        throw new AppError(404, 'Commande introuvable pour ce paiement.');
+      }
+      if (order.status !== 'pending_payment') {
+        result = { alreadyProcessed: true, type, order };
+        return;
+      }
+
+      db.prepare(
+        `UPDATE orders
+         SET status = 'paid',
+             stripe_session_id = COALESCE(stripe_session_id, ?)
+         WHERE id = ?`
+      ).run(sessionId || null, order.id);
+
+      const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id);
+      const user = db.prepare('SELECT email, first_name FROM users WHERE id = ?').get(order.user_id);
+
+      if (user?.email) {
+        emailJob = {
+          to: user.email,
+          subject: `Commande boutique #${order.id} confirmée - Montpellier Parkour`,
+          templateCode: 'order_paid',
+          html: `<p>Bonjour ${user.first_name},</p><p>Votre commande #${order.id} d'un montant de ${(
+            updated.final_cents / 100
+          ).toFixed(2)} € est confirmée. Retrait directement aux créneaux de cours.</p>`,
+        };
+      }
+
+      result = { alreadyProcessed: false, type, order: updated };
+      return;
+    }
+
+    if (type === 'event') {
+      const regs = sessionId
+        ? db
+            .prepare('SELECT * FROM event_registrations WHERE stripe_session_id = ? OR id = ?')
+            .all(sessionId, Number(entityId) || -1)
+        : db.prepare('SELECT * FROM event_registrations WHERE id = ?').all(Number(entityId));
+
+      if (!regs.length) {
+        throw new AppError(404, 'Inscription événement introuvable pour ce paiement.');
+      }
+
+      const pending = regs.filter((r) => r.status === 'pending_payment');
+      if (pending.length === 0) {
+        result = { alreadyProcessed: true, type, registrations: regs };
+        return;
+      }
+
+      const updateStmt = db.prepare(
+        `UPDATE event_registrations
+         SET status = 'confirmed',
+             stripe_session_id = COALESCE(stripe_session_id, ?)
+         WHERE id = ?`
+      );
+      for (const r of pending) {
+        updateStmt.run(sessionId || null, r.id);
+      }
+
+      const updated = db
+        .prepare('SELECT * FROM event_registrations WHERE id IN (' + regs.map(() => '?').join(',') + ')')
+        .all(...regs.map((r) => r.id));
+
+      const firstReg = updated[0];
+      const event = db.prepare('SELECT title, start_date, location FROM events WHERE id = ?').get(firstReg.event_id);
+      const user = firstReg.user_id
+        ? db.prepare('SELECT email, first_name FROM users WHERE id = ?').get(firstReg.user_id)
+        : null;
+
+      if (user?.email) {
+        const codes = updated.map((r) => `${r.participant_name}: ${r.ticket_code}`).join('<br/>');
+        emailJob = {
+          to: user.email,
+          subject: `Billet confirmé - ${event?.title || 'Événement AMP'}`,
+          templateCode: 'event_ticket',
+          html: `<p>Bonjour ${user.first_name},</p><p>Vos billets pour <strong>${event?.title}</strong> (${event?.location}) sont confirmés :</p><p>${codes}</p>`,
+        };
+      }
+
+      result = { alreadyProcessed: false, type, registrations: updated };
+      return;
+    }
+
+    throw new AppError(400, `Type de session de paiement inconnu: ${type}`);
+  });
+
+  tx();
+
+  if (emailJob) {
+    await sendTransactionalEmail(emailJob);
+  }
+
+  return result;
+}

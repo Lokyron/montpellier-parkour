@@ -1,0 +1,48 @@
+:root {
+  /* Core Palette */
+  --bg-obsidian: #090A0F;
+  --bg-elevated-dark: #11131C;
+  --bg-surface-dark: #161926;
+  --bg-white: #FFFFFF;
+  --bg-offwhite: #F4F7FA;
+
+  /* Borders */
+  --border-dark: #1F2437;
+  --border-dark-strong: #2E3652;
+  --border-light: #DCE3EC;
+  --border-light-strong: #B8C4D4;
+
+  /* Text */
+  --text-on-dark: #FFFFFF;
+  --text-on-dark-muted: #9BA5BE;
+  --text-on-light: #090A0F;
+  --text-on-light-muted: #4A5568;
+
+  /* Electric Accent */
+  --accent: #00C8FF;
+  --accent-hover: #38D6FF;
+  --accent-on-light: #0088B8;
+  --accent-tint-dark: rgba(0, 200, 255, 0.12);
+  --accent-tint-light: rgba(0, 136, 184, 0.10);
+
+  /* Semantic Status */
+  --status-success: #10B981;
+  --status-success-bg: rgba(16, 185, 129, 0.12);
+  --status-warning: #F59E0B;
+  --status-warning-bg: rgba(245, 158, 11, 0.12);
+  --status-danger: #EF4444;
+  --status-danger-bg: rgba(239, 68, 68, 0.12);
+
+  /* Typography */
+  --font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Layout & Spacing */
+  --container-max: 1240px;
+  --nav-height: 72px;
+  --radius: 2px;
+
+  /* Transitions */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

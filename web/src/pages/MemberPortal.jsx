@@ -1,0 +1,1405 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  Users,
+  FileCheck2,
+  Calendar,
+  Ticket,
+  ShoppingBag,
+  ShieldCheck,
+  MapPin,
+  Clock,
+  AlertCircle,
+  CheckCircle2,
+  Upload,
+  Plus,
+  Pencil,
+  Trash2,
+  CreditCard,
+  ExternalLink,
+  Lock,
+  Unlock,
+  ChevronLeft,
+  ChevronRight,
+  Award,
+} from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import AppShell from '../components/AppShell';
+
+const TABS = [
+  { id: 'overview', label: 'Tableau de bord', icon: LayoutDashboard },
+  { id: 'calendar', label: 'Calendrier & Entraînements', icon: Calendar },
+  { id: 'membership', label: 'Mon Adhésion & Aides', icon: FileCheck2 },
+  { id: 'minors', label: 'Mes Mineurs', icon: Users },
+  { id: 'tickets', label: 'Mes Billets (QR)', icon: Ticket },
+  { id: 'orders', label: 'Mes Commandes', icon: ShoppingBag },
+  { id: 'security', label: 'Sécurité (2FA)', icon: ShieldCheck },
+];
+
+const LEGACY_TAB_MAP = {
+  dashboard: 'overview',
+  planning: 'calendar',
+  dossiers: 'membership',
+};
+
+const DOC_TYPES = [
+  { key: 'reglement', label: 'Règlement intérieur signé' },
+  { key: 'droit_image', label: 'Droit à l’image' },
+  { key: 'rc', label: 'Attestation Responsabilité Civile' },
+  { key: 'medical', label: 'Certificat médical / Questionnaire santé' },
+  { key: 'photo', label: 'Photo d’identité' },
+];
+
+const MEMBERSHIP_STATUS_BADGE = {
+  active: { cls: 'badge-success', label: 'Active' },
+  pending_docs: { cls: 'badge-warning', label: 'Pièces requises' },
+  pending_payment: { cls: 'badge-accent-light', label: 'Paiement attendu' },
+  draft: { cls: 'badge-neutral-light', label: 'Brouillon' },
+  rejected: { cls: 'badge-danger', label: 'Refusée' },
+};
+
+const DOC_STATUS_BADGE = {
+  approved: { cls: 'badge-success', label: 'Validée' },
+  pending: { cls: 'badge-warning', label: 'En attente' },
+  rejected: { cls: 'badge-danger', label: 'Refusée' },
+};
+
+const ORDER_STATUS_BADGE = {
+  pending_payment: { cls: 'badge-warning', label: 'Paiement en attente' },
+  paid: { cls: 'badge-accent-light', label: 'Payée - En préparation' },
+  ready_pickup: { cls: 'badge-success', label: 'Prête au retrait (cours)' },
+  picked_up: { cls: 'badge-neutral-light', label: 'Retirée' },
+  cancelled: { cls: 'badge-danger', label: 'Annulée' },
+};
+
+function formatEuros(cents) {
+  return `${((Number(cents) || 0) / 100).toFixed(2).replace('.', ',')} €`;
+}
+
+function getMondayOfWeek(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  return d;
+}
+
+function toLocalIso(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export default function MemberPortal() {
+  const { user, refresh: refreshAuth } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab') || 'overview';
+  const mappedTab = LEGACY_TAB_MAP[rawTab] || rawTab;
+  const [activeTab, setActiveTab] = useState(
+    TABS.some((t) => t.id === mappedTab) ? mappedTab : 'overview'
+  );
+  const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(new Date()));
+  const [groupFilter, setGroupFilter] = useState('all');
+
+  const [minors, setMinors] = useState([]);
+  const [memberships, setMemberships] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [tickets, setTickets] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [feedback, setFeedback] = useState({ type: '', text: '' });
+
+  // Minor form state
+  const [minorModalOpen, setMinorModalOpen] = useState(false);
+  const [editingMinor, setEditingMinor] = useState(null);
+  const [minorForm, setMinorForm] = useState({ first_name: '', last_name: '', birth_date: '' });
+  const [savingMinor, setSavingMinor] = useState(false);
+
+  // Document upload & checkout state
+  const [uploadingKey, setUploadingKey] = useState('');
+  const [checkoutBusyId, setCheckoutBusyId] = useState(null);
+  const [demoPendingPayment, setDemoPendingPayment] = useState(null);
+
+  // 2FA state
+  const [twoFaSetup, setTwoFaSetup] = useState(null);
+  const [twoFaCode, setTwoFaCode] = useState('');
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [minorsRes, membRes, sessRes, tickRes, ordRes] = await Promise.all([
+        api.get('/api/minors').catch(() => ({ minors: [] })),
+        api.get('/api/memberships').catch(() => ({ memberships: [] })),
+        api.get('/api/planning/sessions').catch(() => ({ sessions: [] })),
+        api.get('/api/tickets/mine').catch(() => ({ tickets: [] })),
+        api.get('/api/shop/orders/mine').catch(() => ({ orders: [] })),
+      ]);
+      setMinors(minorsRes?.minors || []);
+      setMemberships(membRes?.memberships || []);
+      setSessions(sessRes?.sessions || []);
+      setTickets(tickRes?.tickets || []);
+      setOrders(ordRes?.orders || []);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    const paymentParam = searchParams.get('payment');
+    if (paymentParam === 'success') {
+      setFeedback({ type: 'success', text: 'Paiement confirmé avec succès.' });
+    } else if (paymentParam === 'cancelled') {
+      setFeedback({ type: 'danger', text: 'Le paiement a été annulé.' });
+    }
+  }, [searchParams]);
+
+  const switchTab = (tabId) => {
+    setActiveTab(tabId);
+    setSearchParams({ tab: tabId }, { replace: true });
+    setFeedback({ type: '', text: '' });
+  };
+
+  const activeMemberships = useMemo(
+    () => memberships.filter((m) => m.status === 'active'),
+    [memberships]
+  );
+
+  const pendingDocsCount = useMemo(() => {
+    let missingOrRejected = 0;
+    for (const m of memberships) {
+      if (m.status === 'rejected') continue;
+      const docMap = new Map((m.documents || []).map((d) => [d.doc_type, d]));
+      for (const dt of DOC_TYPES) {
+        const doc = docMap.get(dt.key);
+        if (!doc || doc.status === 'rejected') missingOrRejected += 1;
+      }
+    }
+    return missingOrRejected;
+  }, [memberships]);
+
+  const todayIso = useMemo(() => toLocalIso(new Date()), []);
+
+  const nextSession = useMemo(
+    () => sessions.find((s) => (s.session_date || '').slice(0, 10) >= todayIso) || null,
+    [sessions, todayIso]
+  );
+
+  const availableGroups = useMemo(() => {
+    const map = new Map();
+    for (const s of sessions) {
+      if (s.group_id && s.group_name && !map.has(String(s.group_id))) {
+        map.set(String(s.group_id), s.group_name);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [sessions]);
+
+  const sessionsByDate = useMemo(() => {
+    const map = new Map();
+    for (const s of sessions) {
+      if (groupFilter !== 'all' && String(s.group_id) !== groupFilter) continue;
+      const key = (s.session_date || '').slice(0, 10);
+      if (!key) continue;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(s);
+    }
+    return map;
+  }, [sessions, groupFilter]);
+
+  const weekMeta = useMemo(() => {
+    const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+    const days = [];
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(weekStart);
+      d.setDate(weekStart.getDate() + i);
+      const iso = toLocalIso(d);
+      days.push({
+        iso,
+        dayShort: dayNames[i],
+        dayNum: d.getDate(),
+        monthShort: d.toLocaleDateString('fr-FR', { month: 'short' }),
+        isToday: iso === todayIso,
+        sessions: sessionsByDate.get(iso) || [],
+      });
+    }
+    const endDay = new Date(weekStart);
+    endDay.setDate(weekStart.getDate() + 6);
+    const startLabel = weekStart.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+    const endLabel = endDay.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    return {
+      days,
+      rangeLabel: `Semaine du ${startLabel} au ${endLabel}`,
+    };
+  }, [weekStart, sessionsByDate, todayIso]);
+
+  const shiftWeek = (deltaDays) => {
+    setWeekStart((prev) => {
+      const next = new Date(prev);
+      next.setDate(prev.getDate() + deltaDays);
+      return next;
+    });
+  };
+
+  const shellTabs = useMemo(
+    () =>
+      TABS.map((t) =>
+        t.id === 'membership' && pendingDocsCount > 0
+          ? { ...t, badge: pendingDocsCount }
+          : t
+      ),
+    [pendingDocsCount]
+  );
+
+  // Minors handlers
+  const openAddMinor = () => {
+    setEditingMinor(null);
+    setMinorForm({ first_name: '', last_name: '', birth_date: '' });
+    setMinorModalOpen(true);
+  };
+
+  const openEditMinor = (minor) => {
+    setEditingMinor(minor);
+    setMinorForm({
+      first_name: minor.first_name,
+      last_name: minor.last_name,
+      birth_date: minor.birth_date,
+    });
+    setMinorModalOpen(true);
+  };
+
+  const handleSaveMinor = async (e) => {
+    e.preventDefault();
+    setSavingMinor(true);
+    setFeedback({ type: '', text: '' });
+    try {
+      if (editingMinor) {
+        await api.put(`/api/minors/${editingMinor.id}`, minorForm);
+        setFeedback({ type: 'success', text: 'Profil mineur mis à jour.' });
+      } else {
+        await api.post('/api/minors', minorForm);
+        setFeedback({ type: 'success', text: 'Profil mineur ajouté.' });
+      }
+      setMinorModalOpen(false);
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Erreur lors de l’enregistrement.' });
+    } finally {
+      setSavingMinor(false);
+    }
+  };
+
+  const handleDeleteMinor = async (minorId) => {
+    setFeedback({ type: '', text: '' });
+    try {
+      await api.del(`/api/minors/${minorId}`);
+      setFeedback({ type: 'success', text: 'Profil mineur supprimé.' });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Suppression impossible.' });
+    }
+  };
+
+  // Document upload handler
+  const handleUploadDoc = async (membershipId, docType, file) => {
+    if (!file) return;
+    const key = `${membershipId}-${docType}`;
+    setUploadingKey(key);
+    setFeedback({ type: '', text: '' });
+    try {
+      const formData = new FormData();
+      formData.append('membership_id', String(membershipId));
+      formData.append('doc_type', docType);
+      formData.append('file', file);
+      await api.post('/api/documents/upload', formData);
+      setFeedback({ type: 'success', text: 'Document transmis et en attente de validation.' });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Échec de l’envoi du document.' });
+    } finally {
+      setUploadingKey('');
+    }
+  };
+
+  // Membership checkout & demo confirm
+  const handleMembershipCheckout = async (membership) => {
+    setCheckoutBusyId(membership.id);
+    setFeedback({ type: '', text: '' });
+    try {
+      const res = await api.post(`/api/memberships/${membership.id}/checkout`);
+      if (res?.activated || res?.mode === 'free') {
+        setFeedback({ type: 'success', text: 'Adhésion activée !' });
+        await loadAll();
+        return;
+      }
+      if (res?.sessionId?.startsWith('cs_demo_')) {
+        setDemoPendingPayment({
+          type: 'membership',
+          entityId: membership.id,
+          sessionId: res.sessionId,
+          label: `Adhésion ${membership.group_name} (${formatEuros(membership.final_price_cents)})`,
+        });
+        return;
+      }
+      if (res?.checkoutUrl) {
+        window.location.href = res.checkoutUrl;
+      }
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Erreur lors du paiement.' });
+    } finally {
+      setCheckoutBusyId(null);
+    }
+  };
+
+  const handleConfirmDemoPayment = async (paymentInfo) => {
+    setFeedback({ type: '', text: '' });
+    try {
+      await api.post('/api/payments/demo-confirm', {
+        session_id: paymentInfo.sessionId,
+        type: paymentInfo.type,
+        entity_id: paymentInfo.entityId,
+      });
+      setDemoPendingPayment(null);
+      setFeedback({ type: 'success', text: 'Paiement démo confirmé et validé !' });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Erreur lors de la confirmation démo.' });
+    }
+  };
+
+  // 2FA handlers
+  const handleSetup2FA = async () => {
+    setTwoFaBusy(true);
+    setFeedback({ type: '', text: '' });
+    try {
+      const res = await api.post('/api/auth/2fa/setup');
+      setTwoFaSetup(res);
+      setTwoFaCode('');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Erreur initialisation 2FA.' });
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const handleVerify2FASetup = async (e) => {
+    e.preventDefault();
+    setTwoFaBusy(true);
+    setFeedback({ type: '', text: '' });
+    try {
+      await api.post('/api/auth/2fa/verify', { code: twoFaCode.trim() });
+      setTwoFaSetup(null);
+      setTwoFaCode('');
+      await refreshAuth();
+      setFeedback({ type: 'success', text: 'Double authentification (2FA) activée.' });
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Code TOTP invalide.' });
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const handleDisable2FA = async (e) => {
+    e.preventDefault();
+    setTwoFaBusy(true);
+    setFeedback({ type: '', text: '' });
+    try {
+      await api.post('/api/auth/2fa/disable', {
+        password: disablePassword || undefined,
+        code: disableCode.trim() || undefined,
+      });
+      setDisablePassword('');
+      setDisableCode('');
+      await refreshAuth();
+      setFeedback({ type: 'success', text: 'Double authentification désactivée.' });
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Impossible de désactiver la 2FA.' });
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  return (
+    <AppShell
+      mode="member"
+      tabs={shellTabs}
+      activeTab={activeTab}
+      onTabChange={switchTab}
+      statusIndicator={
+        <div className="flex-row">
+          <span className="app-topbar__status-pill">
+            <span className="app-topbar__status-dot" />
+            <span>{activeMemberships.length} adhésion(s) active(s)</span>
+          </span>
+          <Link to="/adhesion" className="btn btn-primary btn-sm">
+            <Plus size={14} />
+            <span>Nouvelle adhésion</span>
+          </Link>
+        </div>
+      }
+    >
+      {feedback.text && (
+        <div
+          className={`alert ${
+            feedback.type === 'success' ? 'alert-success' : 'alert-danger'
+          } mb-3`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+          ) : (
+            <AlertCircle size={18} style={{ flexShrink: 0 }} />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+          {demoPendingPayment && (
+            <div className="card card-dark mb-3">
+              <div className="flex-between">
+                <div>
+                  <div className="eyebrow">Paiement Stripe (Mode Démo)</div>
+                  <div className="font-display mt-1" style={{ fontSize: '1.1rem' }}>
+                    {demoPendingPayment.label}
+                  </div>
+                  <div className="font-mono text-muted-dark" style={{ fontSize: '0.78rem' }}>
+                    Session : {demoPendingPayment.sessionId}
+                  </div>
+                </div>
+                <div className="flex-row">
+                  <button
+                    type="button"
+                    className="btn btn-outline-dark btn-sm"
+                    onClick={() => setDemoPendingPayment(null)}
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handleConfirmDemoPayment(demoPendingPayment)}
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>Confirmer le paiement (Mode Démo)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {loading ? (
+            <div className="card card-offwhite">Chargement de votre espace membre...</div>
+          ) : (
+            <>
+              {/* TAB 1: OVERVIEW */}
+              {activeTab === 'overview' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+                  <div className="grid grid-4">
+                    <div className="card card-dark">
+                      <div className="font-mono text-muted-dark" style={{ fontSize: '0.72rem' }}>
+                        ADHÉSIONS ACTIVES
+                      </div>
+                      <div
+                        className="font-mono text-accent mt-1"
+                        style={{ fontSize: '2rem', fontWeight: 700 }}
+                      >
+                        {activeMemberships.length}
+                      </div>
+                      <div className="text-muted-dark" style={{ fontSize: '0.82rem' }}>
+                        sur {memberships.length} dossier(s)
+                      </div>
+                    </div>
+
+                    <div className="card card-offwhite">
+                      <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                        PIÈCES À FOURNIR
+                      </div>
+                      <div
+                        className="font-mono mt-1"
+                        style={{
+                          fontSize: '2rem',
+                          fontWeight: 700,
+                          color: pendingDocsCount > 0 ? '#D97706' : '#059669',
+                        }}
+                      >
+                        {pendingDocsCount}
+                      </div>
+                      <div className="text-muted-light" style={{ fontSize: '0.82rem' }}>
+                        justificatif(s) manquant(s) ou refusé(s)
+                      </div>
+                    </div>
+
+                    <div className="card card-offwhite">
+                      <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                        MINEURS RATTACHÉS
+                      </div>
+                      <div className="font-mono mt-1" style={{ fontSize: '2rem', fontWeight: 700 }}>
+                        {minors.length}
+                      </div>
+                      <div className="text-muted-light" style={{ fontSize: '0.82rem' }}>
+                        profil(s) enfant(s)
+                      </div>
+                    </div>
+
+                    <div className="card card-offwhite">
+                      <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                        BILLETS QR &amp; COMMANDES
+                      </div>
+                      <div className="font-mono mt-1" style={{ fontSize: '2rem', fontWeight: 700 }}>
+                        {tickets.length} / {orders.length}
+                      </div>
+                      <div className="text-muted-light" style={{ fontSize: '0.82rem' }}>
+                        billets / commandes
+                      </div>
+                    </div>
+                  </div>
+
+                  {pendingDocsCount > 0 && (
+                    <div className="alert alert-info flex-between">
+                      <div className="flex-row">
+                        <AlertCircle size={18} className="text-accent-light" />
+                        <span>
+                          Vous avez <strong>{pendingDocsCount} pièce(s)</strong> à déposer ou
+                          corriger pour finaliser vos dossiers d’adhésion.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => switchTab('membership')}
+                        className="btn btn-sm btn-dark"
+                      >
+                        Déposer mes pièces
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Next Training Session */}
+                  <div className="card card-offwhite">
+                    <div className="flex-between mb-2">
+                      <div>
+                        <div className="eyebrow eyebrow--light">Prochaine séance</div>
+                        <h2 className="display-md mt-1">Point de rendez-vous &amp; Cours</h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => switchTab('calendar')}
+                        className="btn btn-sm btn-outline-light"
+                      >
+                        Tout le planning
+                      </button>
+                    </div>
+
+                    {nextSession ? (
+                      <div className="card card-dark mt-2">
+                        <div className="flex-between">
+                          <span className="badge badge-accent-dark">{nextSession.group_name}</span>
+                          <span className="badge badge-neutral-dark font-mono">
+                            {nextSession.location_type === 'indoor' ? 'Gymnase (Indoor)' : 'Extérieur (Tram)'}
+                          </span>
+                        </div>
+                        <h3 className="display-md mt-2" style={{ fontSize: '1.2rem' }}>
+                          {nextSession.title}
+                        </h3>
+                        <div className="grid grid-2 mt-2" style={{ gap: 10, fontSize: '0.9rem' }}>
+                          <div className="flex-row text-muted-dark">
+                            <Clock size={15} className="text-accent" />
+                            <span className="font-mono">
+                              {nextSession.session_date} • {nextSession.start_time}-{nextSession.end_time}
+                            </span>
+                          </div>
+                          <div className="flex-row text-muted-dark">
+                            <MapPin size={15} className="text-accent" />
+                            <span>{nextSession.meeting_point}</span>
+                          </div>
+                        </div>
+                        {nextSession.notes && (
+                          <p className="text-muted-dark mt-2" style={{ fontSize: '0.86rem', marginBottom: 0 }}>
+                            Note encadrant : {nextSession.notes}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-muted-light">Aucune séance planifiée prochainement.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: MINORS */}
+              {activeTab === 'minors' && (
+                <div>
+                  <div className="flex-between mb-3">
+                    <div>
+                      <h2 className="display-md">Mes Mineurs Rattachés</h2>
+                      <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
+                        Ajoutez vos enfants pour les inscrire aux cours 10-14 ans, +15 ans ou aux stages.
+                      </p>
+                    </div>
+                    <button type="button" onClick={openAddMinor} className="btn btn-primary btn-sm">
+                      <Plus size={15} />
+                      <span>Ajouter un mineur</span>
+                    </button>
+                  </div>
+
+                  {minors.length === 0 ? (
+                    <div className="card card-offwhite">
+                      Aucun profil mineur enregistré pour le moment.
+                    </div>
+                  ) : (
+                    <div className="grid grid-3">
+                      {minors.map((m) => (
+                        <div key={m.id} className="card card-offwhite">
+                          <div className="flex-between">
+                            <span className="badge badge-accent-light font-mono">Mineur #{m.id}</span>
+                            <span className="font-mono text-muted-light" style={{ fontSize: '0.8rem' }}>
+                              {m.birth_date}
+                            </span>
+                          </div>
+                          <h3 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
+                            {m.first_name} {m.last_name}
+                          </h3>
+                          <div className="flex-row mt-3">
+                            <button
+                              type="button"
+                              onClick={() => openEditMinor(m)}
+                              className="btn btn-sm btn-outline-light"
+                            >
+                              <Pencil size={14} />
+                              <span>Modifier</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMinor(m.id)}
+                              className="btn btn-sm btn-outline-light"
+                              style={{ color: '#DC2626', borderColor: 'rgba(239, 68, 68, 0.35)' }}
+                            >
+                              <Trash2 size={14} />
+                              <span>Supprimer</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: DOSSIERS & DOCUMENTS */}
+              {activeTab === 'membership' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  <div className="flex-between">
+                    <div>
+                      <h2 className="display-md">Mon Adhésion &amp; Aides</h2>
+                      <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
+                        Récapitulatif financier (tarif de base, Pass’Sport, Coup de Pouce, promo) et dépôt des 5 pièces.
+                      </p>
+                    </div>
+                    <Link to="/adhesion" className="btn btn-sm btn-primary">
+                      <Plus size={15} />
+                      <span>Nouveau dossier</span>
+                    </Link>
+                  </div>
+
+                  {memberships.length === 0 ? (
+                    <div className="card">
+                      Vous n’avez pas encore de dossier d’adhésion.{' '}
+                      <Link to="/adhesion" className="text-accent-light" style={{ fontWeight: 600 }}>
+                        Déposer une adhésion
+                      </Link>
+                    </div>
+                  ) : (
+                    memberships.map((m) => {
+                      const badge = MEMBERSHIP_STATUS_BADGE[m.status] || {
+                        cls: 'badge-neutral-light',
+                        label: m.status,
+                      };
+                      const personName = m.minor_first_name
+                        ? `${m.minor_first_name} ${m.minor_last_name} (Mineur)`
+                        : `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''} (Titulaire)`;
+                      const docMap = new Map((m.documents || []).map((d) => [d.doc_type, d]));
+                      const basePrice = m.base_price_cents ?? m.final_price_cents ?? 0;
+                      const discountCents = m.discount_cents || 0;
+                      const hasAids =
+                        discountCents > 0 ||
+                        Boolean(m.pass_sport_code) ||
+                        Boolean(m.promo_code) ||
+                        Boolean(m.coup_de_pouce);
+
+                      return (
+                        <div key={m.id} className="card">
+                          <div className="flex-between">
+                            <div>
+                              <div className="flex-row">
+                                <span className="badge badge-neutral-light font-mono">
+                                  Saison {m.season}
+                                </span>
+                                <span className={`badge ${badge.cls}`}>{badge.label}</span>
+                              </div>
+                              <h3 className="display-md mt-2" style={{ fontSize: '1.2rem' }}>
+                                {m.group_name} - {personName}
+                              </h3>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                                MONTANT NET PAYÉ
+                              </div>
+                              <div className="font-mono" style={{ fontSize: '1.3rem', fontWeight: 700 }}>
+                                {formatEuros(m.final_price_cents)}
+                              </div>
+                              {m.status === 'pending_payment' && (
+                                <button
+                                  type="button"
+                                  disabled={checkoutBusyId === m.id}
+                                  onClick={() => handleMembershipCheckout(m)}
+                                  className="btn btn-primary btn-sm mt-1"
+                                >
+                                  <CreditCard size={14} />
+                                  <span>
+                                    {checkoutBusyId === m.id ? 'Redirection...' : 'Régler maintenant'}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Financial & Aids Recap */}
+                          <div
+                            className="grid grid-3 mt-3"
+                            style={{
+                              gap: 12,
+                              padding: 14,
+                              backgroundColor: 'var(--bg-offwhite)',
+                              border: '1px solid var(--border-light)',
+                              borderRadius: 'var(--radius)',
+                            }}
+                          >
+                            <div>
+                              <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
+                                TARIF DE BASE
+                              </div>
+                              <div className="font-mono" style={{ fontWeight: 700, marginTop: 4 }}>
+                                {formatEuros(basePrice)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
+                                AIDES &amp; RÉDUCTIONS APPLIQUÉES
+                              </div>
+                              <div className="flex-row mt-1" style={{ gap: 6 }}>
+                                {m.pass_sport_code && (
+                                  <span className="badge badge-accent-light font-mono">
+                                    <Award size={12} /> Pass’Sport ({m.pass_sport_code})
+                                  </span>
+                                )}
+                                {m.coup_de_pouce && (
+                                  <span className="badge badge-accent-light font-mono">
+                                    Coup de Pouce
+                                  </span>
+                                )}
+                                {m.promo_code && (
+                                  <span className="badge badge-neutral-light font-mono">
+                                    Code {m.promo_code}
+                                  </span>
+                                )}
+                                {!hasAids && (
+                                  <span className="text-muted-light" style={{ fontSize: '0.82rem' }}>
+                                    Aucune aide appliquée
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
+                                MONTANT DÉDUIT
+                              </div>
+                              <div
+                                className="font-mono"
+                                style={{
+                                  fontWeight: 700,
+                                  marginTop: 4,
+                                  color: discountCents > 0 ? 'var(--accent-on-light)' : undefined,
+                                }}
+                              >
+                                {discountCents > 0 ? `-${formatEuros(discountCents)}` : '0,00 €'}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div
+                            className="grid grid-2 mt-3"
+                            style={{ gap: 12, paddingTop: 16, borderTop: '1px solid var(--border-light)' }}
+                          >
+                            {DOC_TYPES.map((dt) => {
+                              const doc = docMap.get(dt.key);
+                              const docBadge = doc
+                                ? DOC_STATUS_BADGE[doc.status] || {
+                                    cls: 'badge-neutral-light',
+                                    label: doc.status,
+                                  }
+                                : null;
+                              const isUploading = uploadingKey === `${m.id}-${dt.key}`;
+
+                              return (
+                                <div
+                                  key={dt.key}
+                                  className="card card-light"
+                                  style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
+                                >
+                                  <div className="flex-between">
+                                    <strong style={{ fontSize: '0.9rem' }}>{dt.label}</strong>
+                                    {docBadge ? (
+                                      <span className={`badge ${docBadge.cls}`}>{docBadge.label}</span>
+                                    ) : (
+                                      <span className="badge badge-neutral-light">Non déposé</span>
+                                    )}
+                                  </div>
+
+                                  {doc?.review_note && (
+                                    <div
+                                      className="text-muted-light"
+                                      style={{
+                                        fontSize: '0.8rem',
+                                        color: doc.status === 'rejected' ? '#DC2626' : undefined,
+                                      }}
+                                    >
+                                      Note : {doc.review_note}
+                                    </div>
+                                  )}
+
+                                  <div className="flex-between mt-1">
+                                    {doc?.file_url ? (
+                                      <a
+                                        href={doc.file_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="btn btn-sm btn-outline-light"
+                                      >
+                                        <ExternalLink size={13} />
+                                        <span>Voir ({doc.original_name})</span>
+                                      </a>
+                                    ) : (
+                                      <span className="text-muted-light" style={{ fontSize: '0.8rem' }}>
+                                        Aucun fichier
+                                      </span>
+                                    )}
+
+                                    <label
+                                      className="btn btn-sm btn-dark"
+                                      style={{ cursor: isUploading ? 'wait' : 'pointer' }}
+                                    >
+                                      <Upload size={13} />
+                                      <span>{isUploading ? 'Envoi...' : doc ? 'Remplacer' : 'Déposer'}</span>
+                                      <input
+                                        type="file"
+                                        accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                        style={{ display: 'none' }}
+                                        disabled={isUploading}
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          if (f) handleUploadDoc(m.id, dt.key, f);
+                                          e.target.value = '';
+                                        }}
+                                      />
+                                    </label>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+
+              {/* TAB 4: CALENDAR & TRAINING (7-Day Week View) */}
+              {activeTab === 'calendar' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  <div className="flex-between">
+                    <div>
+                      <h2 className="display-md">Planning de la Semaine</h2>
+                      <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
+                        Retrouvez vos créneaux, l’arrêt de tram ou gymnase exact et les notes des encadrants.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Week Navigation Bar */}
+                  <div className="week-toolbar">
+                    <div className="week-nav-group">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-light"
+                        onClick={() => shiftWeek(-7)}
+                      >
+                        <ChevronLeft size={15} />
+                        <span>Semaine préc.</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-dark"
+                        onClick={() => setWeekStart(getMondayOfWeek(new Date()))}
+                      >
+                        Aujourd’hui
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-light"
+                        onClick={() => shiftWeek(7)}
+                      >
+                        <span>Semaine suiv.</span>
+                        <ChevronRight size={15} />
+                      </button>
+                    </div>
+
+                    <div className="week-nav-group">
+                      <span className="week-range-label">{weekMeta.rangeLabel}</span>
+                      {availableGroups.length > 0 && (
+                        <select
+                          className="select"
+                          style={{ width: 'auto', minWidth: 180, padding: '6px 10px', fontSize: '0.85rem' }}
+                          value={groupFilter}
+                          onChange={(e) => setGroupFilter(e.target.value)}
+                          aria-label="Filtrer par groupe"
+                        >
+                          <option value="all">Tous les groupes</option>
+                          {availableGroups.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 7-Day Columns */}
+                  <div className="week-grid">
+                    {weekMeta.days.map((day) => (
+                      <div
+                        key={day.iso}
+                        className={`week-day ${day.isToday ? 'week-day--today' : ''}`}
+                      >
+                        <div className="week-day__head">
+                          <span className="week-day__name">{day.dayShort}</span>
+                          <span className="week-day__num">
+                            {day.dayNum} <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>{day.monthShort}</span>
+                          </span>
+                        </div>
+                        <div className="week-day__body">
+                          {day.sessions.length === 0 ? (
+                            <div className="week-day__empty">Aucune séance</div>
+                          ) : (
+                            day.sessions.map((s) => (
+                              <div key={s.id} className="week-session">
+                                <div className="flex-between" style={{ gap: 6 }}>
+                                  <span className="week-session__time">
+                                    {s.start_time} - {s.end_time}
+                                  </span>
+                                  <span className="badge badge-neutral-light font-mono" style={{ fontSize: '0.66rem', padding: '2px 6px' }}>
+                                    {s.location_type === 'indoor' ? 'Indoor' : 'Outdoor'}
+                                  </span>
+                                </div>
+                                <span className="badge badge-accent-light" style={{ alignSelf: 'flex-start', fontSize: '0.68rem' }}>
+                                  {s.group_name}
+                                </span>
+                                <div className="week-session__title">{s.title}</div>
+                                <div className="week-session__meta">
+                                  <MapPin size={13} className="text-accent-light" style={{ flexShrink: 0, marginTop: 2 }} />
+                                  <span>
+                                    <strong>{s.meeting_point}</strong>
+                                  </span>
+                                </div>
+                                {s.notes && (
+                                  <div className="week-session__notes">{s.notes}</div>
+                                )}
+                                {s.my_attendance?.length > 0 && (
+                                  <div className="flex-row" style={{ flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                                    {s.my_attendance.map((att, idx) => (
+                                      <span
+                                        key={idx}
+                                        className={`badge ${
+                                          att.status === 'present'
+                                            ? 'badge-success'
+                                            : att.status === 'excused'
+                                            ? 'badge-warning'
+                                            : 'badge-danger'
+                                        }`}
+                                        style={{ fontSize: '0.65rem' }}
+                                      >
+                                        {att.minor_first_name ? `${att.minor_first_name} : ` : ''}
+                                        {att.status === 'present'
+                                          ? 'Présent'
+                                          : att.status === 'excused'
+                                          ? 'Excusé'
+                                          : 'Absent'}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 5: TICKETS QR */}
+              {activeTab === 'tickets' && (
+                <div>
+                  <div className="flex-between mb-3">
+                    <div>
+                      <h2 className="display-md">Mes Billets Événements (QR)</h2>
+                      <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
+                        Présentez le QR Code à l’encadrant lors du pointage à l’entrée.
+                      </p>
+                    </div>
+                    <Link to="/stages" className="btn btn-sm btn-primary">
+                      <Ticket size={15} />
+                      <span>Voir les stages</span>
+                    </Link>
+                  </div>
+
+                  {tickets.length === 0 ? (
+                    <div className="card card-offwhite">Aucun billet réservé pour le moment.</div>
+                  ) : (
+                    <div className="grid grid-3">
+                      {tickets.map((t) => (
+                        <div key={t.id} className="card card-offwhite" style={{ textAlign: 'center' }}>
+                          <div className="flex-between mb-2">
+                            <span
+                              className={`badge ${
+                                t.status === 'confirmed' ? 'badge-success' : 'badge-warning'
+                              }`}
+                            >
+                              {t.status === 'confirmed' ? 'Confirmé' : 'Paiement en attente'}
+                            </span>
+                            {t.checked_in_at && (
+                              <span className="badge badge-accent-light">Pointé</span>
+                            )}
+                          </div>
+
+                          <h3 className="display-md" style={{ fontSize: '1.1rem' }}>
+                            {t.event_title}
+                          </h3>
+                          <div className="text-muted-light font-mono mt-1" style={{ fontSize: '0.8rem' }}>
+                            {t.start_date} • {t.location}
+                          </div>
+                          <div className="mt-1" style={{ fontWeight: 600 }}>
+                            {t.participant_name}
+                          </div>
+
+                          <div
+                            style={{
+                              display: 'inline-block',
+                              padding: 14,
+                              marginTop: 14,
+                              backgroundColor: '#FFFFFF',
+                              border: '1px solid var(--border-light-strong)',
+                              borderRadius: 'var(--radius)',
+                            }}
+                          >
+                            <QRCodeSVG value={t.qr_payload || t.ticket_code} size={140} />
+                          </div>
+
+                          <div className="font-mono mt-2" style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                            {t.ticket_code}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 6: ORDERS */}
+              {activeTab === 'orders' && (
+                <div>
+                  <div className="flex-between mb-3">
+                    <div>
+                      <h2 className="display-md">Mes Commandes Boutique</h2>
+                      <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
+                        Retrait en main propre aux entraînements.
+                      </p>
+                    </div>
+                    <Link to="/boutique" className="btn btn-sm btn-primary">
+                      <ShoppingBag size={15} />
+                      <span>Aller à la boutique</span>
+                    </Link>
+                  </div>
+
+                  {orders.length === 0 ? (
+                    <div className="card card-offwhite">Aucune commande passée.</div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                      {orders.map((ord) => {
+                        const st = ORDER_STATUS_BADGE[ord.status] || {
+                          cls: 'badge-neutral-light',
+                          label: ord.status,
+                        };
+                        return (
+                          <div key={ord.id} className="card card-offwhite">
+                            <div className="flex-between">
+                              <div className="flex-row">
+                                <span className="font-mono" style={{ fontWeight: 700 }}>
+                                  Commande #{ord.id}
+                                </span>
+                                <span className={`badge ${st.cls}`}>{st.label}</span>
+                              </div>
+                              <div className="font-mono" style={{ fontWeight: 700, fontSize: '1.1rem' }}>
+                                {formatEuros(ord.final_cents)}
+                              </div>
+                            </div>
+
+                            <div className="mt-2" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                              {(ord.items || []).map((item) => (
+                                <div key={item.id} className="flex-between" style={{ fontSize: '0.9rem' }}>
+                                  <span>
+                                    {item.quantity}× {item.product_name} ({item.variant_label})
+                                  </span>
+                                  <span className="font-mono">
+                                    {formatEuros(item.unit_price_cents * item.quantity)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+
+                            {ord.status === 'pending_payment' &&
+                              ord.stripe_session_id?.startsWith('cs_demo_') && (
+                                <div className="mt-2">
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    onClick={() =>
+                                      handleConfirmDemoPayment({
+                                        type: 'order',
+                                        entityId: ord.id,
+                                        sessionId: ord.stripe_session_id,
+                                      })
+                                    }
+                                  >
+                                    <CheckCircle2 size={14} />
+                                    <span>Confirmer le paiement (Mode Démo)</span>
+                                  </button>
+                                </div>
+                              )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 7: SECURITY 2FA */}
+              {activeTab === 'security' && (
+                <div className="card card-offwhite" style={{ maxWidth: 620 }}>
+                  <div className="flex-between mb-2">
+                    <h2 className="display-md">Double Authentification (TOTP)</h2>
+                    <span
+                      className={`badge ${
+                        user?.totpEnabled || user?.totp_enabled ? 'badge-success' : 'badge-neutral-light'
+                      }`}
+                    >
+                      {user?.totpEnabled || user?.totp_enabled ? 'Activée' : 'Désactivée'}
+                    </span>
+                  </div>
+                  <p className="text-muted-light" style={{ fontSize: '0.92rem' }}>
+                    Protégez votre compte (fortement recommandé pour les encadrants et le bureau)
+                    avec un code temporaire généré par Google Authenticator, Authy ou 1Password.
+                  </p>
+
+                  {!(user?.totpEnabled || user?.totp_enabled) ? (
+                    <div className="mt-3">
+                      {!twoFaSetup ? (
+                        <button
+                          type="button"
+                          disabled={twoFaBusy}
+                          onClick={handleSetup2FA}
+                          className="btn btn-primary"
+                        >
+                          <Lock size={16} />
+                          <span>{twoFaBusy ? 'Génération...' : 'Configurer la 2FA'}</span>
+                        </button>
+                      ) : (
+                        <form
+                          onSubmit={handleVerify2FASetup}
+                          style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+                        >
+                          <div className="card card-light" style={{ textAlign: 'center' }}>
+                            <p style={{ fontSize: '0.88rem', marginTop: 0 }}>
+                              Scannez ce QR Code avec votre application d’authentification :
+                            </p>
+                            {twoFaSetup.qrDataUrl ? (
+                              <img
+                                src={twoFaSetup.qrDataUrl}
+                                alt="QR Code 2FA"
+                                style={{ width: 180, height: 180, margin: '0 auto' }}
+                              />
+                            ) : (
+                              <QRCodeSVG value={twoFaSetup.otpauthUrl || ''} size={180} />
+                            )}
+                            <div className="font-mono text-muted-light mt-2" style={{ fontSize: '0.78rem' }}>
+                              Clé manuelle : <strong>{twoFaSetup.secret}</strong>
+                            </div>
+                          </div>
+
+                          <label className="field">
+                            <span className="field-label">Code à 6 chiffres pour confirmer</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              required
+                              className="input font-mono"
+                              placeholder="123456"
+                              value={twoFaCode}
+                              onChange={(e) => setTwoFaCode(e.target.value)}
+                            />
+                          </label>
+
+                          <div className="flex-row">
+                            <button type="submit" disabled={twoFaBusy} className="btn btn-primary">
+                              <ShieldCheck size={16} />
+                              <span>Activer la 2FA</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline-light"
+                              onClick={() => setTwoFaSetup(null)}
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={handleDisable2FA}
+                      className="mt-3"
+                      style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+                    >
+                      <div className="alert alert-info">
+                        <ShieldCheck size={18} className="text-accent-light" />
+                        <span>
+                          Pour désactiver la 2FA, saisissez votre mot de passe actuel ou un code TOTP
+                          valide.
+                        </span>
+                      </div>
+                      <label className="field">
+                        <span className="field-label">Mot de passe actuel</span>
+                        <input
+                          type="password"
+                          className="input"
+                          value={disablePassword}
+                          onChange={(e) => setDisablePassword(e.target.value)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Ou code TOTP à 6 chiffres</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          className="input font-mono"
+                          value={disableCode}
+                          onChange={(e) => setDisableCode(e.target.value)}
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={twoFaBusy}
+                        className="btn btn-outline-light"
+                        style={{ alignSelf: 'flex-start', color: '#DC2626', borderColor: 'rgba(239,68,68,0.4)' }}
+                      >
+                        <Unlock size={15} />
+                        <span>Désactiver la 2FA</span>
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+      {/* Minor Modal */}
+      {minorModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-panel">
+            <div className="flex-between mb-2">
+              <span className="badge badge-accent-light">
+                {editingMinor ? 'Modifier le profil' : 'Nouveau profil mineur'}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-light"
+                onClick={() => setMinorModalOpen(false)}
+              >
+                Fermer
+              </button>
+            </div>
+            <h2 className="display-md">
+              {editingMinor ? `${editingMinor.first_name} ${editingMinor.last_name}` : 'Ajouter un mineur'}
+            </h2>
+            <form
+              onSubmit={handleSaveMinor}
+              className="mt-3"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <label className="field">
+                <span className="field-label">Prénom</span>
+                <input
+                  className="input"
+                  required
+                  value={minorForm.first_name}
+                  onChange={(e) => setMinorForm((p) => ({ ...p, first_name: e.target.value }))}
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Nom</span>
+                <input
+                  className="input"
+                  required
+                  value={minorForm.last_name}
+                  onChange={(e) => setMinorForm((p) => ({ ...p, last_name: e.target.value }))}
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Date de naissance</span>
+                <input
+                  type="date"
+                  className="input"
+                  required
+                  value={minorForm.birth_date}
+                  onChange={(e) => setMinorForm((p) => ({ ...p, birth_date: e.target.value }))}
+                />
+              </label>
+              <button type="submit" disabled={savingMinor} className="btn btn-primary">
+                <span>{savingMinor ? 'Enregistrement...' : 'Enregistrer'}</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}
