@@ -51,12 +51,12 @@ export default function Contact() {
                 </p>
               </div>
 
-              <div className="card card-dark">
-                <Clock size={20} className="text-accent" />
+              <div className="card card-warm accent-bar-left">
+                <Clock size={20} className="text-accent-light" />
                 <h2 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
                   Séance d’essai
                 </h2>
-                <p className="text-muted-dark mt-1" style={{ fontSize: '0.92rem', marginBottom: 0 }}>
+                <p className="text-muted-light mt-1" style={{ fontSize: '0.92rem', marginBottom: 0 }}>
                   Prévenez-nous avant de venir sur un créneau débutant (Mercredi/Samedi pour les
                   10-14 ans, Mardi/Dimanche pour les +15 ans) afin que l’encadrant vous confirme le
                   point de rendez-vous exact.

@@ -246,7 +246,7 @@ export function LoginPage() {
           </div>
 
           {/* Demo Accounts Panel */}
-          <div className="card card-dark mt-3" style={{ padding: 20 }}>
+          <div className="card card-warm mt-3" style={{ padding: 20 }}>
             <button
               type="button"
               onClick={() => setShowDemo((prev) => !prev)}
@@ -260,7 +260,7 @@ export function LoginPage() {
               }}
             >
               <div className="flex-row">
-                <KeyRound size={16} className="text-accent" />
+                <KeyRound size={16} className="text-accent-light" />
                 <span className="font-display" style={{ fontSize: '0.95rem', textTransform: 'uppercase' }}>
                   Comptes de démonstration temporaires
                 </span>
@@ -274,29 +274,29 @@ export function LoginPage() {
                   <div
                     key={acc.email}
                     style={{
-                      border: '1px solid var(--border-dark-strong)',
-                      backgroundColor: 'var(--bg-obsidian)',
+                      border: '1px solid var(--border-light)',
+                      backgroundColor: 'var(--bg-white)',
                       borderRadius: 'var(--radius)',
                       padding: 14,
                     }}
                   >
                     <div className="flex-between" style={{ gap: 8 }}>
-                      <strong className="font-display" style={{ fontSize: '0.95rem', color: '#FFFFFF' }}>
+                      <strong className="font-display" style={{ fontSize: '0.95rem', color: 'var(--bg-navy)' }}>
                         {acc.title}
                       </strong>
-                      <span className="badge badge-accent-dark font-mono">{acc.role}</span>
+                      <span className="badge badge-accent-light font-mono">{acc.role}</span>
                     </div>
-                    <p className="text-muted-dark mt-1" style={{ fontSize: '0.82rem', margin: '4px 0 8px' }}>
+                    <p className="text-muted-light mt-1" style={{ fontSize: '0.82rem', margin: '4px 0 8px' }}>
                       {acc.description}
                     </p>
-                    <div className="font-mono" style={{ fontSize: '0.8rem', color: '#D1D5DB', marginBottom: 10 }}>
-                      <div>Email : <span className="text-accent">{acc.email}</span></div>
-                      <div>Mot de passe : <span className="text-accent">{acc.password}</span></div>
+                    <div className="font-mono text-muted-light" style={{ fontSize: '0.8rem', marginBottom: 10 }}>
+                      <div>Email : <span className="text-accent-light">{acc.email}</span></div>
+                      <div>Mot de passe : <span className="text-accent-light">{acc.password}</span></div>
                     </div>
                     <button
                       type="button"
                       onClick={() => fillDemo(acc)}
-                      className="btn btn-sm btn-outline-dark"
+                      className="btn btn-sm btn-outline-light"
                       style={{ width: '100%' }}
                     >
                       <KeyRound size={14} />

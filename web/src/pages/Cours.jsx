@@ -206,10 +206,10 @@ export default function Cours() {
       </section>
 
       {/* Included Kit & Weekly Locations */}
-      <section className="section band-dark">
+      <section className="section band-warm">
         <div className="container">
           <div className="grid grid-2" style={{ gap: 28, alignItems: 'stretch' }}>
-            <div className="card card-dark accent-bar-left">
+            <div className="card card-light accent-bar-left">
               <div className="eyebrow">Tout compris</div>
               <h2 className="display-md mt-1">Inclus dans chaque cotisation</h2>
               <ul
@@ -224,37 +224,30 @@ export default function Cours() {
               >
                 {INCLUDED_KIT.map((item) => (
                   <li key={item} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={18} className="text-accent" style={{ flexShrink: 0 }} />
+                    <Check size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
                     <span>{item}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div className="card card-dark" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            <div className="card card-light" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <div>
                 <div className="eyebrow">Organisation hebdomadaire</div>
                 <h2 className="display-md mt-1">Lieux de rendez-vous en direct</h2>
-                <p className="text-muted-dark mt-2" style={{ fontSize: '0.94rem' }}>
+                <p className="text-muted-light mt-2" style={{ fontSize: '0.94rem' }}>
                   Les séances en extérieur tournent sur les différents quartiers de Montpellier pour
                   varier les obstacles et les surfaces.
                 </p>
-                <div
-                  className="alert mt-3"
-                  style={{
-                    backgroundColor: 'var(--bg-obsidian)',
-                    borderColor: 'var(--border-dark-strong)',
-                    color: 'var(--text-on-dark)',
-                  }}
-                >
-                  <Info size={18} className="text-accent" style={{ flexShrink: 0 }} />
+                <div className="alert alert-info mt-3">
+                  <Info size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
                   <span style={{ fontSize: '0.88rem' }}>
                     L’arrêt de tramway exact ou le gymnase est publié chaque semaine dans votre
                     Espace Membre.
                   </span>
                 </div>
               </div>
-              <Link to="/espace-membre" className="btn btn-outline-dark mt-3">
+              <Link to="/espace-membre" className="btn btn-outline-light mt-3">
                 <span>Accéder à l’Espace Membre</span>
                 <ArrowRight size={16} />
               </Link>

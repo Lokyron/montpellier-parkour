@@ -8,8 +8,10 @@ import {
   Shield,
   UserCheck,
   ChevronRight,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import ChatDrawer from './ChatDrawer';
 
 const ROLE_LABELS = {
   super_admin: 'Super Admin',
@@ -39,6 +41,8 @@ export default function AppShell({
   const { user, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
 
   const isMemberMode = mode === 'member';
   const workspaceBadge = isMemberMode ? 'ESPACE ADHÉRENT' : 'COCKPIT GESTION';
@@ -232,6 +236,16 @@ export default function AppShell({
           </div>
 
           <div className="app-topbar__right">
+            <button
+              type="button"
+              onClick={() => setChatOpen(true)}
+              className="chat-nav-btn app-topbar__chat-btn"
+              aria-label={`Ouvrir la messagerie (${chatUnread} non lus)`}
+            >
+              <MessageSquare size={15} className="text-accent-light" />
+              <span className="app-topbar__chat-label">Messages</span>
+              {chatUnread > 0 && <span className="cart-badge chat-badge">{chatUnread}</span>}
+            </button>
             {statusIndicator ? (
               statusIndicator
             ) : (
@@ -247,6 +261,12 @@ export default function AppShell({
           <div className="app-workspace__inner">{children}</div>
         </main>
       </div>
+
+      <ChatDrawer
+        isOpen={chatOpen}
+        onClose={() => setChatOpen(false)}
+        onUnreadChange={setChatUnread}
+      />
     </div>
   );
 }

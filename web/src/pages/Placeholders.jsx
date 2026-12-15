@@ -3,15 +3,15 @@ import { Lock, User, Shield, ArrowRight } from 'lucide-react';
 
 export function ConnexionPlaceholder() {
   return (
-    <section className="section band-dark" style={{ minHeight: '65vh', display: 'flex', alignItems: 'center' }}>
+    <section className="section band-offwhite" style={{ minHeight: '65vh', display: 'flex', alignItems: 'center' }}>
       <div className="container" style={{ maxWidth: 520 }}>
-        <div className="card card-dark">
+        <div className="card card-light">
           <div className="eyebrow">Authentification AMP</div>
           <h1 className="display-md mt-2">
-            <Lock size={20} className="text-accent" style={{ display: 'inline', marginRight: 8 }} />
+            <Lock size={20} className="text-accent-light" style={{ display: 'inline', marginRight: 8 }} />
             Connexion &amp; Inscription
           </h1>
-          <p className="text-muted-dark mt-2">
+          <p className="text-muted-light mt-2">
             L’interface complète de connexion, inscription et 2FA TOTP est raccordée à l’API{' '}
             <code className="font-mono">/api/auth/*</code>.
           </p>
@@ -20,7 +20,7 @@ export function ConnexionPlaceholder() {
               <span>Démarrer une adhésion</span>
               <ArrowRight size={16} />
             </Link>
-            <Link to="/" className="btn btn-outline-dark">
+            <Link to="/" className="btn btn-outline-light">
               <span>Retour vitrine</span>
             </Link>
           </div>
@@ -55,19 +55,19 @@ export function EspaceMembrePlaceholder() {
 
 export function AdminPlaceholder() {
   return (
-    <section className="section band-dark" style={{ minHeight: '65vh' }}>
+    <section className="section band-offwhite" style={{ minHeight: '65vh' }}>
       <div className="container">
-        <div className="card card-dark">
+        <div className="card card-light">
           <div className="eyebrow">RBAC - Bureau &amp; Encadrants</div>
           <h1 className="display-md mt-2">
-            <Shield size={20} className="text-accent" style={{ display: 'inline', marginRight: 8 }} />
+            <Shield size={20} className="text-accent-light" style={{ display: 'inline', marginRight: 8 }} />
             Cockpit Admin AMP
           </h1>
-          <p className="text-muted-dark mt-2">
+          <p className="text-muted-light mt-2">
             Validation des dossiers, gestion planning/émargement, événements QR, boutique, codes
             promo et synchronisation Brevo.
           </p>
-          <Link to="/" className="btn btn-outline-dark mt-2">
+          <Link to="/" className="btn btn-outline-light mt-2">
             <span>Retour à l’accueil</span>
           </Link>
         </div>

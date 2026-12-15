@@ -437,10 +437,15 @@ export default function Adhesion() {
                     <button
                       type="button"
                       onClick={() => handleTrackChange('enfant')}
-                      className={`card ${ageTrack === 'enfant' ? 'card-dark' : 'card-light'}`}
-                      style={{ textAlign: 'left', padding: 16 }}
+                      className={`card ${ageTrack === 'enfant' ? 'card-offwhite' : 'card-light'}`}
+                      style={{
+                        textAlign: 'left',
+                        padding: 16,
+                        borderColor: ageTrack === 'enfant' ? 'var(--accent)' : undefined,
+                        boxShadow: ageTrack === 'enfant' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                      }}
                     >
-                      <Users size={18} className="text-accent" />
+                      <Users size={18} className="text-accent-light" />
                       <div className="font-display mt-1" style={{ textTransform: 'uppercase' }}>
                         Groupe Enfant (10-14 ans)
                       </div>
@@ -452,10 +457,15 @@ export default function Adhesion() {
                     <button
                       type="button"
                       onClick={() => handleTrackChange('adulte')}
-                      className={`card ${ageTrack === 'adulte' ? 'card-dark' : 'card-light'}`}
-                      style={{ textAlign: 'left', padding: 16 }}
+                      className={`card ${ageTrack === 'adulte' ? 'card-offwhite' : 'card-light'}`}
+                      style={{
+                        textAlign: 'left',
+                        padding: 16,
+                        borderColor: ageTrack === 'adulte' ? 'var(--accent)' : undefined,
+                        boxShadow: ageTrack === 'adulte' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                      }}
                     >
-                      <UserCheck size={18} className="text-accent" />
+                      <UserCheck size={18} className="text-accent-light" />
                       <div className="font-display mt-1" style={{ textTransform: 'uppercase' }}>
                         Groupe Adulte (+15 ans)
                       </div>
@@ -477,14 +487,19 @@ export default function Adhesion() {
                             setSelectedGroupId(g.id);
                             setPromoResult(null);
                           }}
-                          className={`card ${active ? 'card-dark' : 'card-light'}`}
-                          style={{ textAlign: 'left', padding: 16 }}
+                          className={`card ${active ? 'card-offwhite' : 'card-light'}`}
+                          style={{
+                            textAlign: 'left',
+                            padding: 16,
+                            borderColor: active ? 'var(--accent)' : undefined,
+                            boxShadow: active ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                          }}
                         >
                           <div className="flex-between">
                             <span className="font-mono" style={{ fontSize: '0.78rem' }}>
                               {g.ageCategory}
                             </span>
-                            <strong className="font-mono text-accent">{g.priceEur} €</strong>
+                            <strong className="font-mono text-accent-light">{g.priceEur} €</strong>
                           </div>
                           <div className="font-display mt-1" style={{ fontSize: '1.05rem' }}>
                             Niveau {g.level}
@@ -577,8 +592,16 @@ export default function Adhesion() {
                   </p>
                   <div className="grid grid-2 mt-2" style={{ gap: 10 }}>
                     <label
-                      className={`card ${droitImageChoice === 'accept' ? 'card-dark' : 'card-light'}`}
-                      style={{ padding: 14, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10 }}
+                      className={`card ${droitImageChoice === 'accept' ? 'card-offwhite' : 'card-light'}`}
+                      style={{
+                        padding: 14,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        borderColor: droitImageChoice === 'accept' ? 'var(--accent)' : undefined,
+                        boxShadow: droitImageChoice === 'accept' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                      }}
                     >
                       <input
                         type="radio"
@@ -590,8 +613,16 @@ export default function Adhesion() {
                       <span>J’accepte le droit à l’image</span>
                     </label>
                     <label
-                      className={`card ${droitImageChoice === 'refuse' ? 'card-dark' : 'card-light'}`}
-                      style={{ padding: 14, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10 }}
+                      className={`card ${droitImageChoice === 'refuse' ? 'card-offwhite' : 'card-light'}`}
+                      style={{
+                        padding: 14,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        borderColor: droitImageChoice === 'refuse' ? 'var(--accent)' : undefined,
+                        boxShadow: droitImageChoice === 'refuse' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                      }}
                     >
                       <input
                         type="radio"
@@ -880,16 +911,16 @@ export default function Adhesion() {
               </form>
 
               {/* Summary Sidebar */}
-              <aside className="card card-dark" style={{ position: 'sticky', top: 96 }}>
+              <aside className="card card-warm accent-bar-top" style={{ position: 'sticky', top: 96 }}>
                 <div className="eyebrow">Récapitulatif</div>
                 <h2 className="display-md mt-1">{selectedGroup.title}</h2>
                 <div className="mt-3" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div className="flex-between">
-                    <span className="text-muted-dark">Cotisation annuelle</span>
+                    <span className="text-muted-light">Cotisation annuelle</span>
                     <span className="font-mono">{basePrice} €</span>
                   </div>
                   {discountEur > 0 && (
-                    <div className="flex-between text-accent">
+                    <div className="flex-between text-accent-light">
                       <span>Réduction ({promoResult.code})</span>
                       <span className="font-mono">-{discountEur} €</span>
                     </div>
@@ -898,20 +929,20 @@ export default function Adhesion() {
                     className="flex-between"
                     style={{
                       paddingTop: 12,
-                      borderTop: '1px solid var(--border-dark-strong)',
+                      borderTop: '1px solid var(--border-warm)',
                       fontSize: '1.15rem',
                     }}
                   >
                     <strong>Total net à régler</strong>
-                    <strong className="font-mono text-accent">{finalPrice} €</strong>
+                    <strong className="font-mono text-accent-light">{finalPrice} €</strong>
                   </div>
                 </div>
 
                 <div
                   className="mt-3"
-                  style={{ paddingTop: 16, borderTop: '1px solid var(--border-dark)' }}
+                  style={{ paddingTop: 16, borderTop: '1px solid var(--border-warm)' }}
                 >
-                  <div className="font-mono text-muted-dark" style={{ fontSize: '0.75rem', marginBottom: 10 }}>
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.75rem', marginBottom: 10 }}>
                     INCLUS DANS L’ADHÉSION
                   </div>
                   <ul
@@ -929,10 +960,10 @@ export default function Adhesion() {
                       <li key={k} style={{ display: 'flex', gap: 8 }}>
                         <CheckCircle2
                           size={15}
-                          className="text-accent"
+                          className="text-accent-light"
                           style={{ flexShrink: 0, marginTop: 2 }}
                         />
-                        <span className="text-muted-dark">{k}</span>
+                        <span className="text-muted-light">{k}</span>
                       </li>
                     ))}
                   </ul>

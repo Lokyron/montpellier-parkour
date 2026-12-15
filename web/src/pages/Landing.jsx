@@ -326,18 +326,18 @@ export default function Landing() {
               </Link>
             </article>
 
-            <article className="card card-dark card-interactive accent-bar-top">
+            <article className="card card-light card-interactive accent-bar-top">
               <div className="flex-between">
                 <span className="index-num">03</span>
-                <span className="badge badge-accent-dark">Dès 7 ans</span>
+                <span className="badge badge-warm">Dès 7 ans</span>
               </div>
               <div className="flex-between mt-2">
                 <h3 className="display-md">Stages &amp; Événements</h3>
-                <span className="font-mono text-accent" style={{ fontWeight: 700 }}>
+                <span className="font-mono text-accent-light" style={{ fontWeight: 700 }}>
                   Billetterie QR
                 </span>
               </div>
-              <p className="text-muted-dark mt-1" style={{ fontSize: '0.94rem' }}>
+              <p className="text-muted-light mt-1" style={{ fontSize: '0.94rem' }}>
                 Stages vacances dès 7 ans, journées spéciales, jams et voyages AMP. Tarifs
                 préférentiels adhérents et billets QR Code instantanés.
               </p>
@@ -351,7 +351,7 @@ export default function Landing() {
       </section>
 
       {/* Official Activities Showcase */}
-      <section className="section band-dark" style={{ borderTop: '1px solid var(--border-dark)' }}>
+      <section className="section band-warm">
         <div className="container">
           <div className="flex-between mb-3">
             <div>
@@ -365,7 +365,7 @@ export default function Landing() {
                   <span>Éditer cette section</span>
                 </Link>
               )}
-              <Link to="/association" className="btn btn-outline-dark">
+              <Link to="/association" className="btn btn-outline-light">
                 <span>Découvrir l’équipe</span>
                 <ArrowRight size={16} />
               </Link>
@@ -376,7 +376,7 @@ export default function Landing() {
             {activities.map((act) => (
               <article
                 key={act.id}
-                className="card card-dark"
+                className="card card-light"
                 style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
               >
                 <div className="img-zoom-wrap" style={{ height: 210 }}>
@@ -391,7 +391,7 @@ export default function Landing() {
                       position: 'absolute',
                       top: 12,
                       left: 12,
-                      backgroundColor: 'rgba(9, 10, 15, 0.85)',
+                      backgroundColor: 'rgba(15, 23, 42, 0.82)',
                     }}
                   >
                     {act.subtitle}
@@ -401,7 +401,7 @@ export default function Landing() {
                   <h3 className="display-md" style={{ fontSize: '1.2rem' }}>
                     {act.title}
                   </h3>
-                  <p className="text-muted-dark mt-1" style={{ fontSize: '0.9rem', marginBottom: 0 }}>
+                  <p className="text-muted-light mt-1" style={{ fontSize: '0.9rem', marginBottom: 0 }}>
                     {act.description}
                   </p>
                 </div>
@@ -410,7 +410,7 @@ export default function Landing() {
           </div>
 
           <div
-            className="card card-dark mt-4"
+            className="card card-light mt-4"
             style={{
               padding: 0,
               overflow: 'hidden',
@@ -429,7 +429,7 @@ export default function Landing() {
             <div style={{ padding: 28 }}>
               <div className="eyebrow">Communauté AMP</div>
               <h3 className="display-md mt-1">Un collectif bénévole depuis 2009</h3>
-              <p className="text-muted-dark mt-1" style={{ fontSize: '0.93rem' }}>
+              <p className="text-muted-light mt-1" style={{ fontSize: '0.93rem' }}>
                 Jeunes, adultes, encadrants et bénévoles réunis autour d’une pratique sans
                 compétition, centrée sur le partage et la progression sécurisée sur les spots de
                 Montpellier.
@@ -474,16 +474,16 @@ export default function Landing() {
       </section>
 
       {/* TeamPulse Replacement Highlight */}
-      <section className="section band-elevated" style={{ borderTop: '1px solid var(--border-dark)', borderBottom: '1px solid var(--border-dark)' }}>
+      <section className="section band-offwhite">
         <div className="container">
           <div className="grid grid-2" style={{ alignItems: 'center', gap: 40 }}>
             <div>
               <div className="eyebrow">Plateforme Unifiée &amp; PWA</div>
               <h2 className="display-lg mt-1">
                 Tout votre club.{' '}
-                <span className="text-accent">Zéro dispersion.</span>
+                <span className="text-accent-light">Zéro dispersion.</span>
               </h2>
-              <p className="text-muted-dark mt-2">
+              <p className="text-muted-light mt-2">
                 L’AMP remplace les outils externes par une plateforme installable sur mobile :
                 planning hebdomadaire, annonce du lieu de rendez-vous exact (arrêt de tram ou
                 gymnase), appel par les encadrants, dépôt des pièces et billetterie QR Code.
@@ -493,46 +493,46 @@ export default function Landing() {
                   <Smartphone size={16} />
                   <span>Ouvrir l’Espace Membre</span>
                 </Link>
-                <Link to="/adhesion" className="btn btn-outline-dark">
+                <Link to="/adhesion" className="btn btn-outline-light">
                   <span>Créer mon dossier</span>
                 </Link>
               </div>
             </div>
 
             <div className="grid grid-2" style={{ gap: 16 }}>
-              <div className="card card-dark">
-                <MapPin size={20} className="text-accent" />
+              <div className="card card-light">
+                <MapPin size={20} className="text-accent-light" />
                 <div className="font-display mt-2" style={{ fontSize: '1rem', textTransform: 'uppercase' }}>
                   Lieu de RDV en direct
                 </div>
-                <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                <p className="text-muted-light mt-1" style={{ fontSize: '0.86rem' }}>
                   Arrêt de tram ou gymnase publié directement par votre encadrant avant chaque séance.
                 </p>
               </div>
-              <div className="card card-dark">
-                <Users size={20} className="text-accent" />
+              <div className="card card-light">
+                <Users size={20} className="text-accent-light" />
                 <div className="font-display mt-2" style={{ fontSize: '1rem', textTransform: 'uppercase' }}>
                   Comptes Famille
                 </div>
-                <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                <p className="text-muted-light mt-1" style={{ fontSize: '0.86rem' }}>
                   Un compte parent permet de rattacher et suivre plusieurs profils de mineurs.
                 </p>
               </div>
-              <div className="card card-dark">
-                <Ticket size={20} className="text-accent" />
+              <div className="card card-light">
+                <Ticket size={20} className="text-accent-light" />
                 <div className="font-display mt-2" style={{ fontSize: '1rem', textTransform: 'uppercase' }}>
                   Billets QR Code
                 </div>
-                <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                <p className="text-muted-light mt-1" style={{ fontSize: '0.86rem' }}>
                   Stages, jams et déplacements accessibles avec QR code scannable sur place.
                 </p>
               </div>
-              <div className="card card-dark">
-                <ShieldCheck size={20} className="text-accent" />
+              <div className="card card-light">
+                <ShieldCheck size={20} className="text-accent-light" />
                 <div className="font-display mt-2" style={{ fontSize: '1rem', textTransform: 'uppercase' }}>
                   Pass’Sport intégré
                 </div>
-                <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                <p className="text-muted-light mt-1" style={{ fontSize: '0.86rem' }}>
                   Déduction immédiate de vos codes Pass’Sport et Coup de Pouce Jeune au centime près.
                 </p>
               </div>

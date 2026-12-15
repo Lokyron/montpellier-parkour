@@ -19,10 +19,12 @@ import {
   AlertCircle,
   ArrowRight,
   UserCheck,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { api } from '../lib/api';
+import ChatDrawer from './ChatDrawer';
 
 const NAV_ITEMS = [
   { to: '/association', label: 'Association' },
@@ -40,6 +42,8 @@ function formatEur(cents) {
 
 export default function Layout({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(3);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [checkoutSuccess, setCheckoutSuccess] = useState('');
@@ -192,18 +196,32 @@ export default function Layout({ children }) {
           <div className="nav-actions nav-actions--desktop">
             <button
               type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                setChatOpen(true);
+              }}
+              className="chat-nav-btn"
+              aria-label={`Ouvrir la messagerie (${chatUnread} non lus)`}
+            >
+              <MessageSquare size={15} className="text-accent-light" />
+              <span>Messages</span>
+              {chatUnread > 0 && <span className="cart-badge chat-badge">{chatUnread}</span>}
+            </button>
+
+            <button
+              type="button"
               onClick={handleOpenCart}
               className="cart-btn"
               aria-label={`Ouvrir le panier (${itemCount} articles)`}
             >
-              <ShoppingBag size={15} className="text-accent" />
+              <ShoppingBag size={15} className="text-accent-light" />
               <span>Panier</span>
               <span className="cart-badge">{itemCount}</span>
             </button>
 
             {isAuthenticated ? (
               <>
-                <Link to="/espace-membre" className="btn btn-sm btn-outline-dark">
+                <Link to="/espace-membre" className="btn btn-sm btn-outline-light">
                   <User size={15} />
                   <span>{user?.firstName || 'Espace Membre'}</span>
                 </Link>
@@ -216,7 +234,7 @@ export default function Layout({ children }) {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="btn btn-sm btn-outline-dark"
+                  className="btn btn-sm btn-outline-light"
                   title="Déconnexion"
                   aria-label="Déconnexion"
                 >
@@ -225,7 +243,7 @@ export default function Layout({ children }) {
               </>
             ) : (
               <>
-                <Link to="/connexion" className="btn btn-sm btn-outline-dark">
+                <Link to="/connexion" className="btn btn-sm btn-outline-light">
                   <LogIn size={15} />
                   <span>Connexion</span>
                 </Link>
@@ -239,11 +257,23 @@ export default function Layout({ children }) {
           <div className="mobile-header-actions">
             <button
               type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                setChatOpen(true);
+              }}
+              className="chat-nav-btn"
+              aria-label={`Ouvrir la messagerie (${chatUnread} non lus)`}
+            >
+              <MessageSquare size={16} className="text-accent-light" />
+              {chatUnread > 0 && <span className="cart-badge chat-badge">{chatUnread}</span>}
+            </button>
+            <button
+              type="button"
               onClick={handleOpenCart}
               className="cart-btn"
               aria-label={`Ouvrir le panier (${itemCount} articles)`}
             >
-              <ShoppingBag size={16} className="text-accent" />
+              <ShoppingBag size={16} className="text-accent-light" />
               <span className="cart-badge">{itemCount}</span>
             </button>
             <button
@@ -270,12 +300,12 @@ export default function Layout({ children }) {
                 {item.label}
               </NavLink>
             ))}
-            <div style={{ height: 1, backgroundColor: 'var(--border-dark)', margin: '8px 0' }} />
+            <div style={{ height: 1, backgroundColor: 'var(--border-light)', margin: '8px 0' }} />
             {isAuthenticated ? (
               <>
                 <Link
                   to="/espace-membre"
-                  className="btn btn-outline-dark"
+                  className="btn btn-outline-light"
                   onClick={() => setMobileOpen(false)}
                 >
                   <User size={16} />
@@ -291,7 +321,7 @@ export default function Layout({ children }) {
                     <span>Cockpit Admin</span>
                   </Link>
                 )}
-                <button type="button" onClick={handleLogout} className="btn btn-outline-dark">
+                <button type="button" onClick={handleLogout} className="btn btn-outline-light">
                   <LogOut size={16} />
                   <span>Déconnexion</span>
                 </button>
@@ -300,7 +330,7 @@ export default function Layout({ children }) {
               <>
                 <Link
                   to="/connexion"
-                  className="btn btn-outline-dark"
+                  className="btn btn-outline-light"
                   onClick={() => setMobileOpen(false)}
                 >
                   <LogIn size={16} />
@@ -335,7 +365,7 @@ export default function Layout({ children }) {
           <aside className="cart-drawer">
             <div className="cart-drawer__header">
               <div className="flex-row">
-                <ShoppingBag size={18} className="text-accent" />
+                <ShoppingBag size={18} className="text-accent-light" />
                 <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
                   Panier ({itemCount})
                 </h2>
@@ -343,7 +373,7 @@ export default function Layout({ children }) {
               <button
                 type="button"
                 onClick={closeDrawer}
-                className="btn btn-sm btn-outline-dark"
+                className="btn btn-sm btn-outline-light"
                 aria-label="Fermer le panier"
               >
                 <X size={16} />
@@ -388,17 +418,17 @@ export default function Layout({ children }) {
               )}
 
               {items.length === 0 ? (
-                <div className="card card-dark" style={{ textAlign: 'center', padding: 28 }}>
-                  <ShoppingBag size={28} className="text-accent" style={{ margin: '0 auto 12px' }} />
+                <div className="card card-offwhite" style={{ textAlign: 'center', padding: 28 }}>
+                  <ShoppingBag size={28} className="text-accent-light" style={{ margin: '0 auto 12px' }} />
                   <div className="font-display" style={{ textTransform: 'uppercase', fontSize: '1rem' }}>
                     Votre panier est vide
                   </div>
-                  <p className="text-muted-dark mt-1" style={{ fontSize: '0.86rem' }}>
+                  <p className="text-muted-light mt-1" style={{ fontSize: '0.86rem' }}>
                     Ajoutez un article de la boutique ou finalisez une demande d’adhésion pour
                     régler en une seule fois.
                   </p>
                   <div className="flex-row mt-3" style={{ justifyContent: 'center' }}>
-                    <Link to="/boutique" onClick={closeDrawer} className="btn btn-sm btn-outline-dark">
+                    <Link to="/boutique" onClick={closeDrawer} className="btn btn-sm btn-outline-light">
                       Voir la boutique
                     </Link>
                     <Link to="/adhesion" onClick={closeDrawer} className="btn btn-sm btn-primary">
@@ -415,35 +445,35 @@ export default function Layout({ children }) {
                         {membershipItems.map((m) => (
                           <div
                             key={`membership-${m.membershipId}`}
-                            className="card card-dark accent-bar-left"
+                            className="card card-offwhite accent-bar-left"
                             style={{ padding: 14 }}
                           >
                             <div className="flex-between">
                               <div className="flex-row" style={{ gap: 6 }}>
-                                <UserCheck size={15} className="text-accent" />
+                                <UserCheck size={15} className="text-accent-light" />
                                 <strong style={{ fontSize: '0.94rem' }}>{m.groupName}</strong>
                               </div>
-                              <strong className="font-mono text-accent">
+                              <strong className="font-mono text-accent-light">
                                 {formatEur(m.finalPriceCents)}
                               </strong>
                             </div>
-                            <div className="text-muted-dark mt-1" style={{ fontSize: '0.82rem' }}>
+                            <div className="text-muted-light mt-1" style={{ fontSize: '0.82rem' }}>
                               Pratiquant : {m.participantName || 'Adhérent AMP'}
                             </div>
                             <div className="flex-between mt-2">
                               {m.promoCode ? (
-                                <span className="badge badge-accent-dark font-mono">
+                                <span className="badge badge-accent-light font-mono">
                                   Code : {m.promoCode}
                                 </span>
                               ) : (
-                                <span className="badge badge-neutral-dark font-mono">
+                                <span className="badge badge-neutral-light font-mono">
                                   Dossier #{m.membershipId}
                                 </span>
                               )}
                               <button
                                 type="button"
                                 onClick={() => removeMembershipItem(m.membershipId)}
-                                className="btn btn-sm btn-outline-dark"
+                                className="btn btn-sm btn-outline-light"
                                 style={{ padding: '4px 8px' }}
                                 aria-label="Retirer cette adhésion du panier"
                               >
@@ -463,11 +493,11 @@ export default function Layout({ children }) {
                         {shopItems.map((item) => (
                           <div
                             key={`shop-${item.productId}-${item.variantId}`}
-                            className="card card-dark"
+                            className="card card-offwhite"
                             style={{ padding: 14 }}
                           >
                             <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                              <div className="cart-item-thumb">
+                              <div className="cart-item-thumb" style={{ borderColor: 'var(--border-light)', backgroundColor: 'var(--bg-white)' }}>
                                 {item.imageUrl && !failedCartImages[`${item.productId}-${item.variantId}`] ? (
                                   <img
                                     src={item.imageUrl}
@@ -480,18 +510,18 @@ export default function Layout({ children }) {
                                     }
                                   />
                                 ) : (
-                                  <ShoppingBag size={18} className="text-accent" />
+                                  <ShoppingBag size={18} className="text-accent-light" />
                                 )}
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div className="flex-between">
                                   <strong style={{ fontSize: '0.92rem' }}>{item.name}</strong>
-                                  <span className="font-mono text-accent">
+                                  <span className="font-mono text-accent-light">
                                     {formatEur(item.unitPriceCents * item.quantity)}
                                   </span>
                                 </div>
                                 <div
-                                  className="text-muted-dark font-mono"
+                                  className="text-muted-light font-mono"
                                   style={{ fontSize: '0.76rem', marginTop: 2 }}
                                 >
                                   {item.variantLabel}
@@ -500,7 +530,7 @@ export default function Layout({ children }) {
                                   <div className="flex-row" style={{ gap: 6 }}>
                                     <button
                                       type="button"
-                                      className="btn btn-sm btn-outline-dark"
+                                      className="btn btn-sm btn-outline-light"
                                       style={{ padding: '4px 8px' }}
                                       onClick={() =>
                                         updateShopQuantity(item.productId, item.variantId, -1)
@@ -517,7 +547,7 @@ export default function Layout({ children }) {
                                     </span>
                                     <button
                                       type="button"
-                                      className="btn btn-sm btn-outline-dark"
+                                      className="btn btn-sm btn-outline-light"
                                       style={{ padding: '4px 8px' }}
                                       onClick={() =>
                                         updateShopQuantity(item.productId, item.variantId, 1)
@@ -529,7 +559,7 @@ export default function Layout({ children }) {
                                   </div>
                                   <button
                                     type="button"
-                                    className="btn btn-sm btn-outline-dark"
+                                    className="btn btn-sm btn-outline-light"
                                     style={{ padding: '4px 8px' }}
                                     onClick={() => removeShopItem(item.productId, item.variantId)}
                                     aria-label="Retirer l’article"
@@ -551,8 +581,8 @@ export default function Layout({ children }) {
             {items.length > 0 && (
               <div className="cart-drawer__footer">
                 <div className="flex-between mb-2">
-                  <span className="text-muted-dark">Total à régler</span>
-                  <strong className="font-mono text-accent" style={{ fontSize: '1.25rem' }}>
+                  <span className="text-muted-light">Total à régler</span>
+                  <strong className="font-mono text-accent-light" style={{ fontSize: '1.25rem' }}>
                     {formatEur(totalCents)}
                   </strong>
                 </div>
@@ -571,6 +601,12 @@ export default function Layout({ children }) {
           </aside>
         </div>
       )}
+
+      <ChatDrawer
+        isOpen={chatOpen}
+        onClose={() => setChatOpen(false)}
+        onUnreadChange={setChatUnread}
+      />
 
       <footer className="site-footer">
         <div className="container">

@@ -65,7 +65,7 @@ export default function Association() {
               </div>
             </div>
 
-            <div className="card card-dark" style={{ padding: 32 }}>
+            <div className="card card-warm" style={{ padding: 32 }}>
               <div className="flex-between" style={{ alignItems: 'center' }}>
                 <div className="eyebrow">Affiliation Fédérale</div>
                 <img
@@ -77,29 +77,30 @@ export default function Association() {
                     backgroundColor: '#FFFFFF',
                     padding: '4px 8px',
                     borderRadius: 6,
+                    border: '1px solid var(--border-light)',
                   }}
                 />
               </div>
               <h2 className="display-md mt-1">Pourquoi la FPK plutôt que la FIG ?</h2>
-              <p className="text-muted-dark mt-2" style={{ fontSize: '0.95rem' }}>
+              <p className="text-muted-light mt-2" style={{ fontSize: '0.95rem' }}>
                 Montpellier Parkour est affiliée à la <strong>Fédération de Parkour (FPK)</strong>,
                 créée par et pour les pratiquants afin de préserver l’identité de la discipline.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 20 }}>
-                <div style={{ borderLeft: '2px solid var(--accent)', paddingLeft: 14 }}>
-                  <div className="font-mono text-accent" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                <div style={{ borderLeft: '3px solid var(--accent)', paddingLeft: 14 }}>
+                  <div className="font-mono text-accent-light" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
                     FPK - ESPRIT ORIGINEL
                   </div>
-                  <p className="text-muted-dark mt-1" style={{ fontSize: '0.88rem', margin: 0 }}>
+                  <p className="text-muted-light mt-1" style={{ fontSize: '0.88rem', margin: 0 }}>
                     Pratique non compétitive centrée sur l’entraide, la maîtrise de soi et la
                     formation d’encadrants issus du terrain.
                   </p>
                 </div>
-                <div style={{ borderLeft: '2px solid var(--border-dark-strong)', paddingLeft: 14 }}>
-                  <div className="font-mono text-muted-dark" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                <div style={{ borderLeft: '3px solid var(--border-light-strong)', paddingLeft: 14 }}>
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
                     CONTRASTE FIG (GYMNASTIQUE)
                   </div>
-                  <p className="text-muted-dark mt-1" style={{ fontSize: '0.88rem', margin: 0 }}>
+                  <p className="text-muted-light mt-1" style={{ fontSize: '0.88rem', margin: 0 }}>
                     À l’inverse d’une approche purement compétitive et standardisée en salle, la
                     FPK défend l’adaptabilité urbaine et l’éthique de l’art du déplacement.
                   </p>
@@ -201,14 +202,14 @@ export default function Association() {
       </section>
 
       {/* Spots & Travel Maps */}
-      <section className="section band-dark">
+      <section className="section band-warm">
         <div className="container">
           <div className="flex-between mb-3">
             <div>
               <div className="eyebrow">Terrains d’entraînement</div>
               <h2 className="display-lg mt-1">Spots &amp; Accès Tramway</h2>
             </div>
-            <Link to="/cours" className="btn btn-outline-dark">
+            <Link to="/cours" className="btn btn-outline-light">
               <span>Voir les créneaux</span>
               <ArrowRight size={16} />
             </Link>
@@ -216,10 +217,10 @@ export default function Association() {
 
           <div className="grid grid-2">
             {MONTPELLIER_SPOTS.map((spot, idx) => (
-              <div key={spot.name} className="card card-dark accent-bar-left">
+              <div key={spot.name} className="card card-light accent-bar-left">
                 <div className="flex-between">
                   <div className="flex-row">
-                    <MapPin size={18} className="text-accent" />
+                    <MapPin size={18} className="text-accent-light" />
                     <h3 className="display-md" style={{ fontSize: '1.15rem' }}>
                       {spot.name}
                     </h3>
@@ -228,11 +229,11 @@ export default function Association() {
                     {String(idx + 1).padStart(2, '0')}
                   </span>
                 </div>
-                <div className="font-mono text-accent mt-2" style={{ fontSize: '0.82rem' }}>
+                <div className="font-mono text-accent-light mt-2" style={{ fontSize: '0.82rem' }}>
                   <Compass size={13} style={{ display: 'inline', marginRight: 6 }} />
                   {spot.tram}
                 </div>
-                <p className="text-muted-dark mt-1" style={{ fontSize: '0.9rem', marginBottom: 0 }}>
+                <p className="text-muted-light mt-1" style={{ fontSize: '0.9rem', marginBottom: 0 }}>
                   {spot.focus}
                 </p>
               </div>

@@ -88,26 +88,26 @@ export default function Documents() {
         </div>
       </section>
 
-      <section className="section band-dark">
+      <section className="section band-warm">
         <div className="container">
           <div className="grid grid-2" style={{ gap: 28 }}>
-            <div className="card card-dark">
-              <ShieldCheck size={22} className="text-accent" />
+            <div className="card card-light">
+              <ShieldCheck size={22} className="text-accent-light" />
               <h2 className="display-md mt-2">Workflow de validation</h2>
-              <p className="text-muted-dark mt-2" style={{ fontSize: '0.94rem' }}>
+              <p className="text-muted-light mt-2" style={{ fontSize: '0.94rem' }}>
                 Chaque document déposé passe par le statut <code className="font-mono">pending</code>,
                 puis est vérifié par le secrétariat (<code className="font-mono">approved</code> ou{' '}
                 <code className="font-mono">rejected</code> avec motif précis pour correction rapide).
               </p>
             </div>
-            <div className="card card-dark">
-              <Lock size={22} className="text-accent" />
+            <div className="card card-light">
+              <Lock size={22} className="text-accent-light" />
               <h2 className="display-md mt-2">Protection des données (RGPD)</h2>
-              <p className="text-muted-dark mt-2" style={{ fontSize: '0.94rem' }}>
+              <p className="text-muted-light mt-2" style={{ fontSize: '0.94rem' }}>
                 Les pièces sensibles (certificats médicaux, photos) sont stockées de manière
                 sécurisée et purgées automatiquement en fin de saison sportive.
               </p>
-              <Link to="/adhesion" className="btn btn-outline-dark btn-sm mt-3">
+              <Link to="/adhesion" className="btn btn-outline-light btn-sm mt-3">
                 <span>Démarrer une adhésion</span>
                 <ArrowRight size={14} />
               </Link>
