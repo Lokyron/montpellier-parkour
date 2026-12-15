@@ -31,6 +31,11 @@ import {
   ArrowDown,
   Copy,
   X,
+  Search,
+  ArrowLeft,
+  UserCheck,
+  MessageSquare,
+  Send,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -46,18 +51,11 @@ const ADMIN_TABS = [
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
-    id: 'planning',
-    label: 'Planning & Appel',
+    id: 'calendar',
+    label: 'Calendrier & Événements',
     icon: Calendar,
     group: 'Opérations',
-    roles: ['super_admin', 'secretaire', 'encadrant'],
-  },
-  {
-    id: 'events',
-    label: 'Événements & Check-in',
-    icon: Ticket,
-    group: 'Opérations',
-    roles: ['super_admin', 'secretaire'],
+    roles: ['super_admin', 'secretaire', 'tresoriere', 'encadrant'],
   },
   {
     id: 'dossiers',
@@ -142,6 +140,82 @@ function toLocalIso(date) {
   return `${y}-${m}-${d}`;
 }
 
+const CALENDAR_TYPE_META = {
+  cours: {
+    label: 'Cours',
+    color: '#E14D2A',
+    bg: 'rgba(225, 77, 42, 0.14)',
+    border: 'rgba(225, 77, 42, 0.42)',
+  },
+  sortie: {
+    label: 'Sortie',
+    color: '#0284C7',
+    bg: 'rgba(2, 132, 199, 0.14)',
+    border: 'rgba(2, 132, 199, 0.42)',
+  },
+  stage: {
+    label: 'Stage',
+    color: '#16A34A',
+    bg: 'rgba(22, 163, 74, 0.14)',
+    border: 'rgba(22, 163, 74, 0.42)',
+  },
+  evenement_special: {
+    label: 'Événement spécial',
+    color: '#9333EA',
+    bg: 'rgba(147, 51, 234, 0.14)',
+    border: 'rgba(147, 51, 234, 0.42)',
+  },
+};
+
+function getCalendarTypeMeta(eventType) {
+  if (CALENDAR_TYPE_META[eventType]) return CALENDAR_TYPE_META[eventType];
+  return {
+    ...CALENDAR_TYPE_META.evenement_special,
+    label: eventType ? eventType.charAt(0).toUpperCase() + eventType.slice(1) : 'Événement',
+  };
+}
+
+function getCalendarTypeDefaults(eventType) {
+  if (eventType === 'cours') {
+    return {
+      is_public: false,
+      registration_mode: 'none',
+      enable_attendance: true,
+      start_time: '18:30',
+      end_time: '20:00',
+      location_type: 'outdoor',
+    };
+  }
+  if (eventType === 'sortie') {
+    return {
+      is_public: false,
+      registration_mode: 'rsvp',
+      enable_attendance: true,
+      start_time: '14:00',
+      end_time: '17:00',
+      location_type: 'outdoor',
+    };
+  }
+  if (eventType === 'stage') {
+    return {
+      is_public: true,
+      registration_mode: 'ticket',
+      enable_attendance: false,
+      start_time: '10:00',
+      end_time: '16:00',
+      location_type: 'indoor',
+    };
+  }
+  return {
+    is_public: true,
+    registration_mode: 'ticket',
+    enable_attendance: false,
+    start_time: '14:00',
+    end_time: '18:00',
+    location_type: 'outdoor',
+  };
+}
+
 export default function AdminCockpit() {
   const { user } = useAuth();
   const toast = useToast();
@@ -154,11 +228,12 @@ export default function AdminCockpit() {
   );
 
   const [activeTab, setActiveTab] = useState(() => {
-    const requested = searchParams.get('tab');
+    const raw = searchParams.get('tab');
+    const requested = raw === 'planning' || raw === 'events' ? 'calendar' : raw;
     if (requested && allowedTabs.some((t) => t.id === requested)) {
       return requested;
     }
-    return allowedTabs[0]?.id || 'planning';
+    return allowedTabs[0]?.id || 'calendar';
   });
   const [feedback, setFeedbackState] = useState({ type: '', text: '' });
   const setFeedback = useCallback(
@@ -177,46 +252,72 @@ export default function AdminCockpit() {
   // Data states
   const [stats, setStats] = useState(null);
   const [members, setMembers] = useState([]);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberGroupFilter, setMemberGroupFilter] = useState('all');
+  const [memberRoleFilter, setMemberRoleFilter] = useState('all');
+  const [memberQuickFilter, setMemberQuickFilter] = useState('all');
+  const [memberSort, setMemberSort] = useState('name_asc');
+  const [selectedMemberId, setSelectedMemberId] = useState(null);
+  const [memberDetailTab, setMemberDetailTab] = useState('profile');
+  const [memberDraft, setMemberDraft] = useState({
+    first_name: '',
+    last_name: '',
+    phone: '',
+    role: 'membre',
+    assigned_group_id: '',
+    is_group_admin: false,
+  });
+  const [savingMemberProfile, setSavingMemberProfile] = useState(false);
   const [dossiers, setDossiers] = useState([]);
   const [dossierFilter, setDossierFilter] = useState('');
   const [reviewNotes, setReviewNotes] = useState({});
 
   const [courseGroups, setCourseGroups] = useState([]);
   const [sessions, setSessions] = useState([]);
-  const [planningWeekStart, setPlanningWeekStart] = useState(() => getMondayOfWeek(new Date()));
-  const [sessionModalOpen, setSessionModalOpen] = useState(false);
-  const [sessionModalTab, setSessionModalTab] = useState('edit'); // 'edit' | 'attendance'
-  const [sessionForm, setSessionForm] = useState({
+  const [calendarItems, setCalendarItems] = useState([]);
+  const [calendarStats, setCalendarStats] = useState(null);
+  const [calendarTypeFilter, setCalendarTypeFilter] = useState('all');
+  const [calendarViewMode, setCalendarViewMode] = useState('month'); // 'month' | 'week'
+  const [calendarCursorDate, setCalendarCursorDate] = useState(() => new Date());
+  const [calendarModalOpen, setCalendarModalOpen] = useState(false);
+  const [calendarModalTab, setCalendarModalTab] = useState('settings'); // 'settings' | 'attendance' | 'registrations' | 'chat'
+  const [calendarSaving, setCalendarSaving] = useState(false);
+  const [calendarForm, setCalendarForm] = useState({
     id: null,
-    group_id: '',
+    linked_session_id: null,
+    event_type: 'cours',
     title: '',
-    session_date: '',
+    start_date: '',
+    end_date: '',
     start_time: '18:30',
     end_time: '20:00',
+    location: '',
     location_type: 'outdoor',
-    meeting_point: '',
-    notes: '',
+    description: '',
+    target_group_ids: [],
+    group_id: '',
+    is_public: false,
+    registration_mode: 'none',
+    price_member_eur: 15,
+    price_non_member_eur: 25,
+    capacity: 30,
+    family_discount_percent: 20,
+    requires_authorization: true,
+    enable_attendance: true,
+    notify_email: false,
+    image_url: '/assets/official/activite-demo.jpg',
+    registrations_count: 0,
+    present_count: 0,
+    absent_count: 0,
+    excused_count: 0,
   });
+  const [calendarChatContent, setCalendarChatContent] = useState('');
+  const [sendingCalendarChat, setSendingCalendarChat] = useState(false);
+
   const [attendanceModal, setAttendanceModal] = useState(null);
   const [attendanceDraft, setAttendanceDraft] = useState({});
 
   const [events, setEvents] = useState([]);
-  const [eventForm, setEventForm] = useState({
-    title: '',
-    event_type: 'stage',
-    start_date: '',
-    end_date: '',
-    location: '',
-    description: '',
-    capacity: 30,
-    isPaid: true,
-    price_member_eur: 15,
-    price_non_member_eur: 25,
-    family_discount_percent: 20,
-    requires_authorization: true,
-    image_url: '/assets/official/activite-demo.jpg',
-    target_group_ids: [],
-  });
   const [checkinCode, setCheckinCode] = useState('');
   const [checkinResult, setCheckinResult] = useState(null);
 
@@ -267,6 +368,7 @@ export default function AdminCockpit() {
   // Site Content & Photos state
   const [siteContentDraft, setSiteContentDraft] = useState({
     hero_title: '',
+    hero_slogan: '',
     hero_subtitle: '',
     hero_slides: [],
     cours_img: '',
@@ -302,7 +404,8 @@ export default function AdminCockpit() {
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
-    const requested = searchParams.get('tab');
+    const raw = searchParams.get('tab');
+    const requested = raw === 'planning' || raw === 'events' ? 'calendar' : raw;
     if (requested && allowedTabs.some((t) => t.id === requested)) {
       if (requested !== activeTab) {
         setActiveTab(requested);
@@ -369,24 +472,15 @@ export default function AdminCockpit() {
         const q = dossierFilter ? `?status=${encodeURIComponent(dossierFilter)}` : '';
         const res = await api.get(`/api/admin/dossiers${q}`);
         setDossiers(res?.dossiers || []);
-      } else if (tabId === 'planning') {
-        const [ov, sess] = await Promise.all([
-          api.get('/api/public/overview'),
-          api.get('/api/planning/sessions'),
+      } else if (tabId === 'calendar' || tabId === 'planning' || tabId === 'events') {
+        const [calRes, ov] = await Promise.all([
+          api.get('/api/admin/calendar'),
+          api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
         ]);
         const groups = ov?.course_groups || [];
         setCourseGroups(groups);
-        setSessions(sess?.sessions || []);
-        if (groups.length && !sessionForm.group_id) {
-          setSessionForm((p) => ({ ...p, group_id: String(groups[0].id) }));
-        }
-      } else if (tabId === 'events') {
-        const [res, ov] = await Promise.all([
-          api.get('/api/events?all=1'),
-          api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
-        ]);
-        setEvents(res?.events || []);
-        if (ov?.course_groups) setCourseGroups(ov.course_groups);
+        setCalendarItems(calRes?.items || []);
+        setCalendarStats(calRes?.stats || null);
       } else if (tabId === 'shop') {
         const [prodRes, ordRes] = await Promise.all([
           api.get('/api/shop/products'),
@@ -418,6 +512,7 @@ export default function AdminCockpit() {
           : [];
         setSiteContentDraft({
           hero_title: c.hero_title || '',
+          hero_slogan: c.hero_slogan || '',
           hero_subtitle: c.hero_subtitle || '',
           hero_slides: slides,
           cours_img: c.cours_img || '',
@@ -559,6 +654,96 @@ export default function AdminCockpit() {
     }
   };
 
+  const openMemberSheet = (m) => {
+    setSelectedMemberId(m.id);
+    setMemberDetailTab('profile');
+    setMemberDraft({
+      first_name: m.first_name || '',
+      last_name: m.last_name || '',
+      phone: m.phone || '',
+      role: m.role || 'membre',
+      assigned_group_id: m.assigned_group_id ? String(m.assigned_group_id) : (m.primary_group_id ? String(m.primary_group_id) : ''),
+      is_group_admin: Boolean(m.is_group_admin),
+    });
+  };
+
+  const handleSaveMemberProfile = async (e) => {
+    e.preventDefault();
+    if (!selectedMemberId) return;
+    setSavingMemberProfile(true);
+    try {
+      await api.put(`/api/admin/members/${selectedMemberId}/profile`, {
+        first_name: memberDraft.first_name,
+        last_name: memberDraft.last_name,
+        phone: memberDraft.phone,
+        assigned_group_id: memberDraft.assigned_group_id ? Number(memberDraft.assigned_group_id) : null,
+        is_group_admin: memberDraft.is_group_admin,
+      });
+      const currentMember = members.find((m) => m.id === selectedMemberId);
+      if (role === 'super_admin' && currentMember && memberDraft.role !== currentMember.role) {
+        await api.put(`/api/admin/members/${selectedMemberId}/role`, { role: memberDraft.role });
+      }
+      setFeedback({ type: 'success', text: 'Fiche membre enregistrée.' });
+      await loadTabData('members');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Erreur lors de la sauvegarde.' });
+    } finally {
+      setSavingMemberProfile(false);
+    }
+  };
+
+  const selectedMember = useMemo(
+    () => members.find((m) => m.id === selectedMemberId) || null,
+    [members, selectedMemberId]
+  );
+
+  const filteredSortedMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    const list = members.filter((m) => {
+      if (memberQuickFilter === 'active' && m.active_memberships_count <= 0) return false;
+      if (memberQuickFilter === 'staff' && m.role === 'membre') return false;
+      if (memberQuickFilter === 'group_admin' && !m.is_group_admin) return false;
+
+      if (memberRoleFilter !== 'all' && m.role !== memberRoleFilter) return false;
+      if (memberGroupFilter === 'none' && m.primary_group_id) return false;
+      if (
+        memberGroupFilter !== 'all' &&
+        memberGroupFilter !== 'none' &&
+        String(m.primary_group_id || '') !== String(memberGroupFilter)
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${m.first_name || ''} ${m.last_name || ''} ${m.email || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      if (memberSort === 'name_asc') {
+        return `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`, 'fr');
+      }
+      if (memberSort === 'name_desc') {
+        return `${b.last_name} ${b.first_name}`.localeCompare(`${a.last_name} ${a.first_name}`, 'fr');
+      }
+      if (memberSort === 'age_asc') {
+        return (a.age ?? 999) - (b.age ?? 999);
+      }
+      if (memberSort === 'age_desc') {
+        return (b.age ?? -1) - (a.age ?? -1);
+      }
+      if (memberSort === 'group') {
+        return (a.primary_group_name || 'zzz').localeCompare(b.primary_group_name || 'zzz', 'fr');
+      }
+      if (memberSort === 'role') {
+        return (a.role || '').localeCompare(b.role || '', 'fr');
+      }
+      return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+    });
+    return list;
+  }, [members, memberSearch, memberGroupFilter, memberRoleFilter, memberQuickFilter, memberSort]);
+
   const handleReviewDoc = async (membershipId, documentId, status) => {
     try {
       const note = reviewNotes[`doc-${documentId}`] || '';
@@ -603,85 +788,177 @@ export default function AdminCockpit() {
     }
   };
 
-  const openCreateSessionModal = (dateIso = '') => {
-    setSessionForm({
+  const openCreateCalendarModal = (dateIso = '', defaultType = 'cours') => {
+    const defaults = getCalendarTypeDefaults(defaultType);
+    const targetDate = dateIso || toLocalIso(new Date());
+    setCalendarForm({
       id: null,
-      group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
+      linked_session_id: null,
+      event_type: defaultType,
       title: '',
-      session_date: dateIso || toLocalIso(new Date()),
-      start_time: '18:30',
-      end_time: '20:00',
-      location_type: 'outdoor',
-      meeting_point: '',
-      notes: '',
+      start_date: targetDate,
+      end_date: targetDate,
+      start_time: defaults.start_time,
+      end_time: defaults.end_time,
+      location: '',
+      location_type: defaults.location_type,
+      description: '',
+      target_group_ids: courseGroups[0] && defaultType === 'cours' ? [courseGroups[0].id] : [],
+      group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
+      is_public: defaults.is_public,
+      registration_mode: defaults.registration_mode,
+      price_member_eur: 15,
+      price_non_member_eur: 25,
+      capacity: 30,
+      family_discount_percent: 20,
+      requires_authorization: true,
+      enable_attendance: defaults.enable_attendance,
+      notify_email: false,
+      image_url: '/assets/official/activite-demo.jpg',
+      registrations_count: 0,
+      present_count: 0,
+      absent_count: 0,
+      excused_count: 0,
     });
     setAttendanceModal(null);
-    setSessionModalTab('edit');
-    setSessionModalOpen(true);
+    setAttendanceDraft({});
+    setCheckinCode('');
+    setCheckinResult(null);
+    setCalendarChatContent('');
+    setCalendarModalTab('settings');
+    setCalendarModalOpen(true);
   };
 
-  const openExistingSessionModal = async (s) => {
-    setSessionForm({
-      id: s.id,
-      group_id: String(s.group_id),
-      title: s.title,
-      session_date: s.session_date,
-      start_time: s.start_time,
-      end_time: s.end_time,
-      location_type: s.location_type,
-      meeting_point: s.meeting_point,
-      notes: s.notes || '',
+  const openEditCalendarModal = async (item) => {
+    const targetIds = Array.isArray(item.target_group_ids) ? item.target_group_ids : [];
+    setCalendarForm({
+      id: item.id,
+      linked_session_id: item.linked_session_id || null,
+      event_type: item.event_type || 'stage',
+      title: item.title || '',
+      start_date: (item.start_date || '').slice(0, 10),
+      end_date: (item.end_date || item.start_date || '').slice(0, 10),
+      start_time: item.start_time || '18:30',
+      end_time: item.end_time || '20:00',
+      location: item.location || '',
+      location_type: item.location_type || 'outdoor',
+      description: item.description || '',
+      target_group_ids: targetIds,
+      group_id: item.group_id ? String(item.group_id) : targetIds[0] ? String(targetIds[0]) : '',
+      is_public: Boolean(item.is_public),
+      registration_mode: item.registration_mode || 'none',
+      price_member_eur: (Number(item.price_member_cents) || 0) / 100,
+      price_non_member_eur: (Number(item.price_non_member_cents) || 0) / 100,
+      capacity: Number(item.capacity || 30),
+      family_discount_percent: Number(item.family_discount_percent || 0),
+      requires_authorization: Boolean(item.requires_authorization),
+      enable_attendance: Boolean(item.enable_attendance),
+      notify_email: false,
+      image_url: item.image_url || '/assets/official/activite-demo.jpg',
+      registrations_count: Number(item.registrations_count || 0),
+      present_count: Number(item.present_count || 0),
+      absent_count: Number(item.absent_count || 0),
+      excused_count: Number(item.excused_count || 0),
     });
-    setSessionModalTab('edit');
-    setSessionModalOpen(true);
-    try {
-      const res = await api.get(`/api/planning/sessions/${s.id}/attendance`);
-      const draft = {};
-      for (const a of res.attendance || []) {
-        const key = a.minor_id ? `minor-${a.minor_id}` : `user-${a.user_id}`;
-        draft[key] = a.status;
+    setAttendanceModal(null);
+    setAttendanceDraft({});
+    setCheckinCode('');
+    setCheckinResult(null);
+    setCalendarChatContent('');
+    setCalendarModalTab('settings');
+    setCalendarModalOpen(true);
+
+    if (item.enable_attendance && item.linked_session_id) {
+      try {
+        const res = await api.get(`/api/planning/sessions/${item.linked_session_id}/attendance`);
+        const draft = {};
+        for (const a of res.attendance || []) {
+          const key = a.minor_id ? `minor-${a.minor_id}` : `user-${a.user_id}`;
+          draft[key] = a.status;
+        }
+        setAttendanceDraft(draft);
+        setAttendanceModal(res);
+      } catch {
+        setAttendanceModal(null);
       }
-      setAttendanceDraft(draft);
-      setAttendanceModal(res);
-    } catch {
-      setAttendanceModal(null);
     }
   };
 
-  const handleSaveSession = async (e) => {
+  const handleCalendarTypeChange = (nextType) => {
+    if (!calendarForm.id) {
+      const defaults = getCalendarTypeDefaults(nextType);
+      setCalendarForm((p) => ({
+        ...p,
+        event_type: nextType,
+        is_public: defaults.is_public,
+        registration_mode: defaults.registration_mode,
+        enable_attendance: defaults.enable_attendance,
+        start_time: defaults.start_time,
+        end_time: defaults.end_time,
+        location_type: defaults.location_type,
+      }));
+    } else {
+      setCalendarForm((p) => ({ ...p, event_type: nextType }));
+    }
+  };
+
+  const handleSaveCalendarItem = async (e) => {
     e.preventDefault();
+    if (calendarSaving) return;
+    setCalendarSaving(true);
     try {
+      const isTicket = calendarForm.registration_mode === 'ticket';
       const payload = {
-        group_id: Number(sessionForm.group_id),
-        title: sessionForm.title,
-        session_date: sessionForm.session_date,
-        start_time: sessionForm.start_time,
-        end_time: sessionForm.end_time,
-        location_type: sessionForm.location_type,
-        meeting_point: sessionForm.meeting_point,
-        notes: sessionForm.notes || null,
+        title: calendarForm.title.trim(),
+        event_type: calendarForm.event_type,
+        description: calendarForm.description?.trim() || null,
+        start_date: calendarForm.start_date,
+        end_date: calendarForm.end_date || calendarForm.start_date,
+        start_time: calendarForm.start_time || null,
+        end_time: calendarForm.end_time || null,
+        location: calendarForm.location.trim(),
+        location_type: calendarForm.location_type || 'outdoor',
+        is_public: Boolean(calendarForm.is_public),
+        registration_mode: calendarForm.registration_mode || 'none',
+        enable_attendance: Boolean(calendarForm.enable_attendance),
+        target_group_ids: calendarForm.target_group_ids,
+        group_id: calendarForm.group_id
+          ? Number(calendarForm.group_id)
+          : calendarForm.target_group_ids[0] || null,
+        capacity: Math.max(1, Number(calendarForm.capacity || 30)),
+        price_member_cents: isTicket ? Math.round(Number(calendarForm.price_member_eur || 0) * 100) : 0,
+        price_non_member_cents: isTicket
+          ? Math.round(Number(calendarForm.price_non_member_eur || 0) * 100)
+          : 0,
+        family_discount_percent: isTicket ? Number(calendarForm.family_discount_percent || 0) : 0,
+        requires_authorization: Boolean(calendarForm.requires_authorization),
+        image_url: calendarForm.image_url?.trim() || null,
+        notify_email: !calendarForm.id ? Boolean(calendarForm.notify_email) : false,
       };
-      if (sessionForm.id) {
-        await api.put(`/api/planning/sessions/${sessionForm.id}`, payload);
-        setFeedback({ type: 'success', text: 'Séance mise à jour.' });
+
+      if (calendarForm.id) {
+        await api.put(`/api/admin/calendar/${calendarForm.id}`, payload);
+        setFeedback({ type: 'success', text: 'Événement mis à jour.' });
       } else {
-        await api.post('/api/planning/sessions', payload);
-        setFeedback({ type: 'success', text: 'Séance publiée au planning.' });
+        await api.post('/api/admin/calendar', payload);
+        setFeedback({ type: 'success', text: 'Événement créé au calendrier.' });
       }
-      setSessionModalOpen(false);
-      await loadTabData('planning');
+      setCalendarModalOpen(false);
+      await loadTabData('calendar');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
+    } finally {
+      setCalendarSaving(false);
     }
   };
 
-  const handleDeleteSession = async (id) => {
+  const handleDeleteCalendarItem = async (id) => {
     try {
-      await api.del(`/api/planning/sessions/${id}`);
-      setSessionModalOpen(false);
+      await api.del(`/api/admin/calendar/${id}`);
+      setCalendarModalOpen(false);
       setAttendanceModal(null);
-      setFeedback({ type: 'success', text: 'Séance supprimée.' });
-      await loadTabData('planning');
+      setFeedback({ type: 'success', text: 'Événement supprimé.' });
+      await loadTabData('calendar');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
@@ -711,59 +988,21 @@ export default function AdminCockpit() {
       await api.post(`/api/planning/sessions/${attendanceModal.session.id}/attendance`, {
         entries,
       });
-      setSessionModalOpen(false);
+      setCalendarModalOpen(false);
       setAttendanceModal(null);
       setFeedback({ type: 'success', text: 'Feuille d’appel enregistrée.' });
-      await loadTabData('planning');
+      await loadTabData('calendar');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
   };
 
-  const handleCreateEvent = async (e) => {
+  const handleCalendarCheckin = async (e) => {
     e.preventDefault();
-    try {
-      await api.post('/api/admin/events', {
-        title: eventForm.title,
-        event_type: eventForm.event_type,
-        start_date: eventForm.start_date,
-        end_date: eventForm.end_date || eventForm.start_date,
-        location: eventForm.location,
-        description: eventForm.description || null,
-        capacity: Number(eventForm.capacity),
-        price_member_cents: eventForm.isPaid
-          ? Math.round(Number(eventForm.price_member_eur) * 100)
-          : 0,
-        price_non_member_cents: eventForm.isPaid
-          ? Math.round(Number(eventForm.price_non_member_eur) * 100)
-          : 0,
-        family_discount_percent: eventForm.isPaid
-          ? Number(eventForm.family_discount_percent)
-          : 0,
-        requires_authorization: eventForm.requires_authorization,
-        image_url: eventForm.image_url?.trim() || null,
-        target_group_ids_json:
-          eventForm.target_group_ids.length > 0 ? eventForm.target_group_ids : null,
-      });
-      setFeedback({ type: 'success', text: 'Événement créé.' });
-      setEventForm((p) => ({
-        ...p,
-        title: '',
-        location: '',
-        description: '',
-        target_group_ids: [],
-      }));
-      await loadTabData('events');
-    } catch (err) {
-      setFeedback({ type: 'danger', text: err.message });
-    }
-  };
-
-  const handleCheckin = async (e) => {
-    e.preventDefault();
+    if (!calendarForm.id) return;
     setCheckinResult(null);
     try {
-      const res = await api.post('/api/events/checkin', {
+      const res = await api.post(`/api/events/${calendarForm.id}/checkin`, {
         ticket_code: checkinCode.trim().toUpperCase(),
       });
       setCheckinResult(res);
@@ -771,6 +1010,30 @@ export default function AdminCockpit() {
       toast.ok('Check-in billet validé.');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
+    }
+  };
+
+  const handleSendCalendarChat = async (e) => {
+    e.preventDefault();
+    const trimmed = calendarChatContent.trim();
+    if (!trimmed || sendingCalendarChat || !calendarForm.id) return;
+    setSendingCalendarChat(true);
+    try {
+      if (calendarForm.event_type === 'cours' && calendarForm.linked_session_id) {
+        await api.post(`/api/chat/sessions/${calendarForm.linked_session_id}/message`, {
+          content: trimmed,
+        });
+      } else {
+        await api.post(`/api/chat/events/${calendarForm.id}/message`, {
+          content: trimmed,
+        });
+      }
+      toast.ok('Message publié dans le fil de discussion et participants notifiés.');
+      setCalendarChatContent('');
+    } catch (err) {
+      toast.error(err?.message || "Impossible d'envoyer le message.");
+    } finally {
+      setSendingCalendarChat(false);
     }
   };
 
@@ -1025,46 +1288,94 @@ export default function AdminCockpit() {
     }
   };
 
-  const planningWeekMeta = useMemo(() => {
+  const calendarGridMeta = useMemo(() => {
     const todayIso = toLocalIso(new Date());
+    const filtered = calendarItems.filter((item) => {
+      if (calendarTypeFilter === 'all') return true;
+      if (calendarTypeFilter === 'evenement_special') {
+        return ['evenement_special', 'interclub', 'voyage', 'ag', 'autre'].includes(item.event_type);
+      }
+      return item.event_type === calendarTypeFilter;
+    });
+
     const byDate = new Map();
-    for (const s of sessions) {
-      const key = (s.session_date || '').slice(0, 10);
+    for (const item of filtered) {
+      const key = (item.start_date || '').slice(0, 10);
       if (!key) continue;
       if (!byDate.has(key)) byDate.set(key, []);
-      byDate.get(key).push(s);
+      byDate.get(key).push(item);
     }
+
     const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-    const days = [];
-    for (let i = 0; i < 7; i += 1) {
-      const d = new Date(planningWeekStart);
-      d.setDate(planningWeekStart.getDate() + i);
-      const iso = toLocalIso(d);
-      days.push({
-        iso,
-        dayShort: dayNames[i],
-        dayNum: d.getDate(),
-        monthShort: d.toLocaleDateString('fr-FR', { month: 'short' }),
-        isToday: iso === todayIso,
-        sessions: byDate.get(iso) || [],
+    let days = [];
+    let periodLabel = '';
+
+    if (calendarViewMode === 'week') {
+      const weekStart = getMondayOfWeek(calendarCursorDate);
+      for (let i = 0; i < 7; i += 1) {
+        const d = new Date(weekStart);
+        d.setDate(weekStart.getDate() + i);
+        const iso = toLocalIso(d);
+        days.push({
+          iso,
+          dayShort: dayNames[i],
+          dayNum: d.getDate(),
+          monthShort: d.toLocaleDateString('fr-FR', { month: 'short' }),
+          isCurrentMonth: true,
+          isToday: iso === todayIso,
+          items: byDate.get(iso) || [],
+        });
+      }
+      const endDay = new Date(weekStart);
+      endDay.setDate(weekStart.getDate() + 6);
+      const startLabel = weekStart.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+      const endLabel = endDay.toLocaleDateString('fr-FR', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
       });
+      periodLabel = `Semaine du ${startLabel} au ${endLabel}`;
+    } else {
+      const year = calendarCursorDate.getFullYear();
+      const month = calendarCursorDate.getMonth();
+      const firstOfMonth = new Date(year, month, 1);
+      const lastOfMonth = new Date(year, month + 1, 0);
+      const gridStart = getMondayOfWeek(firstOfMonth);
+      const endMonday = getMondayOfWeek(lastOfMonth);
+      const gridEnd = new Date(endMonday);
+      gridEnd.setDate(endMonday.getDate() + 6);
+
+      const cursor = new Date(gridStart);
+      while (cursor <= gridEnd) {
+        const iso = toLocalIso(cursor);
+        const jsDay = cursor.getDay();
+        const dayIdx = jsDay === 0 ? 6 : jsDay - 1;
+        days.push({
+          iso,
+          dayShort: dayNames[dayIdx],
+          dayNum: cursor.getDate(),
+          monthShort: cursor.toLocaleDateString('fr-FR', { month: 'short' }),
+          isCurrentMonth: cursor.getMonth() === month,
+          isToday: iso === todayIso,
+          items: byDate.get(iso) || [],
+        });
+        cursor.setDate(cursor.getDate() + 1);
+      }
+      const rawMonth = firstOfMonth.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+      periodLabel = rawMonth.charAt(0).toUpperCase() + rawMonth.slice(1);
     }
-    const endDay = new Date(planningWeekStart);
-    endDay.setDate(planningWeekStart.getDate() + 6);
-    const startLabel = planningWeekStart.toLocaleDateString('fr-FR', {
-      day: 'numeric',
-      month: 'short',
-    });
-    const endLabel = endDay.toLocaleDateString('fr-FR', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
+
+    const upcomingItems = filtered
+      .filter((item) => (item.start_date || '').slice(0, 10) >= todayIso)
+      .slice(0, 12);
+
     return {
+      dayNames,
       days,
-      rangeLabel: `Semaine du ${startLabel} au ${endLabel}`,
+      periodLabel,
+      upcomingItems,
     };
-  }, [planningWeekStart, sessions]);
+  }, [calendarItems, calendarTypeFilter, calendarViewMode, calendarCursorDate]);
 
   return (
     <AppShell
@@ -1379,14 +1690,14 @@ export default function AdminCockpit() {
                     <span className="font-mono text-muted-light" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
                       PROCHAINES SÉANCES &amp; ÉVÉNEMENTS
                     </span>
-                    {allowedTabs.some((t) => t.id === 'planning') && (
+                    {allowedTabs.some((t) => t.id === 'calendar') && (
                       <button
                         type="button"
-                        onClick={() => setActiveTab('planning')}
+                        onClick={() => setActiveTab('calendar')}
                         className="btn btn-outline-light btn-sm"
                         style={{ padding: '4px 10px', fontSize: '0.75rem' }}
                       >
-                        Planning
+                        Calendrier
                       </button>
                     )}
                   </div>
@@ -1743,79 +2054,453 @@ export default function AdminCockpit() {
         </div>
       )}
 
-          {/* TAB: MEMBERS & ROLES */}
+          {/* TAB: MEMBERS & ROLES (Cazalia-inspired Directory + Modal Member Sheet) */}
           {activeTab === 'members' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
-                <div>
-                  <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
-                    Annuaire des Membres ({members.length})
-                  </h2>
-                  <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.84rem' }}>
-                    Gérez les rôles ou générez une adhésion manuelle avec lien de paiement direct.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    setManualForm({
-                      user_id: members[0] ? String(members[0].id) : '',
-                      group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
-                      promo_code: '',
-                    });
-                    setManualResult(null);
-                    setCopiedCheckout(false);
-                    setManualModalOpen(true);
-                  }}
-                >
-                  <Plus size={15} />
-                  <span>Créer une adhésion manuelle</span>
-                </button>
-              </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+                    <div>
+                      <h2 className="display-md" style={{ fontSize: '1.22rem' }}>
+                        Membres &amp; Rôles ({members.length})
+                      </h2>
+                      <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
+                        Annuaire triable par groupe, âge et rôle. Cliquez sur un membre pour ouvrir sa fiche complète.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        setManualForm({
+                          user_id: members[0] ? String(members[0].id) : '',
+                          group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
+                          promo_code: '',
+                        });
+                        setManualResult(null);
+                        setCopiedCheckout(false);
+                        setManualModalOpen(true);
+                      }}
+                    >
+                      <Plus size={15} />
+                      <span>Créer une adhésion manuelle</span>
+                    </button>
+                  </div>
 
-              <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Membre</th>
-                    <th>Email / Tél</th>
-                    <th>Mineurs</th>
-                    <th>Adhésions</th>
-                    <th>2FA</th>
-                    <th>Rôle</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {members.map((m) => (
-                    <tr key={m.id}>
-                      <td>
-                        <strong>
-                          {m.first_name} {m.last_name}
-                        </strong>
-                      </td>
-                      <td>
-                        <div>{m.email}</div>
-                        <div className="font-mono text-muted-light" style={{ fontSize: '0.78rem' }}>
-                          {m.phone || '-'}
+                  {/* KPIs cliquables */}
+                  <div className="grid grid-4" style={{ gap: 12 }}>
+                    <button
+                      type="button"
+                      onClick={() => setMemberQuickFilter('all')}
+                      className="card card-offwhite"
+                      style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        borderColor: memberQuickFilter === 'all' ? 'var(--accent)' : undefined,
+                      }}
+                    >
+                      <div className="text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                        Total comptes
+                      </div>
+                      <div className="display-md" style={{ fontSize: '1.45rem', marginTop: 2 }}>
+                        {members.length}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMemberQuickFilter('active')}
+                      className="card card-offwhite"
+                      style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        borderColor: memberQuickFilter === 'active' ? 'var(--accent)' : undefined,
+                      }}
+                    >
+                      <div className="text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                        Adhésions actives
+                      </div>
+                      <div className="display-md" style={{ fontSize: '1.45rem', marginTop: 2 }}>
+                        {members.filter((m) => m.active_memberships_count > 0).length}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMemberQuickFilter('staff')}
+                      className="card card-offwhite"
+                      style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        borderColor: memberQuickFilter === 'staff' ? 'var(--accent)' : undefined,
+                      }}
+                    >
+                      <div className="text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                        Encadrants &amp; Bureau
+                      </div>
+                      <div className="display-md" style={{ fontSize: '1.45rem', marginTop: 2 }}>
+                        {members.filter((m) => m.role !== 'membre').length}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMemberQuickFilter('group_admin')}
+                      className="card card-offwhite"
+                      style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        borderColor: memberQuickFilter === 'group_admin' ? 'var(--accent)' : undefined,
+                      }}
+                    >
+                      <div className="text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                        Admins de groupe
+                      </div>
+                      <div className="display-md" style={{ fontSize: '1.45rem', marginTop: 2 }}>
+                        {members.filter((m) => m.is_group_admin).length}
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Barre de recherche, filtres & tri */}
+                  <div className="card card-offwhite" style={{ padding: 14, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                    <div style={{ flex: '1 1 240px', position: 'relative' }}>
+                      <Search
+                        size={15}
+                        style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-on-light-muted)' }}
+                      />
+                      <input
+                        type="search"
+                        className="input"
+                        style={{ paddingLeft: 34 }}
+                        placeholder="Rechercher par nom, prénom ou e-mail..."
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                      />
+                    </div>
+                    <select
+                      className="select"
+                      style={{ flex: '0 1 200px' }}
+                      value={memberGroupFilter}
+                      onChange={(e) => setMemberGroupFilter(e.target.value)}
+                    >
+                      <option value="all">Tous les groupes</option>
+                      {courseGroups.map((g) => (
+                        <option key={g.id} value={String(g.id)}>
+                          {g.name}
+                        </option>
+                      ))}
+                      <option value="none">Sans groupe attribué</option>
+                    </select>
+                    <select
+                      className="select"
+                      style={{ flex: '0 1 170px' }}
+                      value={memberRoleFilter}
+                      onChange={(e) => setMemberRoleFilter(e.target.value)}
+                    >
+                      <option value="all">Tous les rôles</option>
+                      {ROLES_LIST.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="select"
+                      style={{ flex: '0 1 190px' }}
+                      value={memberSort}
+                      onChange={(e) => setMemberSort(e.target.value)}
+                    >
+                      <option value="name_asc">Tri : Nom A → Z</option>
+                      <option value="name_desc">Tri : Nom Z → A</option>
+                      <option value="age_asc">Tri : Âge croissant</option>
+                      <option value="age_desc">Tri : Âge décroissant</option>
+                      <option value="group">Tri : Groupe</option>
+                      <option value="role">Tri : Rôle</option>
+                      <option value="recent">Tri : Inscription récente</option>
+                    </select>
+                  </div>
+
+                  {/* Tableau annuaire */}
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Membre</th>
+                          <th>Âge / Mineurs</th>
+                          <th>Groupe</th>
+                          <th>Rôle</th>
+                          <th>Adhésion</th>
+                          <th style={{ textAlign: 'right' }}>Fiche</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredSortedMembers.map((m) => (
+                          <tr
+                            key={m.id}
+                            onClick={() => openMemberSheet(m)}
+                            style={{ cursor: 'pointer' }}
+                          >
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <div
+                                  style={{
+                                    width: 34,
+                                    height: 34,
+                                    borderRadius: '50%',
+                                    background: 'var(--bg-navy)',
+                                    color: '#fff',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontFamily: 'var(--font-display)',
+                                    fontWeight: 700,
+                                    fontSize: '0.78rem',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {`${(m.first_name || '')[0] || ''}${(m.last_name || '')[0] || ''}`.toUpperCase() || 'MP'}
+                                </div>
+                                <div>
+                                  <strong>
+                                    {m.first_name} {m.last_name}
+                                  </strong>
+                                  <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                                    {m.email}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="font-mono" style={{ fontSize: '0.84rem' }}>
+                              {m.age !== null && m.age !== undefined ? `${m.age} ans` : '-'}
+                              {m.minors_count > 0 && (
+                                <div className="text-muted-light" style={{ fontSize: '0.74rem' }}>
+                                  +{m.minors_count} mineur(s)
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {m.primary_group_name ? (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                                  <span className="badge badge-accent-light">{m.primary_group_name}</span>
+                                  {m.is_group_admin && (
+                                    <span className="badge badge-success">Admin groupe</span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-muted-light" style={{ fontSize: '0.82rem' }}>
+                                  Non attribué
+                                </span>
+                              )}
+                            </td>
+                            <td onClick={(e) => e.stopPropagation()}>
+                              {role === 'super_admin' ? (
+                                <select
+                                  className="select"
+                                  style={{ padding: '6px 10px', minWidth: 135 }}
+                                  value={m.role}
+                                  onChange={(e) => handleChangeRole(m.id, e.target.value)}
+                                >
+                                  {ROLES_LIST.map((r) => (
+                                    <option key={r} value={r}>
+                                      {r}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span className="badge badge-neutral-light font-mono">{m.role}</span>
+                              )}
+                            </td>
+                            <td className="font-mono">
+                              <span className={`badge ${m.active_memberships_count > 0 ? 'badge-success' : 'badge-neutral-light'}`}>
+                                {m.active_memberships_count > 0 ? 'Active' : `${m.total_memberships_count} dossier(s)`}
+                              </span>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-light"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openMemberSheet(m);
+                                }}
+                              >
+                                Ouvrir
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                        {filteredSortedMembers.length === 0 && (
+                          <tr>
+                            <td colSpan={6} style={{ textAlign: 'center', padding: 24 }} className="text-muted-light">
+                              Aucun membre ne correspond à ces critères.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+              {/* ══════════ FICHE MEMBRE EN SUPERPOSITION ══════════ */}
+              {selectedMember && (
+                <div
+                  className="shop-overlay-backdrop"
+                  onClick={() => setSelectedMemberId(null)}
+                  role="presentation"
+                >
+                  <div
+                    className="shop-overlay-card"
+                    style={{
+                      maxWidth: 860,
+                      maxHeight: '90vh',
+                      overflowY: 'auto',
+                      padding: 24,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 16,
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`Fiche de ${selectedMember.first_name} ${selectedMember.last_name}`}
+                  >
+                    <button
+                      type="button"
+                      className="shop-overlay-close"
+                      onClick={() => setSelectedMemberId(null)}
+                      aria-label="Fermer la fiche membre"
+                    >
+                      <X size={18} />
+                    </button>
+
+                  {/* En-tête fiche membre */}
+                  <div className="card card-offwhite">
+                    <div className="flex-between" style={{ flexWrap: 'wrap', gap: 16 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                        <div
+                          style={{
+                            width: 56,
+                            height: 56,
+                            borderRadius: 16,
+                            background: 'linear-gradient(135deg, var(--bg-navy), var(--accent-hover))',
+                            color: '#fff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontFamily: 'var(--font-display)',
+                            fontWeight: 700,
+                            fontSize: '1.25rem',
+                          }}
+                        >
+                          {`${(selectedMember.first_name || '')[0] || ''}${(selectedMember.last_name || '')[0] || ''}`.toUpperCase() || 'MP'}
                         </div>
-                      </td>
-                      <td className="font-mono">{m.minors_count}</td>
-                      <td className="font-mono">
-                        {m.active_memberships_count} / {m.total_memberships_count}
-                      </td>
-                      <td>
-                        <span className={`badge ${m.totp_enabled ? 'badge-success' : 'badge-neutral-light'}`}>
-                          {m.totp_enabled ? '2FA' : 'Non'}
-                        </span>
-                      </td>
-                      <td>
-                        {role === 'super_admin' ? (
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <h2 className="display-md" style={{ margin: 0 }}>
+                              {selectedMember.first_name} {selectedMember.last_name}
+                            </h2>
+                            <span className="badge badge-accent-light font-mono">{selectedMember.role}</span>
+                            {selectedMember.is_group_admin && (
+                              <span className="badge badge-success">Admin de groupe</span>
+                            )}
+                            {selectedMember.totp_enabled && (
+                              <span className="badge badge-neutral-light">2FA active</span>
+                            )}
+                          </div>
+                          <div className="text-muted-light" style={{ fontSize: '0.86rem', marginTop: 4 }}>
+                            {selectedMember.email}
+                            {selectedMember.phone ? ` · ${selectedMember.phone}` : ''}
+                            {selectedMember.age !== null && selectedMember.age !== undefined
+                              ? ` · ${selectedMember.age} ans`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-4 mt-3" style={{ gap: 12 }}>
+                      <div className="card card-light" style={{ padding: 12 }}>
+                        <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>Groupe attribué</div>
+                        <strong style={{ fontSize: '0.94rem' }}>
+                          {selectedMember.primary_group_name || 'Aucun'}
+                        </strong>
+                      </div>
+                      <div className="card card-light" style={{ padding: 12 }}>
+                        <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>Rôle plateforme</div>
+                        <strong className="font-mono" style={{ fontSize: '0.94rem' }}>{selectedMember.role}</strong>
+                      </div>
+                      <div className="card card-light" style={{ padding: 12 }}>
+                        <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>Adhésions actives</div>
+                        <strong className="font-mono" style={{ fontSize: '0.94rem' }}>
+                          {selectedMember.active_memberships_count} / {selectedMember.total_memberships_count}
+                        </strong>
+                      </div>
+                      <div className="card card-light" style={{ padding: 12 }}>
+                        <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>Mineurs rattachés</div>
+                        <strong className="font-mono" style={{ fontSize: '0.94rem' }}>
+                          {selectedMember.minors_count}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Onglets fiche membre */}
+                  <div className="flex-row" style={{ gap: 8, borderBottom: '1px solid var(--border-light)', paddingBottom: 10 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${memberDetailTab === 'profile' ? 'btn-primary' : 'btn-outline-light'}`}
+                      onClick={() => setMemberDetailTab('profile')}
+                    >
+                      <UserCheck size={14} />
+                      <span>Rôle, Groupe &amp; Profil</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${memberDetailTab === 'memberships' ? 'btn-primary' : 'btn-outline-light'}`}
+                      onClick={() => setMemberDetailTab('memberships')}
+                    >
+                      <span>Adhésions ({selectedMember.memberships?.length || 0})</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${memberDetailTab === 'minors' ? 'btn-primary' : 'btn-outline-light'}`}
+                      onClick={() => setMemberDetailTab('minors')}
+                    >
+                      <span>Mineurs ({selectedMember.minors?.length || 0})</span>
+                    </button>
+                  </div>
+
+                  {memberDetailTab === 'profile' && (
+                    <form onSubmit={handleSaveMemberProfile} className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                      <div className="grid grid-2" style={{ gap: 14 }}>
+                        <label className="field">
+                          <span className="field-label">Prénom</span>
+                          <input
+                            className="input"
+                            required
+                            value={memberDraft.first_name}
+                            onChange={(e) => setMemberDraft((p) => ({ ...p, first_name: e.target.value }))}
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Nom</span>
+                          <input
+                            className="input"
+                            required
+                            value={memberDraft.last_name}
+                            onChange={(e) => setMemberDraft((p) => ({ ...p, last_name: e.target.value }))}
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Téléphone</span>
+                          <input
+                            className="input"
+                            value={memberDraft.phone}
+                            onChange={(e) => setMemberDraft((p) => ({ ...p, phone: e.target.value }))}
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Rôle sur la plateforme</span>
                           <select
                             className="select"
-                            style={{ padding: '6px 10px', minWidth: 140 }}
-                            value={m.role}
-                            onChange={(e) => handleChangeRole(m.id, e.target.value)}
+                            disabled={role !== 'super_admin'}
+                            value={memberDraft.role}
+                            onChange={(e) => setMemberDraft((p) => ({ ...p, role: e.target.value }))}
                           >
                             {ROLES_LIST.map((r) => (
                               <option key={r} value={r}>
@@ -1823,15 +2508,120 @@ export default function AdminCockpit() {
                               </option>
                             ))}
                           </select>
-                        ) : (
-                          <span className="badge badge-neutral-light font-mono">{m.role}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              </div>
+                        </label>
+                      </div>
+
+                      <div className="card card-light" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div className="field-label" style={{ marginBottom: 0 }}>
+                          Attribution de groupe &amp; responsabilité
+                        </div>
+                        <div className="grid grid-2" style={{ gap: 14, alignItems: 'center' }}>
+                          <label className="field">
+                            <span className="field-label">Groupe attribué</span>
+                            <select
+                              className="select"
+                              value={memberDraft.assigned_group_id}
+                              onChange={(e) =>
+                                setMemberDraft((p) => ({
+                                  ...p,
+                                  assigned_group_id: e.target.value,
+                                  is_group_admin: e.target.value ? p.is_group_admin : false,
+                                }))
+                              }
+                            >
+                              <option value="">Aucun groupe attribué</option>
+                              {courseGroups.map((g) => (
+                                <option key={g.id} value={String(g.id)}>
+                                  {g.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <label
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 10,
+                              cursor: memberDraft.assigned_group_id ? 'pointer' : 'not-allowed',
+                              opacity: memberDraft.assigned_group_id ? 1 : 0.6,
+                              paddingTop: 18,
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={!memberDraft.assigned_group_id}
+                              checked={memberDraft.is_group_admin}
+                              onChange={(e) =>
+                                setMemberDraft((p) => ({ ...p, is_group_admin: e.target.checked }))
+                              }
+                            />
+                            <span>
+                              <strong>Administrateur de ce groupe</strong>
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                        <button
+                          type="submit"
+                          disabled={savingMemberProfile}
+                          className="btn btn-primary"
+                        >
+                          <Save size={15} />
+                          <span>{savingMemberProfile ? 'Enregistrement...' : 'Enregistrer la fiche'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {memberDetailTab === 'memberships' && (
+                    <div className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {(selectedMember.memberships || []).length === 0 ? (
+                        <p className="text-muted-light" style={{ margin: 0 }}>Aucune adhésion enregistrée.</p>
+                      ) : (
+                        selectedMember.memberships.map((ms) => (
+                          <div key={ms.id} className="card card-light flex-between" style={{ padding: 12 }}>
+                            <div>
+                              <strong>{ms.group_name || `Groupe #${ms.group_id}`}</strong>
+                              <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
+                                Saison {ms.season} · {(ms.final_price_cents / 100).toFixed(2)} €
+                              </div>
+                            </div>
+                            <span className={`badge ${ms.status === 'active' ? 'badge-success' : 'badge-neutral-light'}`}>
+                              {ms.status}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {memberDetailTab === 'minors' && (
+                    <div className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {(selectedMember.minors || []).length === 0 ? (
+                        <p className="text-muted-light" style={{ margin: 0 }}>Aucun mineur rattaché à ce compte.</p>
+                      ) : (
+                        selectedMember.minors.map((mi) => (
+                          <div key={mi.id} className="card card-light flex-between" style={{ padding: 12 }}>
+                            <div>
+                              <strong>{mi.first_name} {mi.last_name}</strong>
+                              <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
+                                Né(e) le {mi.birth_date || '-'}
+                              </div>
+                            </div>
+                            {mi.age !== null && mi.age !== undefined && (
+                              <span className="badge badge-accent-light font-mono">{mi.age} ans</span>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1967,470 +2757,519 @@ export default function AdminCockpit() {
             </div>
           )}
 
-          {/* TAB: PLANNING & ATTENDANCE */}
-          {/* TAB: PLANNING & ATTENDANCE (7-Day Interactive Week Calendar) */}
-          {activeTab === 'planning' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
-                <div>
-                  <h2 className="display-md" style={{ fontSize: '1.2rem' }}>
-                    Planning &amp; Feuilles d’Appel
-                  </h2>
-                  <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
-                    Cliquez sur un créneau pour modifier ses infos ou faire l’appel, ou sur + pour ajouter une séance.
-                  </p>
+          {/* TAB: CALENDRIER & ÉVÉNEMENTS */}
+          {activeTab === 'calendar' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {/* Bandeau KPI (4 cartes) */}
+              <div className="grid grid-4" style={{ gap: 12 }}>
+                <div className="card">
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                    ÉVÉNEMENTS À VENIR
+                  </div>
+                  <div className="font-mono mt-1" style={{ fontSize: '1.8rem', fontWeight: 700 }}>
+                    {calendarStats?.upcoming_count ?? 0}
+                  </div>
+                  <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                    Programmés dès aujourd’hui
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => openCreateSessionModal()}
-                >
-                  <Plus size={15} />
-                  <span>Ajouter un créneau</span>
-                </button>
-              </div>
-
-              <div className="week-toolbar">
-                <div className="week-nav-group">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-light"
-                    onClick={() =>
-                      setPlanningWeekStart((prev) => {
-                        const next = new Date(prev);
-                        next.setDate(prev.getDate() - 7);
-                        return next;
-                      })
-                    }
-                  >
-                    <ChevronLeft size={15} />
-                    <span>Semaine préc.</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-dark"
-                    onClick={() => setPlanningWeekStart(getMondayOfWeek(new Date()))}
-                  >
-                    Aujourd’hui
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-light"
-                    onClick={() =>
-                      setPlanningWeekStart((prev) => {
-                        const next = new Date(prev);
-                        next.setDate(prev.getDate() + 7);
-                        return next;
-                      })
-                    }
-                  >
-                    <span>Semaine suiv.</span>
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-                <span className="week-range-label">{planningWeekMeta.rangeLabel}</span>
-              </div>
-
-              <div className="week-grid">
-                {planningWeekMeta.days.map((day) => (
+                <div className="card">
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                    TAUX DE PRÉSENCE
+                  </div>
                   <div
-                    key={day.iso}
-                    className={`week-day ${day.isToday ? 'week-day--today' : ''}`}
+                    className="font-mono mt-1"
+                    style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--status-success, #16a34a)' }}
                   >
-                    <div className="week-day__head">
-                      <div>
-                        <span className="week-day__name">{day.dayShort}</span>{' '}
-                        <span className="week-day__num">
-                          {day.dayNum}{' '}
-                          <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>
-                            {day.monthShort}
-                          </span>
-                        </span>
-                      </div>
+                    {calendarStats?.attendance_rate ?? 0} %
+                  </div>
+                  <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                    {calendarStats?.present_total ?? 0} présence(s) enregistrée(s)
+                  </div>
+                </div>
+                <div className="card">
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                    TAUX D’ABSENCE
+                  </div>
+                  <div
+                    className="font-mono mt-1"
+                    style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--status-danger, #dc2626)' }}
+                  >
+                    {calendarStats?.absence_rate ?? 0} %
+                  </div>
+                  <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                    {calendarStats?.absent_total ?? 0} absence(s) non excusée(s)
+                  </div>
+                </div>
+                <div className="card">
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                    TOTAL CRÉNEAUX &amp; ÉVÉNEMENTS
+                  </div>
+                  <div className="font-mono mt-1" style={{ fontSize: '1.8rem', fontWeight: 700 }}>
+                    {calendarStats?.total_items ?? calendarItems.length}
+                  </div>
+                  <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                    Cours, sorties, stages &amp; spéciaux
+                  </div>
+                </div>
+              </div>
+
+              {/* Barre d'actions & filtres */}
+              <div
+                className="card"
+                style={{
+                  padding: '12px 16px',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  {[
+                    { id: 'all', label: 'Tous' },
+                    { id: 'cours', label: 'Cours' },
+                    { id: 'sortie', label: 'Sortie' },
+                    { id: 'stage', label: 'Stage' },
+                    { id: 'evenement_special', label: 'Événement spécial' },
+                  ].map((f) => {
+                    const active = calendarTypeFilter === f.id;
+                    const meta = f.id !== 'all' ? getCalendarTypeMeta(f.id) : null;
+                    return (
                       <button
+                        key={f.id}
                         type="button"
-                        className="week-day__add-btn"
-                        title={`Ajouter un créneau le ${day.iso}`}
-                        onClick={() => openCreateSessionModal(day.iso)}
+                        onClick={() => setCalendarTypeFilter(f.id)}
+                        className={`btn btn-sm ${active ? 'btn-dark' : 'btn-outline-light'}`}
+                        style={{ gap: 6 }}
                       >
-                        <Plus size={13} />
+                        {meta && (
+                          <span
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: '50%',
+                              backgroundColor: meta.color,
+                              display: 'inline-block',
+                            }}
+                          />
+                        )}
+                        <span>{f.label}</span>
                       </button>
-                    </div>
-                    <div className="week-day__body">
-                      {day.sessions.length === 0 ? (
-                        <div className="week-day__empty">Aucune séance</div>
-                      ) : (
-                        day.sessions.map((s) => (
+                    );
+                  })}
+                </div>
+
+                <div className="flex-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div className="flex-row" style={{ gap: 4 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${calendarViewMode === 'month' ? 'btn-dark' : 'btn-outline-light'}`}
+                      onClick={() => setCalendarViewMode('month')}
+                    >
+                      Mois
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${calendarViewMode === 'week' ? 'btn-dark' : 'btn-outline-light'}`}
+                      onClick={() => setCalendarViewMode('week')}
+                    >
+                      Semaine
+                    </button>
+                  </div>
+
+                  <div className="flex-row" style={{ gap: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-light"
+                      title="Période précédente"
+                      onClick={() =>
+                        setCalendarCursorDate((prev) => {
+                          const next = new Date(prev);
+                          if (calendarViewMode === 'month') {
+                            next.setMonth(prev.getMonth() - 1);
+                          } else {
+                            next.setDate(prev.getDate() - 7);
+                          }
+                          return next;
+                        })
+                      }
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-light"
+                      onClick={() => setCalendarCursorDate(new Date())}
+                    >
+                      Aujourd’hui
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-light"
+                      title="Période suivante"
+                      onClick={() =>
+                        setCalendarCursorDate((prev) => {
+                          const next = new Date(prev);
+                          if (calendarViewMode === 'month') {
+                            next.setMonth(prev.getMonth() + 1);
+                          } else {
+                            next.setDate(prev.getDate() + 7);
+                          }
+                          return next;
+                        })
+                      }
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => openCreateCalendarModal()}
+                  >
+                    <Plus size={15} />
+                    <span>+ Nouvel événement</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Grille Dashboard 2 colonnes */}
+              <div
+                className="grid"
+                style={{
+                  gridTemplateColumns: 'minmax(0, 2fr) minmax(290px, 1fr)',
+                  gap: 20,
+                  alignItems: 'start',
+                }}
+              >
+                {/* Colonne principale (gauche): Calendrier */}
+                <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="flex-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <h2 className="display-md" style={{ fontSize: '1.15rem', margin: 0 }}>
+                      {calendarGridMeta.periodLabel}
+                    </h2>
+                    <span className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                      Cliquez sur un événement pour ouvrir sa fiche, ou sur une case pour créer.
+                    </span>
+                  </div>
+
+                  {calendarViewMode === 'month' ? (
+                    <div>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+                          gap: 6,
+                          marginBottom: 6,
+                        }}
+                      >
+                        {calendarGridMeta.dayNames.map((dn) => (
                           <div
-                            key={s.id}
+                            key={dn}
+                            className="font-mono text-muted-light"
+                            style={{
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              textAlign: 'center',
+                              padding: '4px 0',
+                            }}
+                          >
+                            {dn}
+                          </div>
+                        ))}
+                      </div>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+                          gap: 6,
+                        }}
+                      >
+                        {calendarGridMeta.days.map((day) => (
+                          <div
+                            key={day.iso}
+                            onClick={() => openCreateCalendarModal(day.iso)}
                             role="button"
                             tabIndex={0}
-                            onClick={() => openExistingSessionModal(s)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
-                                openExistingSessionModal(s);
+                                openCreateCalendarModal(day.iso);
                               }
                             }}
-                            className="week-session week-session--interactive"
+                            style={{
+                              minHeight: 92,
+                              padding: 6,
+                              borderRadius: 'var(--radius)',
+                              border: day.isToday
+                                ? '2px solid var(--accent, #E14D2A)'
+                                : '1px solid var(--border-light)',
+                              backgroundColor: day.isCurrentMonth
+                                ? 'var(--bg-white, #fff)'
+                                : 'var(--bg-offwhite, #f7f6f4)',
+                              opacity: day.isCurrentMonth ? 1 : 0.62,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                              cursor: 'pointer',
+                            }}
                           >
-                            <div className="flex-between" style={{ gap: 6 }}>
-                              <span className="week-session__time">
-                                {s.start_time} - {s.end_time}
+                            <div className="flex-between" style={{ alignItems: 'center' }}>
+                              <span
+                                className="font-mono"
+                                style={{
+                                  fontSize: '0.75rem',
+                                  fontWeight: day.isToday ? 700 : 600,
+                                  color: day.isToday ? 'var(--accent, #E14D2A)' : 'inherit',
+                                }}
+                              >
+                                {day.dayNum}
                               </span>
                               <span
-                                className="badge badge-neutral-light font-mono"
-                                style={{ fontSize: '0.64rem', padding: '2px 5px' }}
+                                className="text-muted-light"
+                                style={{ fontSize: '0.68rem', lineHeight: 1 }}
+                                title={`Créer le ${day.iso}`}
                               >
-                                {s.location_type === 'indoor' ? 'Indoor' : 'Outdoor'}
+                                +
                               </span>
                             </div>
-                            <span
-                              className="badge badge-accent-light"
-                              style={{ alignSelf: 'flex-start', fontSize: '0.68rem' }}
-                            >
-                              {s.group_name}
-                            </span>
-                            <div className="week-session__title">{s.title}</div>
-                            <div className="week-session__meta">
-                              <MapPin size={12} className="text-accent-light" style={{ flexShrink: 0, marginTop: 2 }} />
-                              <span>{s.meeting_point}</span>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                              {day.items.slice(0, 3).map((item) => {
+                                const meta = getCalendarTypeMeta(item.event_type);
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openEditCalendarModal(item);
+                                    }}
+                                    title={`${meta.label} — ${item.title}${item.start_time ? ` (${item.start_time})` : ''}`}
+                                    style={{
+                                      textAlign: 'left',
+                                      padding: '2px 5px',
+                                      borderRadius: 4,
+                                      border: `1px solid ${meta.border}`,
+                                      backgroundColor: meta.bg,
+                                      color: 'var(--text-dark, #111)',
+                                      fontSize: '0.68rem',
+                                      fontWeight: 600,
+                                      lineHeight: 1.25,
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {item.start_time ? `${item.start_time.slice(0, 5)} ` : ''}
+                                    {item.title}
+                                  </button>
+                                );
+                              })}
+                              {day.items.length > 3 && (
+                                <span
+                                  className="font-mono text-muted-light"
+                                  style={{ fontSize: '0.65rem', paddingLeft: 2 }}
+                                >
+                                  +{day.items.length - 3} autre(s)
+                                </span>
+                              )}
                             </div>
-                            {s.attendance_summary && (
-                              <div className="flex-row" style={{ flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                                <span className="badge badge-success" style={{ fontSize: '0.65rem', padding: '2px 6px' }}>
-                                  P: {s.attendance_summary.present_count}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="week-grid">
+                      {calendarGridMeta.days.map((day) => (
+                        <div
+                          key={day.iso}
+                          className={`week-day ${day.isToday ? 'week-day--today' : ''}`}
+                        >
+                          <div className="week-day__head">
+                            <div>
+                              <span className="week-day__name">{day.dayShort}</span>{' '}
+                              <span className="week-day__num">
+                                {day.dayNum}{' '}
+                                <span style={{ fontSize: '0.72rem', fontWeight: 500 }}>
+                                  {day.monthShort}
                                 </span>
-                                <span className="badge badge-warning" style={{ fontSize: '0.65rem', padding: '2px 6px' }}>
-                                  E: {s.attendance_summary.excused_count}
-                                </span>
-                                <span className="badge badge-danger" style={{ fontSize: '0.65rem', padding: '2px 6px' }}>
-                                  A: {s.attendance_summary.absent_count}
-                                </span>
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="week-day__add-btn"
+                              title={`Ajouter le ${day.iso}`}
+                              onClick={() => openCreateCalendarModal(day.iso)}
+                            >
+                              <Plus size={13} />
+                            </button>
+                          </div>
+                          <div className="week-day__body">
+                            {day.items.length === 0 ? (
+                              <div
+                                className="week-day__empty"
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => openCreateCalendarModal(day.iso)}
+                              >
+                                Aucun événement
                               </div>
+                            ) : (
+                              day.items.map((item) => {
+                                const meta = getCalendarTypeMeta(item.event_type);
+                                const attTotal =
+                                  (item.present_count || 0) +
+                                  (item.absent_count || 0) +
+                                  (item.excused_count || 0);
+                                return (
+                                  <div
+                                    key={item.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => openEditCalendarModal(item)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        openEditCalendarModal(item);
+                                      }
+                                    }}
+                                    className="week-session week-session--interactive"
+                                    style={{ borderLeft: `3px solid ${meta.color}` }}
+                                  >
+                                    <div className="flex-between" style={{ gap: 4 }}>
+                                      <span
+                                        className="badge"
+                                        style={{
+                                          fontSize: '0.64rem',
+                                          padding: '2px 6px',
+                                          backgroundColor: meta.bg,
+                                          color: meta.color,
+                                          border: `1px solid ${meta.border}`,
+                                        }}
+                                      >
+                                        {meta.label}
+                                      </span>
+                                      {item.start_time && (
+                                        <span className="week-session__time">
+                                          {item.start_time}
+                                          {item.end_time ? ` - ${item.end_time}` : ''}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="week-session__title">{item.title}</div>
+                                    <div className="week-session__meta">
+                                      <MapPin size={12} className="text-accent-light" style={{ flexShrink: 0, marginTop: 2 }} />
+                                      <span>{item.location}</span>
+                                    </div>
+                                    {item.enable_attendance && attTotal > 0 && (
+                                      <div className="font-mono text-muted-light" style={{ fontSize: '0.68rem', marginTop: 2 }}>
+                                        Présence : {Math.round(((item.present_count || 0) / attTotal) * 100)}%
+                                      </div>
+                                    )}
+                                    {item.registration_mode !== 'none' && (
+                                      <div className="font-mono text-muted-light" style={{ fontSize: '0.68rem', marginTop: 2 }}>
+                                        Inscrits : {item.registrations_count || 0} / {item.capacity}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })
                             )}
                           </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB: EVENTS & CHECK-IN */}
-          {activeTab === 'events' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-              {/* QR Check-in */}
-              <div className="card card-dark">
-                <div className="eyebrow">Pointage Entrée</div>
-                <h2 className="display-md mt-1" style={{ fontSize: '1.2rem' }}>
-                  Check-in Billet QR Code
-                </h2>
-                <form onSubmit={handleCheckin} className="flex-row mt-2">
-                  <input
-                    className="input font-mono"
-                    style={{ maxWidth: 320 }}
-                    required
-                    placeholder="Code billet (ex: AMP-E1-...)"
-                    value={checkinCode}
-                    onChange={(e) => setCheckinCode(e.target.value)}
-                  />
-                  <button type="submit" className="btn btn-primary">
-                    <QrCode size={16} />
-                    <span>Valider l’entrée</span>
-                  </button>
-                </form>
-                {checkinResult && (
-                  <div className="alert alert-success mt-2">
-                    <CheckCircle2 size={18} />
-                    <span>
-                      {checkinResult.alreadyCheckedIn ? 'Déjà pointé : ' : 'Entrée validée : '}
-                      <strong>{checkinResult.registration?.participant_name}</strong> -{' '}
-                      {checkinResult.registration?.event_title}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid split-admin-grid" style={{ gap: 24, alignItems: 'start' }}>
-                <form
-                  onSubmit={handleCreateEvent}
-                  className="card card-offwhite"
-                  style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-                >
-                  <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
-                    Créer un événement
-                  </h2>
-                  <label className="field">
-                    <span className="field-label">Titre</span>
-                    <input
-                      className="input"
-                      required
-                      value={eventForm.title}
-                      onChange={(e) => setEventForm((p) => ({ ...p, title: e.target.value }))}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Type</span>
-                    <select
-                      className="select"
-                      value={eventForm.event_type}
-                      onChange={(e) => setEventForm((p) => ({ ...p, event_type: e.target.value }))}
-                    >
-                      <option value="stage">Stage</option>
-                      <option value="interclub">Interclub</option>
-                      <option value="voyage">Voyage AMP</option>
-                      <option value="ag">Assemblée Générale</option>
-                      <option value="autre">Autre</option>
-                    </select>
-                  </label>
-                  <div className="grid grid-2" style={{ gap: 10 }}>
-                    <label className="field">
-                      <span className="field-label">Date début</span>
-                      <input
-                        type="date"
-                        className="input"
-                        required
-                        value={eventForm.start_date}
-                        onChange={(e) => setEventForm((p) => ({ ...p, start_date: e.target.value }))}
-                      />
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Capacité</span>
-                      <input
-                        type="number"
-                        min={1}
-                        className="input"
-                        required
-                        value={eventForm.capacity}
-                        onChange={(e) => setEventForm((p) => ({ ...p, capacity: e.target.value }))}
-                      />
-                    </label>
-                  </div>
-                  <label className="field">
-                    <span className="field-label">Lieu</span>
-                    <input
-                      className="input"
-                      required
-                      value={eventForm.location}
-                      onChange={(e) => setEventForm((p) => ({ ...p, location: e.target.value }))}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Photo témoin (officielle AMP)</span>
-                    <select
-                      className="select"
-                      value={
-                        OFFICIAL_EVENT_PHOTOS.some((ph) => ph.url === eventForm.image_url)
-                          ? eventForm.image_url
-                          : 'custom'
-                      }
-                      onChange={(e) => {
-                        if (e.target.value !== 'custom') {
-                          setEventForm((p) => ({ ...p, image_url: e.target.value }));
-                        }
-                      }}
-                    >
-                      {OFFICIAL_EVENT_PHOTOS.map((ph) => (
-                        <option key={ph.url} value={ph.url}>
-                          {ph.label} ({ph.url})
-                        </option>
+                        </div>
                       ))}
-                      <option value="custom">URL personnalisée...</option>
-                    </select>
-                  </label>
-                  <label className="field">
-                    <span className="field-label">URL image_url</span>
-                    <input
-                      className="input font-mono"
-                      placeholder="/assets/official/activite-demo.jpg"
-                      value={eventForm.image_url}
-                      onChange={(e) => setEventForm((p) => ({ ...p, image_url: e.target.value }))}
-                    />
-                  </label>
-                  {eventForm.image_url && (
-                    <div
-                      style={{
-                        borderRadius: 'var(--radius)',
-                        overflow: 'hidden',
-                        border: '1px solid var(--border-light)',
-                        height: 110,
-                      }}
-                    >
-                      <img
-                        src={eventForm.image_url}
-                        alt="Aperçu événement"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                      />
                     </div>
                   )}
+                </div>
 
-                  {/* Target Course Groups */}
-                  <div className="field">
-                    <span className="field-label">Groupes ciblés (optionnel)</span>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                        padding: 10,
-                        border: '1px solid var(--border-light)',
-                        borderRadius: 'var(--radius)',
-                        backgroundColor: 'var(--bg-white)',
-                      }}
-                    >
-                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
-                        <input
-                          type="checkbox"
-                          checked={eventForm.target_group_ids.length === 0}
-                          onChange={() => setEventForm((p) => ({ ...p, target_group_ids: [] }))}
-                        />
-                        <span>
-                          <strong>Tous les groupes</strong> (ouvert à tous)
-                        </span>
-                      </label>
-                      {courseGroups.map((g) => {
-                        const checked = eventForm.target_group_ids.includes(g.id);
+                {/* Colonne résumé (droite): Événements qui approchent */}
+                <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="flex-between">
+                    <h2 className="display-md" style={{ fontSize: '1.08rem', margin: 0 }}>
+                      Événements qui approchent
+                    </h2>
+                    <span className="badge badge-neutral-light font-mono" style={{ fontSize: '0.72rem' }}>
+                      {calendarGridMeta.upcomingItems.length}
+                    </span>
+                  </div>
+
+                  {calendarGridMeta.upcomingItems.length === 0 ? (
+                    <div className="card card-offwhite" style={{ padding: 14, fontSize: '0.86rem' }}>
+                      Aucun événement à venir pour ce filtre.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {calendarGridMeta.upcomingItems.map((item) => {
+                        const meta = getCalendarTypeMeta(item.event_type);
+                        const attTotal =
+                          (item.present_count || 0) +
+                          (item.absent_count || 0) +
+                          (item.excused_count || 0);
+                        const attPct =
+                          attTotal > 0 ? Math.round(((item.present_count || 0) / attTotal) * 100) : null;
+
                         return (
-                          <label
-                            key={g.id}
-                            className="flex-row"
-                            style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => openEditCalendarModal(item)}
+                            className="card card-offwhite"
+                            style={{
+                              textAlign: 'left',
+                              padding: 12,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 6,
+                              cursor: 'pointer',
+                              borderLeft: `4px solid ${meta.color}`,
+                            }}
                           >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setEventForm((p) => ({
-                                  ...p,
-                                  target_group_ids: checked
-                                    ? p.target_group_ids.filter((id) => id !== g.id)
-                                    : [...p.target_group_ids, g.id],
-                                }))
-                              }
-                            />
-                            <span>{g.name}</span>
-                          </label>
+                            <div className="flex-between" style={{ gap: 6 }}>
+                              <span
+                                className="badge"
+                                style={{
+                                  fontSize: '0.66rem',
+                                  padding: '2px 7px',
+                                  backgroundColor: meta.bg,
+                                  color: meta.color,
+                                  border: `1px solid ${meta.border}`,
+                                }}
+                              >
+                                {meta.label}
+                              </span>
+                              <span className="font-mono text-muted-light" style={{ fontSize: '0.74rem' }}>
+                                {item.start_date}
+                                {item.start_time ? ` • ${item.start_time.slice(0, 5)}` : ''}
+                              </span>
+                            </div>
+                            <strong style={{ fontSize: '0.92rem' }}>{item.title}</strong>
+                            <div className="flex-between" style={{ gap: 6, fontSize: '0.76rem' }}>
+                              <span className="text-muted-light" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <MapPin size={12} />
+                                {item.location}
+                              </span>
+                              {item.registration_mode !== 'none' ? (
+                                <span className="font-mono" style={{ fontWeight: 600 }}>
+                                  {item.registrations_count || 0} / {item.capacity} inscrits
+                                </span>
+                              ) : attPct !== null ? (
+                                <span className="font-mono" style={{ fontWeight: 600, color: 'var(--status-success, #16a34a)' }}>
+                                  Présence {attPct}%
+                                </span>
+                              ) : (
+                                <span className="font-mono text-muted-light">
+                                  {item.is_public ? 'Public' : 'Privé'}
+                                </span>
+                              )}
+                            </div>
+                          </button>
                         );
                       })}
                     </div>
-                  </div>
-
-                  <label
-                    className="flex-row"
-                    style={{
-                      gap: 8,
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius)',
-                      border: '1px solid var(--border-light)',
-                      backgroundColor: 'var(--bg-white)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={eventForm.isPaid}
-                      onChange={(e) =>
-                        setEventForm((p) => ({ ...p, isPaid: e.target.checked }))
-                      }
-                    />
-                    <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>
-                      Événement payant (sinon 0 € gratuit)
-                    </span>
-                  </label>
-
-                  {eventForm.isPaid && (
-                    <div className="grid grid-3" style={{ gap: 10 }}>
-                      <label className="field">
-                        <span className="field-label">Tarif adhérent (€)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          className="input font-mono"
-                          value={eventForm.price_member_eur}
-                          onChange={(e) =>
-                            setEventForm((p) => ({ ...p, price_member_eur: e.target.value }))
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span className="field-label">Tarif non-adhérent (€)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          className="input font-mono"
-                          value={eventForm.price_non_member_eur}
-                          onChange={(e) =>
-                            setEventForm((p) => ({ ...p, price_non_member_eur: e.target.value }))
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span className="field-label">Réduction famille (%)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          className="input font-mono"
-                          value={eventForm.family_discount_percent}
-                          onChange={(e) =>
-                            setEventForm((p) => ({ ...p, family_discount_percent: e.target.value }))
-                          }
-                        />
-                      </label>
-                    </div>
                   )}
-                  <button type="submit" className="btn btn-primary">
-                    <Plus size={15} />
-                    <span>Publier l’événement</span>
-                  </button>
-                </form>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {events.map((ev) => (
-                    <div key={ev.id} className="card card-offwhite">
-                      {ev.image_url && (
-                        <div
-                          className="img-zoom-wrap"
-                          style={{
-                            marginBottom: 10,
-                            borderRadius: 'var(--radius)',
-                            border: '1px solid var(--border-light)',
-                          }}
-                        >
-                          <img
-                            src={ev.image_url}
-                            alt={ev.title}
-                            style={{ width: '100%', height: 120, objectFit: 'cover', display: 'block' }}
-                          />
-                        </div>
-                      )}
-                      <div className="flex-between">
-                        <span className="badge badge-accent-light">{ev.event_type}</span>
-                        <span className="font-mono" style={{ fontSize: '0.82rem' }}>
-                          {ev.spots_remaining} / {ev.capacity} places
-                        </span>
-                      </div>
-                      <h3 className="display-md mt-2" style={{ fontSize: '1.1rem' }}>
-                        {ev.title}
-                      </h3>
-                      <div className="text-muted-light font-mono mt-1" style={{ fontSize: '0.82rem' }}>
-                        {ev.start_date} • {ev.location}
-                      </div>
-                      <div className="mt-2 font-mono" style={{ fontSize: '0.85rem' }}>
-                        {ev.price_member_cents === 0 && ev.price_non_member_cents === 0 ? (
-                          <span className="badge badge-success">Gratuit</span>
-                        ) : (
-                          <>
-                            Adhérent : {formatEuros(ev.price_member_cents)} | Non-adhérent :{' '}
-                            {formatEuros(ev.price_non_member_cents)} | Famille : -{ev.family_discount_percent || 0}%
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
                 </div>
               </div>
             </div>
@@ -3138,6 +3977,17 @@ export default function AdminCockpit() {
                 />
               </label>
               <label className="field">
+                <span className="field-label">Slogan (hero_slogan)</span>
+                <input
+                  className="input"
+                  placeholder="Construis ta confiance, maîtrise ton mouvement."
+                  value={siteContentDraft.hero_slogan}
+                  onChange={(e) =>
+                    setSiteContentDraft((p) => ({ ...p, hero_slogan: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="field">
                 <span className="field-label">Sous-titre (hero_subtitle)</span>
                 <textarea
                   rows={3}
@@ -3465,182 +4315,416 @@ export default function AdminCockpit() {
         </div>
       )}
 
-      {/* Unified Planning Session Modal (Create OR Edit + Attendance) */}
-      {sessionModalOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
+      {/* Unified Calendar & Event Modal */}
+      {calendarModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !calendarSaving && !sendingCalendarChat) {
+              setCalendarModalOpen(false);
+              setAttendanceModal(null);
+              setCalendarChatContent('');
+            }
+          }}
+        >
           <div className="modal-card modal-card--wide">
             <div className="modal-card__head">
               <div>
-                <span className="badge badge-accent-light">
-                  {sessionForm.id ? 'Séance existante' : 'Nouveau créneau'}
+                <span
+                  className="badge"
+                  style={{
+                    backgroundColor: getCalendarTypeMeta(calendarForm.event_type).bg,
+                    color: getCalendarTypeMeta(calendarForm.event_type).color,
+                    border: `1px solid ${getCalendarTypeMeta(calendarForm.event_type).border}`,
+                  }}
+                >
+                  {calendarForm.id
+                    ? `${getCalendarTypeMeta(calendarForm.event_type).label} • Fiche`
+                    : 'Nouvel événement'}
                 </span>
                 <h2 className="display-md mt-1" style={{ fontSize: '1.2rem' }}>
-                  {sessionForm.id ? sessionForm.title || 'Modifier le créneau' : 'Ajouter un créneau'}
+                  {calendarForm.id
+                    ? calendarForm.title || 'Modifier l’événement'
+                    : 'Créer un événement ou créneau'}
                 </h2>
               </div>
               <button
                 type="button"
                 className="btn btn-sm btn-outline-light"
                 onClick={() => {
-                  setSessionModalOpen(false);
+                  setCalendarModalOpen(false);
                   setAttendanceModal(null);
+                  setCalendarChatContent('');
                 }}
               >
                 <X size={15} />
               </button>
             </div>
 
-            {sessionForm.id && (
+            {calendarForm.id && (
               <div className="modal-card__tabs">
                 <button
                   type="button"
-                  className={`btn btn-sm ${sessionModalTab === 'edit' ? 'btn-dark' : 'btn-outline-light'}`}
-                  onClick={() => setSessionModalTab('edit')}
+                  className={`btn btn-sm ${calendarModalTab === 'settings' ? 'btn-dark' : 'btn-outline-light'}`}
+                  onClick={() => setCalendarModalTab('settings')}
                 >
                   <Pencil size={14} />
-                  <span>Modifier le créneau</span>
+                  <span>Paramètres</span>
                 </button>
+                {calendarForm.enable_attendance && calendarForm.linked_session_id && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${calendarModalTab === 'attendance' ? 'btn-dark' : 'btn-outline-light'}`}
+                    onClick={() => setCalendarModalTab('attendance')}
+                  >
+                    <Clock size={14} />
+                    <span>Appel / Émargement</span>
+                  </button>
+                )}
+                {calendarForm.registration_mode !== 'none' && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${calendarModalTab === 'registrations' ? 'btn-dark' : 'btn-outline-light'}`}
+                    onClick={() => setCalendarModalTab('registrations')}
+                  >
+                    <QrCode size={14} />
+                    <span>Inscrits &amp; Check-in QR</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={`btn btn-sm ${sessionModalTab === 'attendance' ? 'btn-dark' : 'btn-outline-light'}`}
-                  onClick={() => setSessionModalTab('attendance')}
+                  className={`btn btn-sm ${calendarModalTab === 'chat' ? 'btn-dark' : 'btn-outline-light'}`}
+                  onClick={() => setCalendarModalTab('chat')}
                 >
-                  <Clock size={14} />
-                  <span>Faire l’appel</span>
+                  <MessageSquare size={14} />
+                  <span>Fil de discussion</span>
                 </button>
               </div>
             )}
 
-            {sessionModalTab === 'edit' && (
+            {calendarModalTab === 'settings' && (
               <form
-                onSubmit={handleSaveSession}
+                onSubmit={handleSaveCalendarItem}
                 style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
               >
-                <label className="field">
-                  <span className="field-label">Groupe</span>
-                  <select
-                    className="select"
-                    required
-                    value={sessionForm.group_id}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, group_id: e.target.value }))}
-                  >
-                    {courseGroups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Titre</span>
-                  <input
-                    className="input"
-                    required
-                    placeholder="Ex: Franchissement & Précision"
-                    value={sessionForm.title}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, title: e.target.value }))}
-                  />
-                </label>
+                <div className="grid grid-2" style={{ gap: 10 }}>
+                  <label className="field">
+                    <span className="field-label">Type d’événement</span>
+                    <select
+                      className="select"
+                      value={calendarForm.event_type}
+                      onChange={(e) => handleCalendarTypeChange(e.target.value)}
+                    >
+                      <option value="cours">Cours</option>
+                      <option value="sortie">Sortie</option>
+                      <option value="stage">Stage</option>
+                      <option value="evenement_special">Événement spécial</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Titre</span>
+                    <input
+                      className="input"
+                      required
+                      placeholder="Ex: Cours Mardi Antigone ou Stage Printemps"
+                      value={calendarForm.title}
+                      onChange={(e) => setCalendarForm((p) => ({ ...p, title: e.target.value }))}
+                    />
+                  </label>
+                </div>
 
                 <div className="grid grid-3" style={{ gap: 10 }}>
                   <label className="field">
-                    <span className="field-label">Date</span>
+                    <span className="field-label">Date début</span>
                     <input
                       type="date"
                       className="input"
                       required
-                      value={sessionForm.session_date}
+                      value={calendarForm.start_date}
                       onChange={(e) =>
-                        setSessionForm((p) => ({ ...p, session_date: e.target.value }))
+                        setCalendarForm((p) => ({
+                          ...p,
+                          start_date: e.target.value,
+                          end_date: !p.end_date || p.end_date === p.start_date ? e.target.value : p.end_date,
+                        }))
                       }
                     />
                   </label>
                   <label className="field">
-                    <span className="field-label">Début</span>
+                    <span className="field-label">Heure début</span>
                     <input
                       type="time"
                       className="input"
-                      required
-                      value={sessionForm.start_time}
+                      value={calendarForm.start_time}
                       onChange={(e) =>
-                        setSessionForm((p) => ({ ...p, start_time: e.target.value }))
+                        setCalendarForm((p) => ({ ...p, start_time: e.target.value }))
                       }
                     />
                   </label>
                   <label className="field">
-                    <span className="field-label">Fin</span>
+                    <span className="field-label">Heure fin</span>
                     <input
                       type="time"
                       className="input"
-                      required
-                      value={sessionForm.end_time}
-                      onChange={(e) => setSessionForm((p) => ({ ...p, end_time: e.target.value }))}
+                      value={calendarForm.end_time}
+                      onChange={(e) =>
+                        setCalendarForm((p) => ({ ...p, end_time: e.target.value }))
+                      }
                     />
                   </label>
                 </div>
 
                 <div className="grid grid-2" style={{ gap: 10 }}>
                   <label className="field">
-                    <span className="field-label">Lieu</span>
+                    <span className="field-label">Type de lieu</span>
                     <select
                       className="select"
-                      value={sessionForm.location_type}
+                      value={calendarForm.location_type}
                       onChange={(e) =>
-                        setSessionForm((p) => ({ ...p, location_type: e.target.value }))
+                        setCalendarForm((p) => ({ ...p, location_type: e.target.value }))
                       }
                     >
-                      <option value="outdoor">Extérieur (Tramway)</option>
+                      <option value="outdoor">Extérieur (Tramway / Spot)</option>
                       <option value="indoor">Gymnase (Indoor)</option>
                     </select>
                   </label>
                   <label className="field">
-                    <span className="field-label">Point de RDV exact</span>
+                    <span className="field-label">Lieu / Arrêt de tram</span>
                     <input
                       className="input"
                       required
                       placeholder="Ex: Arrêt Tram Antigone (L1/L4)"
-                      value={sessionForm.meeting_point}
+                      value={calendarForm.location}
                       onChange={(e) =>
-                        setSessionForm((p) => ({ ...p, meeting_point: e.target.value }))
+                        setCalendarForm((p) => ({ ...p, location: e.target.value }))
                       }
                     />
                   </label>
                 </div>
 
                 <label className="field">
-                  <span className="field-label">Consignes coach</span>
+                  <span className="field-label">Description / Consignes</span>
                   <textarea
                     rows={2}
                     className="textarea"
-                    value={sessionForm.notes}
-                    onChange={(e) => setSessionForm((p) => ({ ...p, notes: e.target.value }))}
+                    placeholder="Infos pratiques, matériel, consignes coach..."
+                    value={calendarForm.description}
+                    onChange={(e) =>
+                      setCalendarForm((p) => ({ ...p, description: e.target.value }))
+                    }
                   />
                 </label>
 
+                <div className="field">
+                  <span className="field-label">Groupes ciblés</span>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                      padding: 10,
+                      border: '1px solid var(--border-light)',
+                      borderRadius: 'var(--radius)',
+                      backgroundColor: 'var(--bg-offwhite)',
+                    }}
+                  >
+                    <label className="flex-row" style={{ gap: 6, cursor: 'pointer', fontSize: '0.84rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={calendarForm.target_group_ids.length === 0}
+                        onChange={() =>
+                          setCalendarForm((p) => ({ ...p, target_group_ids: [], group_id: '' }))
+                        }
+                      />
+                      <span>
+                        <strong>Tous les groupes</strong>
+                      </span>
+                    </label>
+                    {courseGroups.map((g) => {
+                      const checked = calendarForm.target_group_ids.includes(g.id);
+                      return (
+                        <label
+                          key={g.id}
+                          className="flex-row"
+                          style={{ gap: 6, cursor: 'pointer', fontSize: '0.84rem' }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setCalendarForm((p) => {
+                                const nextIds = checked
+                                  ? p.target_group_ids.filter((id) => id !== g.id)
+                                  : [...p.target_group_ids, g.id];
+                                return {
+                                  ...p,
+                                  target_group_ids: nextIds,
+                                  group_id: nextIds[0] ? String(nextIds[0]) : '',
+                                };
+                              })
+                            }
+                          />
+                          <span>{g.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Options paramétrables */}
+                <div
+                  className="card card-offwhite"
+                  style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
+                    OPTIONS PARAMÉTRABLES
+                  </div>
+
+                  <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={calendarForm.is_public}
+                      onChange={(e) =>
+                        setCalendarForm((p) => ({ ...p, is_public: e.target.checked }))
+                      }
+                    />
+                    <span>Visible sur le site public (Stages &amp; Événements)</span>
+                  </label>
+
+                  <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={calendarForm.enable_attendance}
+                      onChange={(e) =>
+                        setCalendarForm((p) => ({ ...p, enable_attendance: e.target.checked }))
+                      }
+                    />
+                    <span>Activer la feuille d’appel / émargement</span>
+                  </label>
+
+                  <div className="grid grid-2" style={{ gap: 10 }}>
+                    <label className="field">
+                      <span className="field-label">Inscription &amp; Tarif</span>
+                      <select
+                        className="select"
+                        value={calendarForm.registration_mode}
+                        onChange={(e) =>
+                          setCalendarForm((p) => ({ ...p, registration_mode: e.target.value }))
+                        }
+                      >
+                        <option value="none">Sans inscription (créneau / libre)</option>
+                        <option value="rsvp">Inscription gratuite (RSVP)</option>
+                        <option value="ticket">Billetterie QR &amp; Tarif</option>
+                      </select>
+                    </label>
+                    {calendarForm.registration_mode !== 'none' && (
+                      <label className="field">
+                        <span className="field-label">Capacité max</span>
+                        <input
+                          type="number"
+                          min={1}
+                          className="input font-mono"
+                          value={calendarForm.capacity}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({ ...p, capacity: e.target.value }))
+                          }
+                        />
+                      </label>
+                    )}
+                  </div>
+
+                  {calendarForm.registration_mode === 'ticket' && (
+                    <div className="grid grid-3" style={{ gap: 10 }}>
+                      <label className="field">
+                        <span className="field-label">Tarif adhérent (€)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.5"
+                          className="input font-mono"
+                          value={calendarForm.price_member_eur}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({ ...p, price_member_eur: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Tarif non-adhérent (€)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.5"
+                          className="input font-mono"
+                          value={calendarForm.price_non_member_eur}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({ ...p, price_non_member_eur: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Remise famille (%)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          className="input font-mono"
+                          value={calendarForm.family_discount_percent}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({
+                              ...p,
+                              family_discount_percent: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {!calendarForm.id && (
+                    <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={calendarForm.notify_email}
+                        onChange={(e) =>
+                          setCalendarForm((p) => ({ ...p, notify_email: e.target.checked }))
+                        }
+                      />
+                      <span>Envoyer une invitation par e-mail aux membres ciblés</span>
+                    </label>
+                  )}
+                </div>
+
                 <div className="flex-between mt-2" style={{ gap: 10 }}>
-                  {sessionForm.id ? (
+                  {calendarForm.id ? (
                     <button
                       type="button"
-                      onClick={() => handleDeleteSession(sessionForm.id)}
+                      onClick={() => handleDeleteCalendarItem(calendarForm.id)}
                       className="btn btn-sm btn-outline-light"
                       style={{ color: 'var(--status-danger)' }}
                     >
                       <Trash2 size={14} />
-                      <span>Supprimer le créneau</span>
+                      <span>Supprimer</span>
                     </button>
                   ) : (
                     <span />
                   )}
-                  <button type="submit" className="btn btn-primary">
+                  <button type="submit" className="btn btn-primary" disabled={calendarSaving}>
                     <Save size={15} />
-                    <span>{sessionForm.id ? 'Enregistrer' : 'Publier au planning'}</span>
+                    <span>
+                      {calendarSaving
+                        ? 'Enregistrement...'
+                        : calendarForm.id
+                          ? 'Enregistrer'
+                          : 'Créer au calendrier'}
+                    </span>
                   </button>
                 </div>
               </form>
             )}
 
-            {sessionModalTab === 'attendance' && (
+            {calendarModalTab === 'attendance' && calendarForm.id && (
               <div>
                 {!attendanceModal ? (
                   <div className="card card-offwhite">Chargement de la feuille d’appel...</div>
@@ -3712,6 +4796,98 @@ export default function AdminCockpit() {
                   </>
                 )}
               </div>
+            )}
+
+            {calendarModalTab === 'registrations' && calendarForm.id && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div className="card card-offwhite flex-between" style={{ padding: 14, flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                      INSCRIPTIONS ACTIVES
+                    </div>
+                    <div className="font-mono" style={{ fontSize: '1.3rem', fontWeight: 700 }}>
+                      {calendarForm.registrations_count} / {calendarForm.capacity} places
+                    </div>
+                  </div>
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.82rem' }}>
+                    {calendarForm.registration_mode === 'ticket'
+                      ? `Adhérent ${calendarForm.price_member_eur} € • Non-adhérent ${calendarForm.price_non_member_eur} €`
+                      : 'Inscription gratuite (RSVP)'}
+                  </div>
+                </div>
+
+                <div className="card card-dark">
+                  <div className="eyebrow">Pointage Entrée</div>
+                  <h3 className="display-md mt-1" style={{ fontSize: '1.1rem' }}>
+                    Check-in Billet QR Code
+                  </h3>
+                  <form onSubmit={handleCalendarCheckin} className="flex-row mt-2">
+                    <input
+                      className="input font-mono"
+                      style={{ maxWidth: 320 }}
+                      required
+                      placeholder="Code billet (ex: AMP-E1-...)"
+                      value={checkinCode}
+                      onChange={(e) => setCheckinCode(e.target.value)}
+                    />
+                    <button type="submit" className="btn btn-primary">
+                      <QrCode size={16} />
+                      <span>Valider l’entrée</span>
+                    </button>
+                  </form>
+                  {checkinResult && (
+                    <div className="alert alert-success mt-2">
+                      <CheckCircle2 size={18} />
+                      <span>
+                        {checkinResult.alreadyCheckedIn ? 'Déjà pointé : ' : 'Entrée validée : '}
+                        <strong>{checkinResult.registration?.participant_name}</strong> -{' '}
+                        {checkinResult.registration?.event_title}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {calendarModalTab === 'chat' && calendarForm.id && (
+              <form
+                onSubmit={handleSendCalendarChat}
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <p className="text-muted-light" style={{ fontSize: '0.86rem', margin: 0 }}>
+                  {calendarForm.event_type === 'cours' && calendarForm.linked_session_id
+                    ? 'Ce message créera le fil de discussion de la séance si nécessaire et notifiera les membres du groupe.'
+                    : 'Ce message créera le canal de l’événement si nécessaire et notifiera les participants inscrits.'}
+                </p>
+                <label className="field">
+                  <span className="field-label">Message aux participants</span>
+                  <textarea
+                    rows={4}
+                    className="textarea"
+                    required
+                    placeholder="Ex: Changement de point de RDV, matériel à prévoir..."
+                    value={calendarChatContent}
+                    onChange={(e) => setCalendarChatContent(e.target.value)}
+                  />
+                </label>
+                <div className="flex-between">
+                  <button
+                    type="button"
+                    className="btn btn-outline-light"
+                    onClick={() => setCalendarModalTab('settings')}
+                  >
+                    Retour
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={sendingCalendarChat || !calendarChatContent.trim()}
+                  >
+                    <Send size={15} />
+                    <span>{sendingCalendarChat ? 'Envoi...' : 'Publier dans le fil'}</span>
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         </div>
@@ -3917,6 +5093,7 @@ export default function AdminCockpit() {
           </div>
         </div>
       )}
+
     </AppShell>
   );
 }

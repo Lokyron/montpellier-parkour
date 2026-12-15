@@ -86,13 +86,13 @@ export const COURSE_GROUPS = [
       {
         day: 'Mercredi',
         time: '17h00 - 18h30',
-        location: 'Extérieur (accès Tram)',
+        location: 'Extérieur - Arrêt de tram communiqué via l’espace membre / application',
         note: 'Lieu de RDV confirmé chaque semaine sur l’Espace Membre',
       },
       {
         day: 'Samedi',
         time: '09h30 - 11h00',
-        location: 'Extérieur (accès Tram)',
+        location: 'Extérieur - Arrêt de tram communiqué via l’espace membre / application',
         note: 'Séance technique & jeux de déplacement',
       },
     ],
@@ -116,7 +116,7 @@ export const COURSE_GROUPS = [
       {
         day: 'Samedi',
         time: '11h00 - 12h30',
-        location: 'Extérieur (accès Tram)',
+        location: 'Extérieur - Arrêt de tram communiqué via l’espace membre / application',
         note: 'Mise en application sur les spots de Montpellier',
       },
     ],
@@ -133,13 +133,13 @@ export const COURSE_GROUPS = [
       {
         day: 'Mardi',
         time: '18h30 - 20h00',
-        location: 'Extérieur (accès Tram)',
+        location: 'Extérieur - Arrêt de tram communiqué via l’espace membre / application',
         note: 'Travail technique & renforcement',
       },
       {
         day: 'Dimanche',
         time: '15h00 - 17h00 (Hiver) / 18h00 - 20h00 (Été)',
-        location: 'Extérieur (accès Tram)',
+        location: 'Extérieur - Arrêt de tram communiqué via l’espace membre / application',
         note: 'Session collective multi-niveaux',
       },
     ],
@@ -163,7 +163,7 @@ export const COURSE_GROUPS = [
       {
         day: 'Dimanche',
         time: '15h00 - 17h00 (Hiver) / 18h00 - 20h00 (Été)',
-        location: 'Extérieur (accès Tram)',
+        location: 'Extérieur - Arrêt de tram communiqué via l’espace membre / application',
         note: 'Session collective & défis techniques',
       },
     ],

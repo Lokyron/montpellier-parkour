@@ -49,7 +49,7 @@ function computeAgeFromBirthDate(birthDateStr) {
 
 export default function Adhesion() {
   const [searchParams] = useSearchParams();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, register } = useAuth();
   const { addMembershipItem, openDrawer } = useCart();
 
   const initialGroupParam = searchParams.get('group') || COURSE_GROUPS[0].id;
@@ -62,6 +62,10 @@ export default function Adhesion() {
   const [participantFirstName, setParticipantFirstName] = useState('');
   const [participantLastName, setParticipantLastName] = useState('');
   const [birthDate, setBirthDate] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [guardianFirstName, setGuardianFirstName] = useState('');
+  const [guardianLastName, setGuardianLastName] = useState('');
 
   // Promo / Pass'Sport
   const [promoCode, setPromoCode] = useState('');
@@ -207,10 +211,18 @@ export default function Adhesion() {
     setSubmitError('');
 
     if (!isAuthenticated) {
-      setSubmitError(
-        'Vous devez être connecté à votre compte AMP pour enregistrer votre dossier et téléverser vos pièces.'
-      );
-      return;
+      if (!accountEmail.trim() || accountPassword.length < 8) {
+        setSubmitError(
+          'Veuillez renseigner votre e-mail et un mot de passe (8 caractères min.) pour créer votre accès membre en même temps que votre adhésion.'
+        );
+        return;
+      }
+      if (isMinorParticipant && (!guardianFirstName.trim() || !guardianLastName.trim())) {
+        setSubmitError(
+          'Pour un pratiquant mineur, veuillez renseigner le prénom et le nom du parent / tuteur légal.'
+        );
+        return;
+      }
     }
 
     if (!files.reglement) {
@@ -241,6 +253,19 @@ export default function Adhesion() {
     setSubmitting(true);
 
     try {
+      if (!isAuthenticated) {
+        await register({
+          email: accountEmail.trim(),
+          password: accountPassword,
+          first_name: isMinorParticipant
+            ? guardianFirstName.trim()
+            : participantFirstName.trim(),
+          last_name: isMinorParticipant
+            ? guardianLastName.trim()
+            : participantLastName.trim(),
+        });
+      }
+
       const matchedDbGroup =
         dbGroups.find((g) => g.slug === selectedGroup.id) ||
         dbGroups.find(
@@ -353,24 +378,20 @@ export default function Adhesion() {
           {!isAuthenticated && !dossierCreated && (
             <div className="alert alert-info mb-3" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <LogIn size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
+                <UserCheck size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
                 <span>
-                  Connectez-vous ou créez votre compte AMP avant de valider votre dossier et
-                  téléverser vos pièces.
+                  <strong>Inscription directe :</strong> remplissez votre dossier ci-dessous sans
+                  connexion préalable, votre espace membre sera créé automatiquement à la validation.
                 </span>
               </div>
-              <div className="flex-row" style={{ gap: 8 }}>
-                <Link
-                  to="/connexion"
-                  state={{ from: '/adhesion' }}
-                  className="btn btn-sm btn-primary"
-                >
-                  Se connecter
-                </Link>
-                <Link to="/inscription" className="btn btn-sm btn-outline-light">
-                  Créer un compte
-                </Link>
-              </div>
+              <Link
+                to="/connexion"
+                state={{ from: '/adhesion' }}
+                className="btn btn-sm btn-outline-light"
+              >
+                <LogIn size={14} />
+                <span>Déjà adhérent ? Me connecter</span>
+              </Link>
             </div>
           )}
 
@@ -578,6 +599,66 @@ export default function Adhesion() {
                       onChange={(e) => setBirthDate(e.target.value)}
                     />
                   </label>
+
+                  {!isAuthenticated && (
+                    <div
+                      className="card card-light mt-2"
+                      style={{ padding: 14, display: 'grid', gap: 12 }}
+                    >
+                      <div className="field-label" style={{ marginBottom: 0 }}>
+                        Coordonnées pour votre futur Espace Membre
+                      </div>
+                      {isMinorParticipant && (
+                        <div className="grid grid-2" style={{ gap: 12 }}>
+                          <label className="field">
+                            <span className="field-label">Prénom du parent / tuteur</span>
+                            <input
+                              className="input"
+                              required
+                              value={guardianFirstName}
+                              onChange={(e) => setGuardianFirstName(e.target.value)}
+                              placeholder="Prénom du responsable légal"
+                            />
+                          </label>
+                          <label className="field">
+                            <span className="field-label">Nom du parent / tuteur</span>
+                            <input
+                              className="input"
+                              required
+                              value={guardianLastName}
+                              onChange={(e) => setGuardianLastName(e.target.value)}
+                              placeholder="Nom du responsable légal"
+                            />
+                          </label>
+                        </div>
+                      )}
+                      <div className="grid grid-2" style={{ gap: 12 }}>
+                        <label className="field">
+                          <span className="field-label">Adresse e-mail</span>
+                          <input
+                            type="email"
+                            className="input"
+                            required
+                            value={accountEmail}
+                            onChange={(e) => setAccountEmail(e.target.value)}
+                            placeholder="vous@exemple.fr"
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Mot de passe (8 car. min.)</span>
+                          <input
+                            type="password"
+                            className="input"
+                            required
+                            minLength={8}
+                            value={accountPassword}
+                            onChange={(e) => setAccountPassword(e.target.value)}
+                            placeholder="Créer un mot de passe"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Step 3: Droit à l'image */}
@@ -886,19 +967,7 @@ export default function Adhesion() {
                 {submitError && (
                   <div className="alert alert-danger">
                     <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                    <div>
-                      <div>{submitError}</div>
-                      {!isAuthenticated && (
-                        <Link
-                          to="/connexion"
-                          state={{ from: '/adhesion' }}
-                          className="font-mono"
-                          style={{ textDecoration: 'underline' }}
-                        >
-                          Se connecter ou créer un compte
-                        </Link>
-                      )}
-                    </div>
+                    <div>{submitError}</div>
                   </div>
                 )}
 

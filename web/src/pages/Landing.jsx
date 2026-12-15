@@ -153,7 +153,28 @@ export default function Landing() {
 
         <div className="container hero-content">
           <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <div className="eyebrow">Association Montpellier Parkour - Affiliée FPK</div>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 12px',
+                borderRadius: '999px',
+                background: 'rgba(255, 255, 255, 0.1)',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
+                backdropFilter: 'blur(8px)',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                color: '#E2E8F0',
+              }}
+            >
+              <img
+                src="/assets/official/logo-fpk.png"
+                alt="FPK"
+                style={{ width: 18, height: 18, objectFit: 'contain' }}
+              />
+              <span>Affiliée à la Fédération de Parkour (FPK)</span>
+            </div>
             {canEditContent && (
               <Link to="/admin?tab=content" className="admin-inline-edit-btn">
                 <Pencil size={13} />
@@ -162,16 +183,31 @@ export default function Landing() {
             )}
           </div>
           <h1 className="display-xl mt-2" style={{ maxWidth: 920 }}>
-            {siteContent.hero_title ? (
+            {siteContent.hero_title &&
+            siteContent.hero_title !== 'Association Montpellier Parkour' &&
+            !siteContent.hero_title.includes('Art du Déplacement') ? (
               siteContent.hero_title
             ) : (
               <>
-                L’Art du Déplacement.{' '}
-                <span className="text-accent">Sans Artifice.</span>
+                Association
+                <br />
+                <span className="text-accent">Montpellier Parkour</span>
               </>
             )}
           </h1>
-          <p className="page-hero__lead">
+          <p
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 'clamp(1.1rem, 2vw, 1.38rem)',
+              fontWeight: 600,
+              color: '#FFFFFF',
+              marginTop: 10,
+              marginBottom: 8,
+            }}
+          >
+            {siteContent.hero_slogan || 'Construis ta confiance, maîtrise ton mouvement.'}
+          </p>
+          <p className="page-hero__lead" style={{ marginTop: 0 }}>
             {siteContent.hero_subtitle ||
               'Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires en extérieur et au Palais Universitaire des sports.'}
           </p>

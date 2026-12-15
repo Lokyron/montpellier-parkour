@@ -44,7 +44,7 @@ router.get('/overview', (_req, res) => {
               (SELECT COUNT(*) FROM event_registrations r
                WHERE r.event_id = e.id AND r.status IN ('confirmed', 'pending_payment')) AS reserved_count
        FROM events e
-       WHERE e.active = 1
+       WHERE e.active = 1 AND e.is_public = 1
        ORDER BY e.start_date ASC
        LIMIT 6`
     )

@@ -242,24 +242,126 @@ router.get(
   requireRole('super_admin', 'secretaire', 'tresoriere'),
   (_req, res) => {
     const db = getDb();
+    const calcAge = (birthStr) => {
+      if (!birthStr) return null;
+      const d = new Date(birthStr);
+      if (Number.isNaN(d.getTime())) return null;
+      const now = new Date();
+      let age = now.getFullYear() - d.getFullYear();
+      const m = now.getMonth() - d.getMonth();
+      if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age -= 1;
+      return age;
+    };
+
+    const allMinors = db
+      .prepare('SELECT id, parent_user_id, first_name, last_name, birth_date FROM minors ORDER BY id ASC')
+      .all();
+    const allMemberships = db
+      .prepare(
+        `SELECT m.id, m.user_id, m.minor_id, m.group_id, m.season, m.status, m.final_price_cents, m.birth_date, m.created_at,
+                cg.name AS group_name, cg.age_category AS group_age_category
+         FROM memberships m
+         LEFT JOIN course_groups cg ON cg.id = m.group_id
+         ORDER BY m.created_at DESC, m.id DESC`
+      )
+      .all();
+
+    const minorsByUser = new Map();
+    for (const mi of allMinors) {
+      if (!minorsByUser.has(mi.parent_user_id)) minorsByUser.set(mi.parent_user_id, []);
+      minorsByUser.get(mi.parent_user_id).push({ ...mi, age: calcAge(mi.birth_date) });
+    }
+
+    const membershipsByUser = new Map();
+    for (const ms of allMemberships) {
+      if (!membershipsByUser.has(ms.user_id)) membershipsByUser.set(ms.user_id, []);
+      membershipsByUser.get(ms.user_id).push(ms);
+    }
+
     const rows = db
       .prepare(
         `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role,
+                u.assigned_group_id, u.is_group_admin,
+                ag.name AS assigned_group_name,
                 u.totp_enabled, u.brevo_synced_at, u.created_at,
                 (SELECT COUNT(*) FROM minors mi WHERE mi.parent_user_id = u.id) AS minors_count,
                 (SELECT COUNT(*) FROM memberships m WHERE m.user_id = u.id AND m.status = 'active') AS active_memberships_count,
                 (SELECT COUNT(*) FROM memberships m WHERE m.user_id = u.id) AS total_memberships_count
          FROM users u
+         LEFT JOIN course_groups ag ON ag.id = u.assigned_group_id
          ORDER BY u.created_at DESC, u.id DESC`
       )
       .all()
-      .map((u) => ({
-        ...u,
-        totp_enabled: Boolean(u.totp_enabled),
-      }));
+      .map((u) => {
+        const userMemberships = membershipsByUser.get(u.id) || [];
+        const userMinors = minorsByUser.get(u.id) || [];
+        const activeOrLatestMs =
+          userMemberships.find((m) => m.status === 'active') || userMemberships[0] || null;
+        const birthDate =
+          userMemberships.find((m) => m.birth_date)?.birth_date ||
+          userMinors.find((mi) => mi.birth_date)?.birth_date ||
+          null;
+        return {
+          ...u,
+          totp_enabled: Boolean(u.totp_enabled),
+          is_group_admin: Boolean(u.is_group_admin),
+          primary_group_id: u.assigned_group_id || activeOrLatestMs?.group_id || null,
+          primary_group_name: u.assigned_group_name || activeOrLatestMs?.group_name || null,
+          birth_date: birthDate,
+          age: calcAge(birthDate),
+          minors: userMinors,
+          memberships: userMemberships,
+        };
+      });
 
     res.json({ members: rows });
   }
+);
+
+router.put(
+  '/members/:id/profile',
+  requireRole('super_admin', 'secretaire'),
+  asyncHandler(async (req, res) => {
+    const targetId = Number(req.params.id);
+    const db = getDb();
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    if (!user) {
+      throw new AppError(404, 'Utilisateur introuvable.');
+    }
+
+    const firstName = req.body?.first_name !== undefined ? String(req.body.first_name).trim() : user.first_name;
+    const lastName = req.body?.last_name !== undefined ? String(req.body.last_name).trim() : user.last_name;
+    const phone = req.body?.phone !== undefined ? (req.body.phone ? String(req.body.phone).trim() : null) : user.phone;
+
+    let assignedGroupId = user.assigned_group_id ?? null;
+    if (req.body?.assigned_group_id !== undefined) {
+      assignedGroupId = req.body.assigned_group_id ? Number(req.body.assigned_group_id) : null;
+      if (assignedGroupId !== null) {
+        const grp = db.prepare('SELECT id FROM course_groups WHERE id = ?').get(assignedGroupId);
+        if (!grp) throw new AppError(400, 'Groupe introuvable.');
+      }
+    }
+
+    const isGroupAdmin =
+      req.body?.is_group_admin !== undefined
+        ? req.body.is_group_admin
+          ? 1
+          : 0
+        : user.is_group_admin ?? 0;
+
+    if (!firstName || !lastName) {
+      throw new AppError(400, 'Prénom et nom sont obligatoires.');
+    }
+
+    db.prepare(
+      `UPDATE users
+       SET first_name = ?, last_name = ?, phone = ?, assigned_group_id = ?, is_group_admin = ?
+       WHERE id = ?`
+    ).run(firstName, lastName, phone, assignedGroupId, assignedGroupId ? isGroupAdmin : 0, targetId);
+
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    res.json({ member: sanitizeUser(updated) });
+  })
 );
 
 router.put(
@@ -622,6 +724,538 @@ router.put(
 
     const event = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
     res.json({ event: formatEventRow(event) });
+  })
+);
+
+const CALENDAR_EVENT_TYPES = [
+  'cours',
+  'sortie',
+  'stage',
+  'evenement_special',
+  'interclub',
+  'voyage',
+  'ag',
+  'autre',
+];
+
+function resolveSessionGroupId(db, explicitGroupId, targetGroupIds) {
+  if (explicitGroupId !== null && explicitGroupId !== undefined && Number(explicitGroupId) > 0) {
+    return Number(explicitGroupId);
+  }
+  if (Array.isArray(targetGroupIds) && targetGroupIds.length > 0) {
+    return Number(targetGroupIds[0]);
+  }
+  const fallback = db.prepare('SELECT id FROM course_groups ORDER BY id ASC LIMIT 1').get();
+  return fallback ? fallback.id : null;
+}
+
+router.get(
+  '/calendar',
+  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
+  (_req, res) => {
+    const db = getDb();
+    const rows = db
+      .prepare(
+        `SELECT e.*,
+                cg.name AS group_name,
+                cg.slug AS group_slug,
+                COALESCE((
+                  SELECT COUNT(*) FROM event_registrations r
+                  WHERE r.event_id = e.id AND r.status != 'cancelled'
+                ), 0) AS registrations_count,
+                COALESCE((
+                  SELECT SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END)
+                  FROM attendance a
+                  WHERE a.session_id = e.linked_session_id
+                ), 0) AS present_count,
+                COALESCE((
+                  SELECT SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END)
+                  FROM attendance a
+                  WHERE a.session_id = e.linked_session_id
+                ), 0) AS absent_count,
+                COALESCE((
+                  SELECT SUM(CASE WHEN a.status = 'excused' THEN 1 ELSE 0 END)
+                  FROM attendance a
+                  WHERE a.session_id = e.linked_session_id
+                ), 0) AS excused_count
+         FROM events e
+         LEFT JOIN course_groups cg ON cg.id = e.group_id
+         ORDER BY e.start_date ASC, COALESCE(e.start_time, '') ASC, e.id ASC`
+      )
+      .all();
+
+    const today = new Date().toISOString().slice(0, 10);
+    let upcomingCount = 0;
+    let presentTotal = 0;
+    let absentTotal = 0;
+    let excusedTotal = 0;
+
+    const items = rows.map((row) => {
+      if (row.start_date >= today) {
+        upcomingCount += 1;
+      }
+      const presentCount = Number(row.present_count || 0);
+      const absentCount = Number(row.absent_count || 0);
+      const excusedCount = Number(row.excused_count || 0);
+      presentTotal += presentCount;
+      absentTotal += absentCount;
+      excusedTotal += excusedCount;
+
+      return {
+        ...formatEventRow(row),
+        present_count: presentCount,
+        absent_count: absentCount,
+        excused_count: excusedCount,
+        registrations_count: Number(row.registrations_count || 0),
+      };
+    });
+
+    const attendanceTotal = presentTotal + absentTotal + excusedTotal;
+    const attendanceRate =
+      attendanceTotal > 0 ? Math.round((presentTotal / attendanceTotal) * 100) : 0;
+    const absenceRate =
+      attendanceTotal > 0 ? Math.round((absentTotal / attendanceTotal) * 100) : 0;
+
+    res.json({
+      items,
+      stats: {
+        total_items: items.length,
+        upcoming_count: upcomingCount,
+        attendance_total: attendanceTotal,
+        present_total: presentTotal,
+        absent_total: absentTotal,
+        attendance_rate: attendanceRate,
+        absence_rate: absenceRate,
+      },
+    });
+  }
+);
+
+router.post(
+  '/calendar',
+  requireRole('super_admin', 'secretaire', 'encadrant'),
+  asyncHandler(async (req, res) => {
+    const title = String(req.body?.title || '').trim();
+    const eventType = String(req.body?.event_type || 'stage').trim();
+    const description = req.body?.description ? String(req.body.description).trim() : null;
+    const startDate = String(req.body?.start_date || '').trim();
+    const endDate = req.body?.end_date ? String(req.body.end_date).trim() : startDate;
+    const startTime = req.body?.start_time ? String(req.body.start_time).trim() : null;
+    const endTime = req.body?.end_time ? String(req.body.end_time).trim() : null;
+    const location = String(req.body?.location || '').trim();
+    const locationType = String(req.body?.location_type || 'outdoor').trim();
+    const isPublic =
+      req.body?.is_public !== undefined
+        ? parseBooleanFlag(req.body.is_public)
+          ? 1
+          : 0
+        : eventType === 'cours'
+          ? 0
+          : 1;
+    const registrationMode = req.body?.registration_mode
+      ? String(req.body.registration_mode).trim()
+      : eventType === 'cours'
+        ? 'none'
+        : 'ticket';
+    const enableAttendance =
+      req.body?.enable_attendance !== undefined
+        ? parseBooleanFlag(req.body.enable_attendance) || eventType === 'cours'
+          ? 1
+          : 0
+        : eventType === 'cours'
+          ? 1
+          : 0;
+    const capacity = Number(req.body?.capacity ?? 30);
+    const priceMemberCents = Number(req.body?.price_member_cents ?? 0);
+    const priceNonMemberCents = Number(req.body?.price_non_member_cents ?? 0);
+    const familyDiscountPercent = Number(req.body?.family_discount_percent ?? 0);
+    const requiresAuthorization = req.body?.requires_authorization ? 1 : 0;
+    const imageUrl =
+      req.body?.image_url !== undefined && req.body?.image_url !== null
+        ? String(req.body.image_url).trim() || null
+        : null;
+    const notifyEmail = parseBooleanFlag(req.body?.notify_email);
+
+    const targetGroupIdsRaw =
+      req.body?.target_group_ids_json !== undefined
+        ? req.body.target_group_ids_json
+        : req.body?.target_group_ids;
+    const targetGroupIdsJson =
+      normalizeOptionalIdArrayJson(targetGroupIdsRaw, 'target_group_ids') ?? null;
+    const targetGroupIds = parseIdArrayJson(targetGroupIdsJson);
+    const explicitGroupId = req.body?.group_id ? Number(req.body.group_id) : null;
+
+    if (!title || !startDate || !location) {
+      throw new AppError(400, 'Titre, date de début et lieu sont obligatoires.');
+    }
+    if (!CALENDAR_EVENT_TYPES.includes(eventType)) {
+      throw new AppError(400, 'Type d’événement invalide.');
+    }
+    if (!['outdoor', 'indoor'].includes(locationType)) {
+      throw new AppError(400, 'Type de lieu invalide (outdoor ou indoor).');
+    }
+
+    const db = getDb();
+    const baseSlug = slugify(req.body?.slug || title);
+    let slug = baseSlug || `event-${Date.now()}`;
+    if (db.prepare('SELECT id FROM events WHERE slug = ?').get(slug)) {
+      slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+    }
+
+    const sessionGroupId = resolveSessionGroupId(db, explicitGroupId, targetGroupIds);
+    const storedGroupId = explicitGroupId || (eventType === 'cours' ? sessionGroupId : null);
+
+    let createdEventId = null;
+    const tx = db.transaction(() => {
+      let linkedSessionId = null;
+      if (enableAttendance && sessionGroupId) {
+        const sessionInfo = db
+          .prepare(
+            `INSERT INTO planning_sessions
+               (group_id, title, session_date, start_time, end_time, location_type, meeting_point, notes, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            sessionGroupId,
+            title,
+            startDate,
+            startTime || '18:00',
+            endTime || '20:00',
+            locationType,
+            location,
+            description,
+            req.user.id
+          );
+        linkedSessionId = Number(sessionInfo.lastInsertRowid);
+      }
+
+      const info = db
+        .prepare(
+          `INSERT INTO events
+             (slug, title, event_type, description, image_url, target_group_ids_json,
+              start_date, end_date, start_time, end_time, location, location_type,
+              is_public, registration_mode, enable_attendance, group_id, linked_session_id,
+              capacity, price_member_cents, price_non_member_cents, family_discount_percent,
+              requires_authorization, active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+        )
+        .run(
+          slug,
+          title,
+          eventType,
+          description,
+          imageUrl,
+          targetGroupIdsJson,
+          startDate,
+          endDate,
+          startTime,
+          endTime,
+          location,
+          locationType,
+          isPublic,
+          registrationMode,
+          enableAttendance,
+          storedGroupId,
+          linkedSessionId,
+          Math.max(1, capacity),
+          Math.max(0, priceMemberCents),
+          Math.max(0, priceNonMemberCents),
+          Math.min(100, Math.max(0, familyDiscountPercent)),
+          requiresAuthorization
+        );
+      createdEventId = Number(info.lastInsertRowid);
+    });
+
+    tx();
+
+    if (notifyEmail) {
+      const recipients = targetGroupIds.length
+        ? db
+            .prepare(
+              `SELECT DISTINCT u.email, u.first_name
+               FROM memberships m
+               JOIN users u ON u.id = m.user_id
+               WHERE m.status = 'active'
+                 AND u.email IS NOT NULL
+                 AND u.email != ''
+                 AND m.group_id IN (${targetGroupIds.map(() => '?').join(',')})`
+            )
+            .all(...targetGroupIds)
+        : db
+            .prepare(
+              `SELECT DISTINCT u.email, u.first_name
+               FROM memberships m
+               JOIN users u ON u.id = m.user_id
+               WHERE m.status = 'active'
+                 AND u.email IS NOT NULL
+                 AND u.email != ''`
+            )
+            .all();
+
+      const timeLabel = startTime ? ` (${startTime}${endTime ? ` - ${endTime}` : ''})` : '';
+      void (async () => {
+        for (const recipient of recipients) {
+          try {
+            await sendTransactionalEmail({
+              to: recipient.email,
+              subject: `Invitation AMP : ${title}`,
+              templateCode: 'calendar_invitation',
+              html: `<p>Bonjour ${recipient.first_name || ''},</p>
+<p>Un nouvel événement vient d'être ajouté à votre calendrier AMP : <strong>${title}</strong>.</p>
+<p>Date : <strong>${startDate}${timeLabel}</strong><br/>Lieu : <strong>${location}</strong></p>
+${description ? `<p>${description}</p>` : ''}`,
+            });
+          } catch {
+            // Best-effort non-blocking email delivery
+          }
+        }
+      })();
+    }
+
+    const item = db.prepare('SELECT * FROM events WHERE id = ?').get(createdEventId);
+    res.status(201).json({ item: formatEventRow(item) });
+  })
+);
+
+router.put(
+  '/calendar/:id',
+  requireRole('super_admin', 'secretaire', 'encadrant'),
+  asyncHandler(async (req, res) => {
+    const eventId = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
+    if (!existing) {
+      throw new AppError(404, 'Événement introuvable.');
+    }
+
+    const targetGroupIdsRaw =
+      req.body?.target_group_ids_json !== undefined
+        ? req.body.target_group_ids_json
+        : req.body?.target_group_ids;
+    const normalizedTargets = normalizeOptionalIdArrayJson(
+      targetGroupIdsRaw,
+      'target_group_ids'
+    );
+
+    const nextEventType =
+      req.body?.event_type !== undefined
+        ? String(req.body.event_type).trim()
+        : existing.event_type;
+    if (!CALENDAR_EVENT_TYPES.includes(nextEventType)) {
+      throw new AppError(400, 'Type d’événement invalide.');
+    }
+
+    const nextLocationType =
+      req.body?.location_type !== undefined
+        ? String(req.body.location_type).trim()
+        : existing.location_type || 'outdoor';
+    if (!['outdoor', 'indoor'].includes(nextLocationType)) {
+      throw new AppError(400, 'Type de lieu invalide (outdoor ou indoor).');
+    }
+
+    const nextTargetGroupIdsJson =
+      normalizedTargets !== undefined ? normalizedTargets : existing.target_group_ids_json;
+    const nextTargetGroupIds = parseIdArrayJson(nextTargetGroupIdsJson);
+    const nextGroupId =
+      req.body?.group_id !== undefined
+        ? req.body.group_id
+          ? Number(req.body.group_id)
+          : null
+        : existing.group_id;
+
+    const nextEnableAttendance =
+      req.body?.enable_attendance !== undefined
+        ? parseBooleanFlag(req.body.enable_attendance)
+          ? 1
+          : 0
+        : existing.enable_attendance;
+
+    const fields = {
+      title: req.body?.title !== undefined ? String(req.body.title).trim() : existing.title,
+      event_type: nextEventType,
+      description:
+        req.body?.description !== undefined
+          ? req.body.description
+            ? String(req.body.description).trim()
+            : null
+          : existing.description,
+      image_url:
+        req.body?.image_url !== undefined
+          ? req.body.image_url !== null
+            ? String(req.body.image_url).trim() || null
+            : null
+          : existing.image_url,
+      target_group_ids_json: nextTargetGroupIdsJson,
+      start_date:
+        req.body?.start_date !== undefined
+          ? String(req.body.start_date).trim()
+          : existing.start_date,
+      end_date:
+        req.body?.end_date !== undefined
+          ? req.body.end_date
+            ? String(req.body.end_date).trim()
+            : null
+          : existing.end_date,
+      start_time:
+        req.body?.start_time !== undefined
+          ? req.body.start_time
+            ? String(req.body.start_time).trim()
+            : null
+          : existing.start_time,
+      end_time:
+        req.body?.end_time !== undefined
+          ? req.body.end_time
+            ? String(req.body.end_time).trim()
+            : null
+          : existing.end_time,
+      location:
+        req.body?.location !== undefined ? String(req.body.location).trim() : existing.location,
+      location_type: nextLocationType,
+      is_public:
+        req.body?.is_public !== undefined
+          ? parseBooleanFlag(req.body.is_public)
+            ? 1
+            : 0
+          : existing.is_public,
+      registration_mode:
+        req.body?.registration_mode !== undefined
+          ? String(req.body.registration_mode).trim()
+          : existing.registration_mode,
+      enable_attendance: nextEnableAttendance,
+      group_id: nextGroupId,
+      capacity:
+        req.body?.capacity !== undefined ? Math.max(1, Number(req.body.capacity)) : existing.capacity,
+      price_member_cents:
+        req.body?.price_member_cents !== undefined
+          ? Math.max(0, Number(req.body.price_member_cents))
+          : existing.price_member_cents,
+      price_non_member_cents:
+        req.body?.price_non_member_cents !== undefined
+          ? Math.max(0, Number(req.body.price_non_member_cents))
+          : existing.price_non_member_cents,
+      family_discount_percent:
+        req.body?.family_discount_percent !== undefined
+          ? Math.min(100, Math.max(0, Number(req.body.family_discount_percent)))
+          : existing.family_discount_percent,
+      requires_authorization:
+        req.body?.requires_authorization !== undefined
+          ? req.body.requires_authorization
+            ? 1
+            : 0
+          : existing.requires_authorization,
+      active:
+        req.body?.active !== undefined ? (parseBooleanFlag(req.body.active) ? 1 : 0) : existing.active,
+    };
+
+    const tx = db.transaction(() => {
+      let linkedSessionId = existing.linked_session_id;
+      const sessionGroupId = resolveSessionGroupId(db, fields.group_id, nextTargetGroupIds);
+
+      if (linkedSessionId) {
+        const existingSession = db
+          .prepare('SELECT * FROM planning_sessions WHERE id = ?')
+          .get(linkedSessionId);
+        if (existingSession) {
+          db.prepare(
+            `UPDATE planning_sessions
+             SET group_id = ?, title = ?, session_date = ?, start_time = ?, end_time = ?,
+                 location_type = ?, meeting_point = ?, notes = ?
+             WHERE id = ?`
+          ).run(
+            sessionGroupId || existingSession.group_id,
+            fields.title,
+            fields.start_date,
+            fields.start_time || existingSession.start_time || '18:00',
+            fields.end_time || existingSession.end_time || '20:00',
+            fields.location_type,
+            fields.location,
+            fields.description,
+            linkedSessionId
+          );
+        }
+      } else if ((fields.enable_attendance || fields.event_type === 'cours') && sessionGroupId) {
+        const sessionInfo = db
+          .prepare(
+            `INSERT INTO planning_sessions
+               (group_id, title, session_date, start_time, end_time, location_type, meeting_point, notes, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            sessionGroupId,
+            fields.title,
+            fields.start_date,
+            fields.start_time || '18:00',
+            fields.end_time || '20:00',
+            fields.location_type,
+            fields.location,
+            fields.description,
+            req.user.id
+          );
+        linkedSessionId = Number(sessionInfo.lastInsertRowid);
+      }
+
+      db.prepare(
+        `UPDATE events
+         SET title = ?, event_type = ?, description = ?, image_url = ?, target_group_ids_json = ?,
+             start_date = ?, end_date = ?, start_time = ?, end_time = ?, location = ?, location_type = ?,
+             is_public = ?, registration_mode = ?, enable_attendance = ?, group_id = ?, linked_session_id = ?,
+             capacity = ?, price_member_cents = ?, price_non_member_cents = ?,
+             family_discount_percent = ?, requires_authorization = ?, active = ?
+         WHERE id = ?`
+      ).run(
+        fields.title,
+        fields.event_type,
+        fields.description,
+        fields.image_url,
+        fields.target_group_ids_json,
+        fields.start_date,
+        fields.end_date,
+        fields.start_time,
+        fields.end_time,
+        fields.location,
+        fields.location_type,
+        fields.is_public,
+        fields.registration_mode,
+        fields.enable_attendance,
+        fields.group_id,
+        linkedSessionId,
+        fields.capacity,
+        fields.price_member_cents,
+        fields.price_non_member_cents,
+        fields.family_discount_percent,
+        fields.requires_authorization,
+        fields.active,
+        eventId
+      );
+    });
+
+    tx();
+
+    const item = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
+    res.json({ item: formatEventRow(item) });
+  })
+);
+
+router.delete(
+  '/calendar/:id',
+  requireRole('super_admin', 'secretaire', 'encadrant'),
+  asyncHandler(async (req, res) => {
+    const eventId = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
+    if (!existing) {
+      throw new AppError(404, 'Événement introuvable.');
+    }
+
+    const tx = db.transaction(() => {
+      db.prepare('DELETE FROM events WHERE id = ?').run(eventId);
+      if (existing.linked_session_id) {
+        db.prepare('DELETE FROM planning_sessions WHERE id = ?').run(existing.linked_session_id);
+      }
+    });
+    tx();
+
+    res.json({ deleted: true, id: eventId });
   })
 );
 

@@ -1,325 +1,549 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   X,
   Hash,
-  Megaphone,
   Users,
-  Lock,
+  Calendar,
+  Clock,
   Send,
   ChevronLeft,
-  ShieldCheck,
   MessageSquare,
+  Plus,
+  Paperclip,
+  BarChart2,
+  Reply,
+  FileText,
+  Trash2,
+  Check,
 } from 'lucide-react';
+import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
-const INITIAL_CHANNELS = [
-  {
-    id: 'annonces',
-    category: 'generaux',
-    name: 'Annonces Association',
-    description: 'Informations officielles, sorties exceptionnelles et rappels saison.',
-    audience: "Toute l'association",
-    icon: 'megaphone',
-    broadcastOnly: true,
-    unread: 1,
-  },
-  {
-    id: 'vie-du-club',
-    category: 'generaux',
-    name: 'Vie du club',
-    description: 'Covoiturages, jams du dimanche et questions pratiques entre adhérents.',
-    audience: 'Tous les adhérents',
-    icon: 'hash',
-    broadcastOnly: false,
-    unread: 1,
-  },
-  {
-    id: 'groupe-10-14',
-    category: 'groupes',
-    name: 'Groupe 10-14 ans',
-    description: 'Infos séances jeunes, points de rendez-vous et matériel.',
-    audience: 'Groupe 10-14 ans',
-    icon: 'users',
-    broadcastOnly: false,
-    unread: 1,
-  },
-  {
-    id: 'groupe-15-plus',
-    category: 'groupes',
-    name: 'Groupe +15 ans',
-    description: 'Entraînements adultes & ados +15 ans, spots extérieurs et Palais U.',
-    audience: 'Groupe +15 ans',
-    icon: 'users',
-    broadcastOnly: false,
-    unread: 0,
-  },
-  {
-    id: 'encadrants-bureau',
-    category: 'groupes',
-    name: 'Encadrants & Bureau',
-    description: 'Coordination pédagogique, logistique matériel et validations.',
-    audience: 'Staff & Bureau',
-    icon: 'lock',
-    staffOnly: true,
-    broadcastOnly: false,
-    unread: 0,
-  },
-  {
-    id: 'dm-theo',
-    category: 'dm',
-    name: 'Théo (Président)',
-    description: 'Message direct avec la présidence AMP.',
-    audience: 'Message privé',
-    icon: 'dm',
-    broadcastOnly: false,
-    unread: 0,
-  },
-  {
-    id: 'dm-mehdi',
-    category: 'dm',
-    name: 'Mehdi (Coach)',
-    description: 'Message direct avec le responsable pédagogique.',
-    audience: 'Message privé',
-    icon: 'dm',
-    broadcastOnly: false,
-    unread: 0,
-  },
-  {
-    id: 'dm-floriane',
-    category: 'dm',
-    name: 'Floriane (Trésorerie)',
-    description: 'Message direct pour cotisations, Pass Sport et justificatifs.',
-    audience: 'Message privé',
-    icon: 'dm',
-    broadcastOnly: false,
-    unread: 0,
-  },
-];
+const STAFF_CHANNEL_CREATOR_ROLES = new Set(['super_admin', 'secretaire', 'encadrant']);
 
-const INITIAL_MESSAGES = {
-  annonces: [
-    {
-      id: 'm1',
-      author: 'Théo C.',
-      role: 'Admin',
-      timestamp: 'Hier, 18:40',
-      text: "Bienvenue sur la messagerie AMP ! Retrouvez ici toutes les annonces officielles de l'association, les changements de lieu en cas de pluie et les ouvertures de stages.",
-    },
-    {
-      id: 'm2',
-      author: 'Mehdi B.',
-      role: 'Coach',
-      timestamp: 'Aujourd’hui, 09:15',
-      text: "Rappel pour ce samedi : la séance +15 ans aura lieu au Palais Universitaire des Sports (entrée côté parking). Pensez à prendre des chaussures propres dédiées à la salle.",
-    },
-  ],
-  'vie-du-club': [
-    {
-      id: 'm3',
-      author: 'Camille D.',
-      role: 'Membre',
-      timestamp: 'Hier, 19:22',
-      text: "Quelqu'un part de Castelnau-le-Lez pour la session de samedi matin ? J'ai 2 places dans ma voiture.",
-    },
-    {
-      id: 'm4',
-      author: 'Lucas M.',
-      role: 'Membre',
-      timestamp: 'Aujourd’hui, 10:05',
-      text: "Top ! Je suis intéressé si c'est toujours dispo, je peux te retrouver à l'arrêt Notre-Dame de Sablassou.",
-    },
-  ],
-  'groupe-10-14': [
-    {
-      id: 'm5',
-      author: 'Mehdi B.',
-      role: 'Coach',
-      timestamp: 'Mercredi, 17:10',
-      text: "Bravo au groupe 10-14 ans pour la séance d'aujourd'hui sur les franchissements de précision ! Pensez à bien vous hydrater et à ramener une gourde samedi prochain.",
-    },
-  ],
-  'groupe-15-plus': [
-    {
-      id: 'm6',
-      author: 'Théo C.',
-      role: 'Admin',
-      timestamp: 'Mardi, 20:30',
-      text: "Session libre dimanche après-midi à Antigone (Esplanade de l'Europe) à partir de 14h30 pour ceux qui veulent travailler les passes-murailles.",
-    },
-  ],
-  'encadrants-bureau': [
-    {
-      id: 'm7',
-      author: 'Floriane L.',
-      role: 'Admin',
-      timestamp: 'Lundi, 14:15',
-      text: "Les nouveaux t-shirts AMP sont arrivés. On fait le point sur la distribution avant le cours de samedi matin.",
-    },
-  ],
-  'dm-theo': [
-    {
-      id: 'm8',
-      author: 'Théo C.',
-      role: 'Admin',
-      timestamp: 'Hier, 12:00',
-      text: "Salut ! N'hésite pas à m'écrire ici si tu as une question sur l'association ou les événements à venir.",
-    },
-  ],
-  'dm-mehdi': [
-    {
-      id: 'm9',
-      author: 'Mehdi B.',
-      role: 'Coach',
-      timestamp: 'Lundi, 18:00',
-      text: "Bonjour ! Disponible ici pour toute question sur les groupes de niveau ou le suivi d'entraînement.",
-    },
-  ],
-  'dm-floriane': [
-    {
-      id: 'm10',
-      author: 'Floriane L.',
-      role: 'Admin',
-      timestamp: 'Vendredi, 16:45',
-      text: "Bonjour, écris-moi ici si tu as besoin d'une attestation d'adhésion ou d'infos sur le Pass'Sport.",
-    },
-  ],
+const ROLE_LABELS = {
+  super_admin: 'Admin',
+  secretaire: 'Secrétaire',
+  tresoriere: 'Trésorière',
+  encadrant: 'Encadrant',
+  membre: 'Membre',
 };
 
 const ROLE_BADGE_CLASS = {
-  Admin: 'badge badge-accent-light',
-  Coach: 'badge badge-warm',
-  Membre: 'badge badge-neutral-light',
+  super_admin: 'badge badge-accent-light',
+  secretaire: 'badge badge-accent-light',
+  tresoriere: 'badge badge-accent-light',
+  encadrant: 'badge badge-warm',
+  membre: 'badge badge-neutral-light',
 };
 
-const TARGET_AUDIENCE_OPTIONS = [
-  { value: 'active', label: 'Canal actif uniquement' },
-  { value: 'annonces', label: "Toute l'association (# Annonces)" },
-  { value: 'groupe-10-14', label: 'Groupe 10-14 ans' },
-  { value: 'groupe-15-plus', label: 'Groupe +15 ans' },
-  { value: 'member:Lucas Martin', label: 'Membre : Lucas Martin (10-14 ans)' },
-  { value: 'member:Camille Durand', label: 'Membre : Camille Durand (+15 ans)' },
+const POLL_DURATION_OPTIONS = [
+  { value: '1', label: '1h' },
+  { value: '24', label: '24h' },
+  { value: '72', label: '72h' },
+  { value: '168', label: '168h (7 jours)' },
+  { value: '0', label: 'Illimitée' },
 ];
 
-export default function ChatDrawer({ isOpen, onClose, onUnreadChange }) {
-  const { user, isAuthenticated, isAdmin } = useAuth();
-  const isStaff = isAdmin || user?.role === 'coach' || user?.role === 'admin';
+function formatChatDate(isoStr) {
+  if (!isoStr) return '';
+  const normalized = isoStr.includes('T') ? isoStr : `${isoStr.replace(' ', 'T')}Z`;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return isoStr;
+  return d.toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
-  const [channels, setChannels] = useState(INITIAL_CHANNELS);
-  const [activeChannelId, setActiveChannelId] = useState('annonces');
-  const [messagesByChannel, setMessagesByChannel] = useState(INITIAL_MESSAGES);
+function formatBytes(bytes) {
+  const num = Number(bytes || 0);
+  if (num < 1024) return `${num} o`;
+  if (num < 1024 * 1024) return `${Math.round(num / 1024)} Ko`;
+  return `${(num / (1024 * 1024)).toFixed(1)} Mo`;
+}
+
+const EMPTY_POLL_FORM = {
+  question: '',
+  options: ['', ''],
+  duration_hours: '24',
+  allow_multiple: false,
+  allow_custom_options: false,
+};
+
+export default function ChatDrawer({ isOpen, onClose, onUnreadChange }) {
+  const { user, isAuthenticated } = useAuth();
+  const canCreateChannel = Boolean(user?.role && STAFF_CHANNEL_CREATOR_ROLES.has(user.role));
+
+  const [channels, setChannels] = useState([]);
+  const [channelsLoading, setChannelsLoading] = useState(false);
+  const [activeChannelId, setActiveChannelId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+
   const [draft, setDraft] = useState('');
-  const [targetAudience, setTargetAudience] = useState('active');
+  const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [mobileShowThread, setMobileShowThread] = useState(false);
+
+  // Reply thread target (always targets top-level parent_message_id)
+  const [replyingTo, setReplyingTo] = useState(null);
+
+  // File attachments (up to 5)
+  const [pendingFiles, setPendingFiles] = useState([]);
+  const fileInputRef = useRef(null);
+
+  // Poll builder in composer
+  const [showPollBuilder, setShowPollBuilder] = useState(false);
+  const [pollForm, setPollForm] = useState(EMPTY_POLL_FORM);
+
+  // Custom option input per pollId
+  const [customOptionDrafts, setCustomOptionDrafts] = useState({});
+
+  // New channel creation form (staff)
+  const [showNewChannelForm, setShowNewChannelForm] = useState(false);
+  const [courseGroups, setCourseGroups] = useState([]);
+  const [newChannelForm, setNewChannelForm] = useState({
+    name: '',
+    description: '',
+    target_group_ids: [],
+  });
+  const [creatingChannel, setCreatingChannel] = useState(false);
 
   const messagesEndRef = useRef(null);
 
-  const visibleChannels = channels.filter((ch) => !ch.staffOnly || isStaff);
-  const activeChannel =
-    visibleChannels.find((ch) => ch.id === activeChannelId) || visibleChannels[0];
-  const activeMessages = messagesByChannel[activeChannel?.id] || [];
+  const loadChannels = useCallback(async () => {
+    if (!isAuthenticated) return;
+    setChannelsLoading(true);
+    try {
+      const data = await api.get('/api/chat/channels');
+      const list = Array.isArray(data?.channels) ? data.channels : [];
+      setChannels(list);
+      setActiveChannelId((prev) => {
+        if (prev && list.some((c) => c.id === prev)) return prev;
+        return list[0]?.id ?? null;
+      });
+    } catch {
+      // Keep existing state on transient error
+    } finally {
+      setChannelsLoading(false);
+    }
+  }, [isAuthenticated]);
 
+  const loadMessages = useCallback(async (channelId) => {
+    if (!channelId) {
+      setMessages([]);
+      return;
+    }
+    setMessagesLoading(true);
+    setErrorMsg('');
+    try {
+      const data = await api.get(`/api/chat/channels/${channelId}/messages`);
+      setMessages(Array.isArray(data?.messages) ? data.messages : []);
+      // Backend marks channel as read on GET messages
+      setChannels((prev) =>
+        prev.map((ch) => (ch.id === channelId ? { ...ch, unread_count: 0 } : ch))
+      );
+    } catch (err) {
+      setErrorMsg(err?.message || 'Impossible de charger les messages.');
+    } finally {
+      setMessagesLoading(false);
+    }
+  }, []);
+
+  // Load channels when authenticated or when drawer opens
   useEffect(() => {
-    const totalUnread = channels
-      .filter((ch) => !ch.staffOnly || isStaff)
-      .reduce((sum, ch) => sum + (ch.unread || 0), 0);
+    if (isAuthenticated) {
+      loadChannels();
+    } else {
+      setChannels([]);
+      setMessages([]);
+      setActiveChannelId(null);
+    }
+  }, [isAuthenticated, isOpen, loadChannels]);
+
+  // Load messages when active channel changes while drawer is open
+  useEffect(() => {
+    if (isOpen && activeChannelId) {
+      loadMessages(activeChannelId);
+    }
+  }, [isOpen, activeChannelId, loadMessages]);
+
+  // Sync total unread count to parent
+  useEffect(() => {
+    const totalUnread = channels.reduce((sum, ch) => sum + Number(ch.unread_count || 0), 0);
     if (onUnreadChange) {
       onUnreadChange(totalUnread);
     }
-  }, [channels, isStaff, onUnreadChange]);
+  }, [channels, onUnreadChange]);
+
+  // Load course groups when opening channel creation form
+  useEffect(() => {
+    if (!showNewChannelForm || courseGroups.length > 0) return;
+    api
+      .get('/api/public/overview')
+      .then((data) => {
+        setCourseGroups(Array.isArray(data?.course_groups) ? data.course_groups : []);
+      })
+      .catch(() => {});
+  }, [showNewChannelForm, courseGroups.length]);
 
   useEffect(() => {
     if (isOpen && messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [isOpen, activeChannelId, activeMessages.length]);
+  }, [isOpen, activeChannelId, messages.length]);
 
   if (!isOpen) return null;
+
+  const activeChannel = channels.find((ch) => ch.id === activeChannelId) || channels[0] || null;
+
+  const manualChannels = channels.filter((c) => c.kind === 'manual');
+  const eventChannels = channels.filter((c) => c.kind === 'event');
+  const sessionChannels = channels.filter((c) => c.kind === 'session');
 
   const handleSelectChannel = (channelId) => {
     setActiveChannelId(channelId);
     setMobileShowThread(true);
-    setChannels((prev) =>
-      prev.map((ch) => (ch.id === channelId ? { ...ch, unread: 0 } : ch))
+    setReplyingTo(null);
+    setErrorMsg('');
+  };
+
+  const handleFilesSelected = (e) => {
+    const picked = Array.from(e.target.files || []);
+    if (picked.length === 0) return;
+    setPendingFiles((prev) => {
+      const combined = [...prev, ...picked].slice(0, 5);
+      return combined;
+    });
+    e.target.value = '';
+  };
+
+  const handleRemovePendingFile = (index) => {
+    setPendingFiles((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleCreateChannel = async (e) => {
+    e.preventDefault();
+    const name = newChannelForm.name.trim();
+    if (!name) return;
+    setCreatingChannel(true);
+    setErrorMsg('');
+    try {
+      const data = await api.post('/api/chat/channels', {
+        name,
+        description: newChannelForm.description.trim() || null,
+        target_group_ids: newChannelForm.target_group_ids,
+      });
+      const created = data?.channel;
+      if (created) {
+        setChannels((prev) => [created, ...prev]);
+        setActiveChannelId(created.id);
+        setMobileShowThread(true);
+      }
+      setNewChannelForm({ name: '', description: '', target_group_ids: [] });
+      setShowNewChannelForm(false);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Erreur lors de la création du canal.');
+    } finally {
+      setCreatingChannel(false);
+    }
+  };
+
+  const toggleNewChannelGroup = (groupId) => {
+    setNewChannelForm((prev) => {
+      const exists = prev.target_group_ids.includes(groupId);
+      return {
+        ...prev,
+        target_group_ids: exists
+          ? prev.target_group_ids.filter((id) => id !== groupId)
+          : [...prev.target_group_ids, groupId],
+      };
+    });
+  };
+
+  const handleSendMessage = async (e) => {
+    e.preventDefault();
+    if (!activeChannel || sending) return;
+
+    const trimmed = draft.trim();
+    const hasPoll = showPollBuilder && pollForm.question.trim().length > 0;
+    if (!trimmed && pendingFiles.length === 0 && !hasPoll) return;
+
+    setSending(true);
+    setErrorMsg('');
+    try {
+      const formData = new FormData();
+      formData.append('content', trimmed);
+      if (replyingTo?.id) {
+        formData.append('parent_message_id', String(replyingTo.id));
+      }
+      if (hasPoll) {
+        const cleanOptions = pollForm.options.map((o) => o.trim()).filter(Boolean);
+        formData.append(
+          'poll',
+          JSON.stringify({
+            question: pollForm.question.trim(),
+            options: cleanOptions,
+            duration_hours: Number(pollForm.duration_hours || 0),
+            allow_multiple: pollForm.allow_multiple,
+            allow_custom_options: pollForm.allow_custom_options,
+          })
+        );
+      }
+      for (const file of pendingFiles) {
+        formData.append('files', file);
+      }
+
+      const data = await api.upload(`/api/chat/channels/${activeChannel.id}/messages`, formData);
+      const createdMsg = data?.message;
+      if (createdMsg) {
+        if (createdMsg.parent_message_id) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === createdMsg.parent_message_id
+                ? { ...m, replies: [...(m.replies || []), createdMsg] }
+                : m
+            )
+          );
+        } else {
+          setMessages((prev) => [...prev, { ...createdMsg, replies: createdMsg.replies || [] }]);
+        }
+      }
+
+      setDraft('');
+      setPendingFiles([]);
+      setReplyingTo(null);
+      setShowPollBuilder(false);
+      setPollForm(EMPTY_POLL_FORM);
+    } catch (err) {
+      setErrorMsg(err?.message || "Impossible d'envoyer le message.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const updatePollInMessages = (updatedPoll) => {
+    if (!updatedPoll) return;
+    setMessages((prev) =>
+      prev.map((m) => ({
+        ...m,
+        poll: m.poll?.id === updatedPoll.id ? updatedPoll : m.poll,
+        replies: (m.replies || []).map((r) => ({
+          ...r,
+          poll: r.poll?.id === updatedPoll.id ? updatedPoll : r.poll,
+        })),
+      }))
     );
   };
 
-  const canComposeInActive =
-    !activeChannel?.broadcastOnly || isStaff;
+  const handleVotePoll = async (pollId, optionId) => {
+    try {
+      const data = await api.post(`/api/chat/polls/${pollId}/vote`, { option_id: optionId });
+      if (data?.poll) updatePollInMessages(data.poll);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Erreur lors du vote.');
+    }
+  };
 
-  const handleSendMessage = (e) => {
+  const handleAddPollOption = async (e, pollId) => {
     e.preventDefault();
-    const trimmed = draft.trim();
-    if (!trimmed) return;
-    if (!canComposeInActive && targetAudience === 'active') return;
-
-    const authorName = isAuthenticated
-      ? `${user?.firstName || 'Membre'} ${user?.lastName ? `${user.lastName[0]}.` : ''}`.trim()
-      : 'Visiteur AMP';
-    const authorRole = isAdmin ? 'Admin' : user?.role === 'coach' ? 'Coach' : 'Membre';
-
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-
-    let destinationChannelId = activeChannel.id;
-    let audienceNote = null;
-
-    if (isStaff && targetAudience !== 'active') {
-      if (targetAudience.startsWith('member:')) {
-        const memberName = targetAudience.replace('member:', '');
-        audienceNote = `Destinataire : ${memberName}`;
-      } else {
-        destinationChannelId = targetAudience;
-      }
+    const label = (customOptionDrafts[pollId] || '').trim();
+    if (!label) return;
+    try {
+      const data = await api.post(`/api/chat/polls/${pollId}/options`, { label });
+      if (data?.poll) updatePollInMessages(data.poll);
+      setCustomOptionDrafts((prev) => ({ ...prev, [pollId]: '' }));
+    } catch (err) {
+      setErrorMsg(err?.message || "Impossible d'ajouter cette option.");
     }
-
-    const newMsg = {
-      id: `msg-${Date.now()}`,
-      author: authorName,
-      role: authorRole,
-      timestamp: `À l’instant (${hh}:${mm})`,
-      text: trimmed,
-      audienceNote,
-      isOwn: true,
-    };
-
-    setMessagesByChannel((prev) => ({
-      ...prev,
-      [destinationChannelId]: [...(prev[destinationChannelId] || []), newMsg],
-    }));
-
-    if (destinationChannelId !== activeChannel.id) {
-      setActiveChannelId(destinationChannelId);
-    }
-
-    setDraft('');
-    setTargetAudience('active');
   };
 
-  const renderChannelIcon = (iconType) => {
-    if (iconType === 'megaphone') return <Megaphone size={15} className="text-accent-light" />;
-    if (iconType === 'users') return <Users size={15} className="text-accent-light" />;
-    if (iconType === 'lock') return <Lock size={15} style={{ color: 'var(--warm-accent)' }} />;
-    if (iconType === 'dm') {
-      return (
-        <span
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: '50%',
-            backgroundColor: 'var(--status-success)',
-            display: 'inline-block',
-            flexShrink: 0,
-          }}
-        />
-      );
-    }
-    return <Hash size={15} className="text-muted-light" />;
+  const renderChannelIcon = (kind) => {
+    if (kind === 'event') return <Calendar size={15} className="text-accent-light" />;
+    if (kind === 'session') return <Clock size={15} style={{ color: 'var(--warm-accent)' }} />;
+    return <Hash size={15} className="text-accent-light" />;
   };
 
-  const generalChannels = visibleChannels.filter((c) => c.category === 'generaux');
-  const groupChannels = visibleChannels.filter((c) => c.category === 'groupes');
-  const dmChannels = visibleChannels.filter((c) => c.category === 'dm');
+  const renderPoll = (poll) => {
+    if (!poll) return null;
+    const totalVotes = Number(poll.total_votes || 0);
+
+    return (
+      <div className="chat-poll">
+        <div className="chat-poll__head">
+          <strong className="chat-poll__question">{poll.question}</strong>
+          <div className="chat-poll__meta">
+            {poll.allow_multiple && <span className="badge badge-neutral-light">Choix multiple</span>}
+            {poll.is_closed ? (
+              <span className="badge badge-warm">Clôturé</span>
+            ) : poll.closes_at ? (
+              <span className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
+                Fin : {formatChatDate(poll.closes_at)}
+              </span>
+            ) : (
+              <span className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
+                Ouvert
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="chat-poll__options">
+          {(poll.options || []).map((opt) => {
+            const pct = totalVotes > 0 ? Math.round((opt.votes_count / totalVotes) * 100) : 0;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={poll.is_closed}
+                onClick={() => handleVotePoll(poll.id, opt.id)}
+                className={`chat-poll-option${opt.user_voted ? ' is-voted' : ''}`}
+              >
+                <span className="chat-poll-option__bar" style={{ width: `${pct}%` }} />
+                <span className="chat-poll-option__content">
+                  <span className="chat-poll-option__label">
+                    {opt.user_voted && <Check size={13} />}
+                    <span>{opt.label}</span>
+                  </span>
+                  <span className="chat-poll-option__stats font-mono">
+                    {opt.votes_count} ({pct}%)
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="chat-poll__footer font-mono text-muted-light">
+          {totalVotes} vote{totalVotes > 1 ? 's' : ''} au total
+        </div>
+
+        {poll.allow_custom_options && !poll.is_closed && (
+          <form onSubmit={(e) => handleAddPollOption(e, poll.id)} className="chat-poll__add">
+            <input
+              type="text"
+              className="input"
+              placeholder="+ Ajouter une option..."
+              value={customOptionDrafts[poll.id] || ''}
+              onChange={(e) =>
+                setCustomOptionDrafts((prev) => ({ ...prev, [poll.id]: e.target.value }))
+              }
+            />
+            <button
+              type="submit"
+              className="btn btn-sm btn-outline-light"
+              disabled={!(customOptionDrafts[poll.id] || '').trim()}
+            >
+              Ajouter
+            </button>
+          </form>
+        )}
+      </div>
+    );
+  };
+
+  const renderAttachments = (attachments) => {
+    if (!Array.isArray(attachments) || attachments.length === 0) return null;
+    return (
+      <div className="chat-attachments">
+        {attachments.map((att) => {
+          const mime = att.mime_type || '';
+          if (mime.startsWith('image/')) {
+            return (
+              <a
+                key={att.id}
+                href={att.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="chat-attachment-media"
+              >
+                <img
+                  src={att.url}
+                  alt={att.original_name}
+                  className="chat-attachment-img"
+                  loading="lazy"
+                />
+              </a>
+            );
+          }
+          if (mime.startsWith('video/')) {
+            return (
+              <div key={att.id} className="chat-attachment-media">
+                <video src={att.url} controls className="chat-attachment-video" preload="metadata" />
+              </div>
+            );
+          }
+          return (
+            <a
+              key={att.id}
+              href={att.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="chat-attachment-file"
+            >
+              <FileText size={15} className="text-accent-light" />
+              <span className="chat-attachment-file__name">{att.original_name}</span>
+              <span className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                {formatBytes(att.size_bytes)}
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderMessageCard = (msg, { isReply = false, threadParent = null } = {}) => {
+    const isOwn = Boolean(user?.id && msg.user_id === user.id);
+    const roleLabel = ROLE_LABELS[msg.author_role] || 'Membre';
+    const roleClass = ROLE_BADGE_CLASS[msg.author_role] || 'badge badge-neutral-light';
+    const replyTarget = threadParent || msg;
+
+    return (
+      <article
+        key={msg.id}
+        className={`chat-msg${isOwn ? ' chat-msg--own' : ''}${isReply ? ' chat-reply' : ''}`}
+      >
+        <div className="chat-msg__meta">
+          <div className="chat-msg__author">
+            <span>{msg.author_name}</span>
+            <span className={roleClass}>{roleLabel}</span>
+          </div>
+          <div className="chat-msg__actions">
+            <span className="chat-msg__time">{formatChatDate(msg.created_at)}</span>
+            <button
+              type="button"
+              className="chat-reply-btn"
+              onClick={() =>
+                setReplyingTo({
+                  id: replyTarget.id,
+                  author_name: msg.author_name,
+                })
+              }
+              title="Répondre dans le fil"
+            >
+              <Reply size={13} />
+              <span>Répondre</span>
+            </button>
+          </div>
+        </div>
+
+        {msg.content && <div className="chat-msg__body">{msg.content}</div>}
+        {renderAttachments(msg.attachments)}
+        {renderPoll(msg.poll)}
+      </article>
+    );
+  };
+
+  const canSubmitMessage =
+    Boolean(activeChannel) &&
+    !sending &&
+    (draft.trim().length > 0 ||
+      pendingFiles.length > 0 ||
+      (showPollBuilder && pollForm.question.trim().length > 0));
 
   return (
     <div
@@ -353,59 +577,165 @@ export default function ChatDrawer({ isOpen, onClose, onUnreadChange }) {
           </div>
 
           <div className="chat-sidebar__list">
+            {/* Section 1: Canaux de groupes (manual) */}
             <div>
-              <div className="chat-group-label">Canaux généraux</div>
-              {generalChannels.map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => handleSelectChannel(ch.id)}
-                  className={`chat-channel-btn${activeChannel?.id === ch.id ? ' is-active' : ''}`}
-                >
-                  <span className="chat-channel-btn__left">
-                    {renderChannelIcon(ch.icon)}
-                    <span className="chat-channel-btn__name">{ch.name}</span>
-                  </span>
-                  {ch.unread > 0 && <span className="chat-unread-pill">{ch.unread}</span>}
-                </button>
-              ))}
+              <div className="chat-group-header">
+                <span className="chat-group-label" style={{ padding: 0 }}>
+                  Canaux de groupes
+                </span>
+                {canCreateChannel && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light chat-new-channel-btn"
+                    onClick={() => setShowNewChannelForm((v) => !v)}
+                  >
+                    <Plus size={13} />
+                    <span>Nouveau canal</span>
+                  </button>
+                )}
+              </div>
+
+              {showNewChannelForm && canCreateChannel && (
+                <form onSubmit={handleCreateChannel} className="chat-new-channel-form">
+                  <input
+                    type="text"
+                    className="input"
+                    required
+                    placeholder="Nom du canal"
+                    value={newChannelForm.name}
+                    onChange={(e) =>
+                      setNewChannelForm((p) => ({ ...p, name: e.target.value }))
+                    }
+                  />
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="Description (optionnel)"
+                    value={newChannelForm.description}
+                    onChange={(e) =>
+                      setNewChannelForm((p) => ({ ...p, description: e.target.value }))
+                    }
+                  />
+                  {courseGroups.length > 0 && (
+                    <div className="chat-new-channel-groups">
+                      <span className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
+                        Groupes autorisés (vide = tous) :
+                      </span>
+                      {courseGroups.map((g) => (
+                        <label key={g.id} className="chat-checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={newChannelForm.target_group_ids.includes(g.id)}
+                            onChange={() => toggleNewChannelGroup(g.id)}
+                          />
+                          <span>{g.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex-row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-light"
+                      onClick={() => setShowNewChannelForm(false)}
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn btn-sm btn-primary"
+                      disabled={creatingChannel || !newChannelForm.name.trim()}
+                    >
+                      {creatingChannel ? 'Création...' : 'Créer'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {channelsLoading && manualChannels.length === 0 ? (
+                <div className="text-muted-light" style={{ fontSize: '0.82rem', padding: '6px 10px' }}>
+                  Chargement des canaux...
+                </div>
+              ) : manualChannels.length === 0 ? (
+                <div className="text-muted-light" style={{ fontSize: '0.82rem', padding: '6px 10px' }}>
+                  Aucun canal disponible.
+                </div>
+              ) : (
+                manualChannels.map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => handleSelectChannel(ch.id)}
+                    className={`chat-channel-btn${activeChannel?.id === ch.id ? ' is-active' : ''}`}
+                  >
+                    <span className="chat-channel-btn__left">
+                      {renderChannelIcon(ch.kind)}
+                      <span className="chat-channel-btn__info">
+                        <span className="chat-channel-btn__name">{ch.name}</span>
+                        {Array.isArray(ch.group_names) && ch.group_names.length > 0 && (
+                          <span className="chat-channel-btn__badges">
+                            {ch.group_names.map((gName) => (
+                              <span key={gName} className="chat-group-badge">
+                                {gName}
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    {ch.unread_count > 0 && (
+                      <span className="chat-unread-pill">{ch.unread_count}</span>
+                    )}
+                  </button>
+                ))
+              )}
             </div>
 
-            <div>
-              <div className="chat-group-label">Canaux par groupe</div>
-              {groupChannels.map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => handleSelectChannel(ch.id)}
-                  className={`chat-channel-btn${activeChannel?.id === ch.id ? ' is-active' : ''}`}
-                >
-                  <span className="chat-channel-btn__left">
-                    {renderChannelIcon(ch.icon)}
-                    <span className="chat-channel-btn__name">{ch.name}</span>
-                  </span>
-                  {ch.unread > 0 && <span className="chat-unread-pill">{ch.unread}</span>}
-                </button>
-              ))}
-            </div>
+            {/* Section 2: Événements (only if any exist) */}
+            {eventChannels.length > 0 && (
+              <div>
+                <div className="chat-group-label">Événements</div>
+                {eventChannels.map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => handleSelectChannel(ch.id)}
+                    className={`chat-channel-btn${activeChannel?.id === ch.id ? ' is-active' : ''}`}
+                  >
+                    <span className="chat-channel-btn__left">
+                      {renderChannelIcon(ch.kind)}
+                      <span className="chat-channel-btn__name">{ch.name}</span>
+                    </span>
+                    {ch.unread_count > 0 && (
+                      <span className="chat-unread-pill">{ch.unread_count}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            <div>
-              <div className="chat-group-label">Messages directs</div>
-              {dmChannels.map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => handleSelectChannel(ch.id)}
-                  className={`chat-channel-btn${activeChannel?.id === ch.id ? ' is-active' : ''}`}
-                >
-                  <span className="chat-channel-btn__left">
-                    {renderChannelIcon(ch.icon)}
-                    <span className="chat-channel-btn__name">{ch.name}</span>
-                  </span>
-                  {ch.unread > 0 && <span className="chat-unread-pill">{ch.unread}</span>}
-                </button>
-              ))}
-            </div>
+            {/* Section 3: Séances de cours (only if any exist) */}
+            {sessionChannels.length > 0 && (
+              <div>
+                <div className="chat-group-label">Séances de cours</div>
+                {sessionChannels.map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => handleSelectChannel(ch.id)}
+                    className={`chat-channel-btn${activeChannel?.id === ch.id ? ' is-active' : ''}`}
+                  >
+                    <span className="chat-channel-btn__left">
+                      {renderChannelIcon(ch.kind)}
+                      <span className="chat-channel-btn__name">{ch.name}</span>
+                    </span>
+                    {ch.unread_count > 0 && (
+                      <span className="chat-unread-pill">{ch.unread_count}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </aside>
 
@@ -425,13 +755,29 @@ export default function ChatDrawer({ isOpen, onClose, onUnreadChange }) {
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <strong className="font-display" style={{ fontSize: '1.05rem' }}>
-                    {activeChannel?.category === 'dm' ? activeChannel.name : `# ${activeChannel?.name}`}
+                    {activeChannel ? `# ${activeChannel.name}` : 'Messagerie AMP'}
                   </strong>
-                  <span className="badge badge-accent-light">{activeChannel?.audience}</span>
+                  {activeChannel?.group_names?.length > 0 ? (
+                    activeChannel.group_names.map((gName) => (
+                      <span key={gName} className="badge badge-accent-light">
+                        {gName}
+                      </span>
+                    ))
+                  ) : activeChannel ? (
+                    <span className="badge badge-accent-light">
+                      {activeChannel.kind === 'event'
+                        ? 'Événement'
+                        : activeChannel.kind === 'session'
+                          ? 'Séance'
+                          : 'Tous les membres'}
+                    </span>
+                  ) : null}
                 </div>
-                <div className="text-muted-light" style={{ fontSize: '0.8rem', marginTop: 2 }}>
-                  {activeChannel?.description}
-                </div>
+                {activeChannel?.description && (
+                  <div className="text-muted-light" style={{ fontSize: '0.8rem', marginTop: 2 }}>
+                    {activeChannel.description}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -446,86 +792,245 @@ export default function ChatDrawer({ isOpen, onClose, onUnreadChange }) {
           </div>
 
           <div className="chat-messages">
-            {activeMessages.map((msg) => (
-              <article
-                key={msg.id}
-                className={`chat-msg${msg.isOwn ? ' chat-msg--own' : ''}`}
-              >
-                <div className="chat-msg__meta">
-                  <div className="chat-msg__author">
-                    <span>{msg.author}</span>
-                    <span className={ROLE_BADGE_CLASS[msg.role] || 'badge badge-neutral-light'}>
-                      {msg.role}
-                    </span>
-                    {msg.audienceNote && (
-                      <span className="badge badge-warm">{msg.audienceNote}</span>
-                    )}
-                  </div>
-                  <span className="chat-msg__time">{msg.timestamp}</span>
+            {errorMsg && (
+              <div className="alert alert-danger" style={{ padding: '8px 12px', fontSize: '0.84rem' }}>
+                {errorMsg}
+              </div>
+            )}
+
+            {messagesLoading ? (
+              <div className="text-muted-light" style={{ fontSize: '0.88rem', padding: 12 }}>
+                Chargement de la conversation...
+              </div>
+            ) : !activeChannel ? (
+              <div className="text-muted-light" style={{ fontSize: '0.88rem', padding: 12 }}>
+                Sélectionnez un canal pour afficher les messages.
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="text-muted-light" style={{ fontSize: '0.88rem', padding: 12 }}>
+                Aucun message dans ce canal pour le moment. Lancez la discussion !
+              </div>
+            ) : (
+              messages.map((msg) => (
+                <div key={msg.id} className="chat-thread">
+                  {renderMessageCard(msg)}
+                  {Array.isArray(msg.replies) && msg.replies.length > 0 && (
+                    <div className="chat-thread-replies">
+                      {msg.replies.map((reply) =>
+                        renderMessageCard(reply, { isReply: true, threadParent: msg })
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="chat-msg__body">{msg.text}</div>
-              </article>
-            ))}
+              ))
+            )}
             <div ref={messagesEndRef} />
           </div>
 
           <div className="chat-composer">
-            {!canComposeInActive && !isStaff ? (
-              <div className="alert alert-info" style={{ padding: '10px 14px', fontSize: '0.84rem' }}>
-                <ShieldCheck size={17} className="text-accent-light" style={{ flexShrink: 0 }} />
+            {replyingTo && (
+              <div className="chat-reply-banner">
                 <span>
-                  Canal en lecture seule pour les adhérents : seuls les administrateurs et coachs
-                  peuvent publier des annonces officielles ici.
+                  Réponse à <strong>{replyingTo.author_name}</strong>
                 </span>
+                <button
+                  type="button"
+                  className="chat-reply-banner__close"
+                  onClick={() => setReplyingTo(null)}
+                  aria-label="Annuler la réponse"
+                >
+                  <X size={14} />
+                </button>
               </div>
-            ) : (
-              <form onSubmit={handleSendMessage} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {isStaff && (
-                  <div className="chat-composer__row">
-                    <label
-                      htmlFor="chat-audience-select"
-                      className="font-mono text-muted-light"
-                      style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', whiteSpace: 'nowrap' }}
+            )}
+
+            {pendingFiles.length > 0 && (
+              <div className="chat-pending-files">
+                {pendingFiles.map((file, idx) => (
+                  <span key={`${file.name}-${idx}`} className="chat-pending-file">
+                    <Paperclip size={12} />
+                    <span className="chat-pending-file__name">{file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePendingFile(idx)}
+                      aria-label={`Retirer ${file.name}`}
                     >
-                      Audience :
-                    </label>
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {showPollBuilder && (
+              <div className="chat-poll-builder">
+                <div className="chat-poll-builder__head">
+                  <strong style={{ fontSize: '0.84rem' }}>Joindre un sondage</strong>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light"
+                    style={{ padding: '2px 6px' }}
+                    onClick={() => {
+                      setShowPollBuilder(false);
+                      setPollForm(EMPTY_POLL_FORM);
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Question du sondage..."
+                  value={pollForm.question}
+                  onChange={(e) => setPollForm((p) => ({ ...p, question: e.target.value }))}
+                />
+
+                <div className="chat-poll-builder__options">
+                  {pollForm.options.map((opt, idx) => (
+                    <div key={idx} className="chat-poll-builder__opt-row">
+                      <input
+                        type="text"
+                        className="input"
+                        placeholder={`Option ${idx + 1}`}
+                        value={opt}
+                        onChange={(e) => {
+                          const next = [...pollForm.options];
+                          next[idx] = e.target.value;
+                          setPollForm((p) => ({ ...p, options: next }));
+                        }}
+                      />
+                      {pollForm.options.length > 2 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-light"
+                          onClick={() =>
+                            setPollForm((p) => ({
+                              ...p,
+                              options: p.options.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          aria-label="Supprimer l'option"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light"
+                    style={{ alignSelf: 'flex-start' }}
+                    onClick={() =>
+                      setPollForm((p) => ({ ...p, options: [...p.options, ''] }))
+                    }
+                  >
+                    <Plus size={13} />
+                    <span>Ajouter une option</span>
+                  </button>
+                </div>
+
+                <div className="chat-poll-builder__settings">
+                  <label className="chat-poll-builder__duration">
+                    <span className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                      Durée :
+                    </span>
                     <select
-                      id="chat-audience-select"
                       className="select"
-                      value={targetAudience}
-                      onChange={(e) => setTargetAudience(e.target.value)}
-                      style={{ padding: '6px 10px', fontSize: '0.84rem', maxWidth: 320 }}
+                      value={pollForm.duration_hours}
+                      onChange={(e) =>
+                        setPollForm((p) => ({ ...p, duration_hours: e.target.value }))
+                      }
+                      style={{ padding: '4px 8px', fontSize: '0.8rem' }}
                     >
-                      {TARGET_AUDIENCE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
+                      {POLL_DURATION_OPTIONS.map((d) => (
+                        <option key={d.value} value={d.value}>
+                          {d.label}
                         </option>
                       ))}
                     </select>
-                  </div>
-                )}
+                  </label>
 
-                <div className="chat-composer__row">
-                  <input
-                    type="text"
-                    className="input"
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    placeholder={`Écrire dans ${activeChannel?.category === 'dm' ? activeChannel.name : `#${activeChannel?.name}`}...`}
-                    style={{ padding: '10px 14px' }}
-                  />
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={!draft.trim()}
-                    aria-label="Envoyer le message"
-                  >
-                    <Send size={15} />
-                    <span>Envoyer</span>
-                  </button>
+                  <label className="chat-checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={pollForm.allow_multiple}
+                      onChange={(e) =>
+                        setPollForm((p) => ({ ...p, allow_multiple: e.target.checked }))
+                      }
+                    />
+                    <span>Choix multiple</span>
+                  </label>
+
+                  <label className="chat-checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={pollForm.allow_custom_options}
+                      onChange={(e) =>
+                        setPollForm((p) => ({ ...p, allow_custom_options: e.target.checked }))
+                      }
+                    />
+                    <span>Autoriser les membres à ajouter des options</span>
+                  </label>
                 </div>
-              </form>
+              </div>
             )}
+
+            <form onSubmit={handleSendMessage} className="chat-composer__row">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                style={{ display: 'none' }}
+                onChange={handleFilesSelected}
+              />
+              <button
+                type="button"
+                className="btn btn-outline-light"
+                style={{ padding: '8px 10px' }}
+                onClick={() => fileInputRef.current?.click()}
+                disabled={!activeChannel || pendingFiles.length >= 5}
+                title="Joindre des fichiers (5 max)"
+                aria-label="Joindre des fichiers"
+              >
+                <Paperclip size={16} />
+              </button>
+              <button
+                type="button"
+                className={`btn ${showPollBuilder ? 'btn-dark' : 'btn-outline-light'}`}
+                style={{ padding: '8px 10px' }}
+                onClick={() => setShowPollBuilder((v) => !v)}
+                disabled={!activeChannel}
+                title="Joindre un sondage"
+                aria-label="Sondage"
+              >
+                <BarChart2 size={16} />
+                <span className="chat-composer__tool-label">Sondage</span>
+              </button>
+              <input
+                type="text"
+                className="input"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                disabled={!activeChannel}
+                placeholder={
+                  activeChannel
+                    ? `Écrire dans #${activeChannel.name}...`
+                    : 'Sélectionnez un canal...'
+                }
+                style={{ padding: '10px 14px' }}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!canSubmitMessage}
+                aria-label="Envoyer le message"
+              >
+                <Send size={15} />
+                <span>{sending ? 'Envoi...' : 'Envoyer'}</span>
+              </button>
+            </form>
           </div>
         </section>
       </div>

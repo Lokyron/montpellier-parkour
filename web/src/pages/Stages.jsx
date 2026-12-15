@@ -61,10 +61,26 @@ export default function Stages() {
     }
   }, [user]);
 
+  const sortedEvents = [...events].sort((a, b) => {
+    const parseDate = (ev) => {
+      const raw = ev.start_date || ev.date || ev.event_date;
+      if (!raw) return Number.MAX_SAFE_INTEGER;
+      const ts = new Date(raw).getTime();
+      return Number.isNaN(ts) ? Number.MAX_SAFE_INTEGER : ts;
+    };
+    const now = new Date().setHours(0, 0, 0, 0);
+    const ta = parseDate(a);
+    const tb = parseDate(b);
+    const aUpcoming = ta >= now;
+    const bUpcoming = tb >= now;
+    if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+    return aUpcoming ? ta - tb : tb - ta;
+  });
+
   const filteredEvents =
     filter === 'all'
-      ? events
-      : events.filter((e) => (e.event_type || e.category || 'stage') === filter);
+      ? sortedEvents
+      : sortedEvents.filter((e) => (e.event_type || e.category || 'stage') === filter);
 
   const handleOpenModal = (ev) => {
     setSelectedEvent(ev);

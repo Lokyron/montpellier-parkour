@@ -7,7 +7,8 @@ export const DEFAULT_SITE_CONTENT = {
     '/assets/official/groupe-amp.jpg',
     '/assets/official/activite-cours.jpg',
   ],
-  hero_title: 'L’Art du Déplacement. Sans Artifice.',
+  hero_title: 'Association Montpellier Parkour',
+  hero_slogan: 'Construis ta confiance, maîtrise ton mouvement.',
   hero_subtitle:
     'Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires en extérieur et au Palais Universitaire des sports.',
   cours_img: '/assets/official/activite-cours.jpg',
@@ -18,6 +19,7 @@ export const DEFAULT_SITE_CONTENT = {
 
 const TEXT_KEYS = [
   'hero_title',
+  'hero_slogan',
   'hero_subtitle',
   'cours_img',
   'demo_img',
@@ -43,9 +45,15 @@ export function getSiteContent() {
     if (!isPlainObject(parsed)) {
       return { ...DEFAULT_SITE_CONTENT, hero_slides: [...DEFAULT_SITE_CONTENT.hero_slides] };
     }
+    const normalizedTitle =
+      typeof parsed.hero_title === 'string' && parsed.hero_title.includes('Art du Déplacement')
+        ? DEFAULT_SITE_CONTENT.hero_title
+        : parsed.hero_title;
+
     return {
       ...DEFAULT_SITE_CONTENT,
       ...parsed,
+      ...(normalizedTitle !== undefined ? { hero_title: normalizedTitle } : {}),
       hero_slides: Array.isArray(parsed.hero_slides)
         ? parsed.hero_slides
         : [...DEFAULT_SITE_CONTENT.hero_slides],

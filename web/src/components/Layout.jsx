@@ -32,7 +32,7 @@ const NAV_ITEMS = [
   { to: '/adhesion', label: 'Adhésions' },
   { to: '/stages', label: 'Stages & Événements' },
   { to: '/boutique', label: 'Boutique' },
-  { to: '/contact', label: 'Contact' },
+  { to: '/contact', label: 'Contact & FAQ' },
 ];
 
 function formatEur(cents) {
@@ -170,12 +170,10 @@ export default function Layout({ children }) {
               src="/assets/official/logo-amp.png"
               alt="Logo Association Montpellier Parkour"
               style={{
-                width: 34,
-                height: 34,
+                width: 36,
+                height: 36,
                 objectFit: 'contain',
-                borderRadius: 6,
-                backgroundColor: '#FFFFFF',
-                padding: 2,
+                filter: 'brightness(0)',
               }}
             />
             <span>Montpellier Parkour</span>

@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maquette 2 — Espace Membre | Montpellier Parkour</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="espace-membre.css" />
+</head>
+<body>
+  <div class="mockup-ribbon">
+    MAQUETTE 2/2 : ESPACE MEMBRE (Application Adhérent - Simple &amp; Utile)
+    <a href="site-vitrine.html">← Retourner voir la maquette Site Internet</a>
+  </div>
+
+  <div class="app-shell">
+    <!-- SIDEBAR APPLICATION -->
+    <aside class="sidebar">
+      <div>
+        <div class="sidebar__brand">
+          <img src="../web/public/assets/official/logo-amp.png" alt="AMP" />
+          <div>
+            <strong>Montpellier Parkour</strong>
+            <span class="sidebar__badge">ESPACE MEMBRE</span>
+          </div>
+        </div>
+
+        <nav class="sidebar__nav">
+          <div>
+            <div class="nav-group__label">Mon Quotidien</div>
+            <button class="nav-btn is-active" data-tab="dashboard">
+              <span class="nav-btn__left">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+                Tableau de bord
+              </span>
+            </button>
+            <button class="nav-btn" data-tab="planning">
+              <span class="nav-btn__left">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                Planning &amp; Lieux RDV
+              </span>
+            </button>
+          </div>
+
+          <div>
+            <div class="nav-group__label">Dossier &amp; Famille</div>
+            <button class="nav-btn" data-tab="dossier">
+              <span class="nav-btn__left">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+                Adhésion &amp; Pièces
+              </span>
+              <span class="nav-badge" id="docsBadge" style="display:none;">1</span>
+            </button>
+            <button class="nav-btn" data-tab="famille">
+              <span class="nav-btn__left">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Mes Mineurs (1)
+              </span>
+            </button>
+          </div>
+
+          <div>
+            <div class="nav-group__label">Billets, Boutique &amp; Compte</div>
+            <button class="nav-btn" data-tab="billets">
+              <span class="nav-btn__left">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>
+                Mes Billets (QR)
+              </span>
+            </button>
+            <button class="nav-btn" data-tab="commandes">
+              <span class="nav-btn__left">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/></svg>
+                Mes Commandes
+              </span>
+            </button>
+            <button class="nav-btn" data-tab="compte">
+              <span class="nav-btn__left">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                Compte &amp; Sécurité
+              </span>
+            </button>
+          </div>
+        </nav>
+      </div>
+
+      <div class="sidebar__footer">
+        <a href="site-vitrine.html" class="back-site-link">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+          Retour au site internet
+        </a>
+        <div class="user-box">
+          <div class="avatar">LM</div>
+          <div class="user-box__meta">
+            <strong>Lucas Martin</strong>
+            <span>Adhérent • Saison 26–27</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <h1 class="topbar__title" id="pageTitle">Tableau de bord</h1>
+        <div class="topbar__controls">
+          <label style="font-size:0.82rem;color:#64748B;font-weight:600;">Profil affiché :</label>
+          <select id="profileSwitcher" class="profile-select">
+            <option value="lucas">Lucas Martin (Moi • +15 ans Avancé)</option>
+            <option value="leo">Léo Martin (Enfant • 10–14 ans Débutant)</option>
+          </select>
+          <span class="status-pill"><span class="status-dot"></span>Adhésion Active</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 1. TABLEAU DE BORD -->
+        <section class="tab-panel is-active" id="tab-dashboard">
+          <div class="card next-session">
+            <div>
+              <div class="next-session__eyebrow">PROCHAIN ENTRAÎNEMENT • <span id="dashGroupLabel">+15 ANS AVANCÉ</span></div>
+              <h2 id="dashSessionTitle">Jeudi 18 Décembre — 20h00 à 22h00</h2>
+              <div class="next-session__meta">
+                <span>📍 <strong id="dashLocation">Palais Universitaire des Sports (1243 Av. du Pic Saint-Loup)</strong></span>
+                <span>👤 Encadrant : <strong id="dashCoach">Mehdi &amp; Théo</strong></span>
+              </div>
+            </div>
+            <div class="rsvp-group">
+              <button class="btn btn-ghost-light is-selected" id="rsvpYes">✓ Je serai là</button>
+              <button class="btn btn-ghost-light" id="rsvpNo">Absent</button>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="card">
+              <div class="kpi-label">Adhésion 2026–2027</div>
+              <div class="kpi-value" id="dashPrice">180,00 €</div>
+              <span class="badge badge-success">Payée • Licence FPK active</span>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Pièces justificatives</div>
+              <div class="kpi-value" id="dashDocsCount">5 / 5 validées</div>
+              <span class="badge badge-success" id="dashDocsBadge">Dossier complet</span>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Boutique &amp; Billets</div>
+              <div class="kpi-value">1 commande prête</div>
+              <span class="badge badge-accent">Retrait au prochain cours</span>
+            </div>
+          </div>
+
+          <div class="grid-dashboard-main">
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <h3 style="font-family:var(--font-display);">Dernières infos des encadrants</h3>
+                <button class="btn btn-outline" onclick="switchTab('planning')">Voir tout le planning</button>
+              </div>
+              <div class="row-list">
+                <div class="row-item">
+                  <div class="row-item__main">
+                    <strong>Lieu de RDV publié pour Dimanche</strong>
+                    <span>Arrêt de tram Place de l’Europe (devant la fontaine) - 15h00 précises.</span>
+                  </div>
+                  <span class="badge badge-accent">Planning</span>
+                </div>
+                <div class="row-item">
+                  <div class="row-item__main">
+                    <strong>Commande #AMP-204 prête au retrait</strong>
+                    <span>Sweat AMP Noir (Taille M) disponible auprès de Théo lors du cours de jeudi.</span>
+                  </div>
+                  <span class="badge badge-success">Boutique</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <h3 style="font-family:var(--font-display);">Raccourcis utiles</h3>
+              </div>
+              <div class="row-list">
+                <div class="row-item">
+                  <div class="row-item__main">
+                    <strong>Mon dossier &amp; pièces</strong>
+                    <span>Vérifier ou déposer un justificatif</span>
+                  </div>
+                  <button class="btn btn-outline" onclick="switchTab('dossier')">Ouvrir</button>
+                </div>
+                <div class="row-item">
+                  <div class="row-item__main">
+                    <strong>Mes billets QR Code</strong>
+                    <span>1 billet stage prêt à scanner</span>
+                  </div>
+                  <button class="btn btn-outline" onclick="switchTab('billets')">Afficher</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. PLANNING & LIEUX RDV -->
+        <section class="tab-panel" id="tab-planning">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:12px;">
+              <div>
+                <h2 style="font-family:var(--font-display);font-size:1.2rem;">Séances de la semaine</h2>
+                <p style="font-size:0.86rem;color:#475569;">Remplace TeamPulse : retrouvez l’arrêt de tram ou le gymnase exact publié par votre coach.</p>
+              </div>
+            </div>
+            <div class="row-list" id="planningList"></div>
+          </div>
+        </section>
+
+        <!-- 3. ADHESION & PIECES -->
+        <section class="tab-panel" id="tab-dossier">
+          <div class="card">
+            <h2 style="font-family:var(--font-display);font-size:1.2rem;margin-bottom:6px;">Dossier d’adhésion — <span id="dossierOwner">Lucas Martin</span></h2>
+            <p style="font-size:0.86rem;color:#475569;margin-bottom:18px;">Tarif annuel : 180 € (Licence FPK + Assurance + T-shirt AMP inclus). Aide appliquée : Aucune.</p>
+            <div class="row-list" id="docsList"></div>
+          </div>
+        </section>
+
+        <!-- 4. MES MINEURS -->
+        <section class="tab-panel" id="tab-famille">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+              <div>
+                <h2 style="font-family:var(--font-display);font-size:1.2rem;">Profils mineurs rattachés</h2>
+                <p style="font-size:0.86rem;color:#475569;">Gérez les inscriptions et pièces de vos enfants depuis votre compte parent.</p>
+              </div>
+              <button class="btn btn-primary" onclick="alert('Ouverture du formulaire d’ajout de mineur')">+ Ajouter un mineur</button>
+            </div>
+            <div class="row-item">
+              <div class="row-item__main">
+                <strong>Léo Martin (12 ans) - Groupe 10–14 ans Débutant</strong>
+                <span>Mercredi 17h00–18h30 &amp; Samedi 09h30–11h00 • Pass’Sport (-50 €) appliqué</span>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <span class="badge badge-warning">1 pièce à déposer</span>
+                <button class="btn btn-outline" onclick="selectProfile('leo'); switchTab('dossier');">Gérer son dossier</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. MES BILLETS QR -->
+        <section class="tab-panel" id="tab-billets">
+          <div class="card ticket-card">
+            <div>
+              <span class="badge badge-success" style="margin-bottom:8px;">Billet Valide • Adhérent</span>
+              <h3 style="font-family:var(--font-display);font-size:1.2rem;">Stage Printemps AMP (Avril)</h3>
+              <p style="font-size:0.86rem;color:#475569;margin-top:4px;">Titulaire : Léo Martin • Code : <code style="font-family:var(--font-mono);">AMP-STG-8492</code></p>
+            </div>
+            <div class="qr-box">
+              <svg viewBox="0 0 36 36" width="100%" height="100%"><rect width="36" height="36" fill="#fff"/><path fill="#0F172A" d="M2 2h10v10H2zm2 2v6h6V4zm2 2h2v2H6zm18-4h10v10H24zm2 2v6h6V4zm2 2h2v2h-2zM2 24h10v10H2zm2 2v6h6v-6zm2 2h2v2H6zm10-24h4v4h-4zm0 8h4v4h-4zm4-4h2v4h-2zm-4 10h6v2h-6zm8 0h4v4h-4zm4 6h4v4h-4zm-8 2h4v4h-4zm4 4h4v4h-4zm6-8h2v6h-2z"/></svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. MES COMMANDES -->
+        <section class="tab-panel" id="tab-commandes">
+          <div class="card">
+            <h2 style="font-family:var(--font-display);font-size:1.2rem;margin-bottom:14px;">Historique boutique</h2>
+            <div class="row-item">
+              <div class="row-item__main">
+                <strong>Commande #AMP-204 - Sweat AMP Noir (Taille M)</strong>
+                <span>Payée le 10 Déc. 2026 • 42,00 € • Retrait aux cours</span>
+              </div>
+              <span class="badge badge-success">Prête au retrait</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. COMPTE & SECURITE -->
+        <section class="tab-panel" id="tab-compte">
+          <div class="grid-2">
+            <div class="card">
+              <h3 style="font-family:var(--font-display);margin-bottom:10px;">Mes coordonnées</h3>
+              <p style="font-size:0.9rem;color:#475569;">Email : <strong>lucas.martin@exemple.fr</strong></p>
+              <p style="font-size:0.9rem;color:#475569;margin-top:4px;">Téléphone : <strong>06 12 34 56 78</strong></p>
+            </div>
+            <div class="card">
+              <h3 style="font-family:var(--font-display);margin-bottom:10px;">Double authentification (2FA)</h3>
+              <p style="font-size:0.86rem;color:#475569;margin-bottom:12px;">Protégez votre compte et les documents de vos mineurs.</p>
+              <button class="btn btn-primary" onclick="this.textContent='✓ 2FA activée'">Activer la 2FA</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const DATA = {
+      lucas: {
+        group: '+15 ANS AVANCÉ',
+        session: 'Jeudi 18 Décembre - 20h00 à 22h00',
+        location: 'Palais Universitaire des Sports (1243 Av. du Pic Saint-Loup)',
+        coach: 'Mehdi & Théo',
+        docsCount: '5 / 5 validées',
+        docsComplete: true,
+        owner: 'Lucas Martin',
+        sessions: [
+          { day: 'Jeudi 18 Déc.', time: '20h00 – 22h00', place: 'Palais Universitaire des Sports', coach: 'Mehdi & Théo' },
+          { day: 'Dimanche 21 Déc.', time: '15h00 – 17h00', place: 'RDV Tram Place de l’Europe (fontaine)', coach: 'Simon' }
+        ],
+        docs: [
+          { name: 'Règlement intérieur signé', status: 'Validée', cls: 'badge-success' },
+          { name: 'Droit à l’image', status: 'Validée', cls: 'badge-success' },
+          { name: 'Attestation Responsabilité Civile', status: 'Validée', cls: 'badge-success' },
+          { name: 'Questionnaire santé / Certificat', status: 'Validée', cls: 'badge-success' },
+          { name: 'Photo d’identité', status: 'Validée', cls: 'badge-success' }
+        ]
+      },
+      leo: {
+        group: '10–14 ANS DÉBUTANT',
+        session: 'Mercredi 17 Décembre - 17h00 à 18h30',
+        location: 'RDV Tram Corum (devant les marches)',
+        coach: 'Evane & Louis',
+        docsCount: '4 / 5 - 1 manquante',
+        docsComplete: false,
+        owner: 'Léo Martin (Mineur)',
+        sessions: [
+          { day: 'Mercredi 17 Déc.', time: '17h00 – 18h30', place: 'RDV Tram Corum (devant les marches)', coach: 'Evane & Louis' },
+          { day: 'Samedi 20 Déc.', time: '09h30 – 11h00', place: 'RDV Tram Antigone (Esplanade)', coach: 'Maix' }
+        ],
+        docs: [
+          { name: 'Règlement intérieur signé', status: 'Validée', cls: 'badge-success' },
+          { name: 'Droit à l’image', status: 'Validée', cls: 'badge-success' },
+          { name: 'Attestation Responsabilité Civile', status: 'À déposer', cls: 'badge-warning', action: true },
+          { name: 'Questionnaire santé / Certificat', status: 'Validée', cls: 'badge-success' },
+          { name: 'Photo d’identité', status: 'Validée', cls: 'badge-success' }
+        ]
+      }
+    };
+
+    const TITLES = {
+      dashboard: 'Tableau de bord',
+      planning: 'Planning & Lieux de RDV',
+      dossier: 'Mon Adhésion & Pièces',
+      famille: 'Mes Mineurs',
+      billets: 'Mes Billets (QR Code)',
+      commandes: 'Mes Commandes Boutique',
+      compte: 'Compte & Sécurité'
+    };
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('is-active', b.dataset.tab === tabId));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('is-active', p.id === 'tab-' + tabId));
+      document.getElementById('pageTitle').textContent = TITLES[tabId] || 'Espace Membre';
+    }
+    window.switchTab = switchTab;
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    function renderProfile(key) {
+      const p = DATA[key];
+      document.getElementById('dashGroupLabel').textContent = p.group;
+      document.getElementById('dashSessionTitle').textContent = p.session;
+      document.getElementById('dashLocation').textContent = p.location;
+      document.getElementById('dashCoach').textContent = p.coach;
+      document.getElementById('dashDocsCount').textContent = p.docsCount;
+      const badge = document.getElementById('dashDocsBadge');
+      badge.textContent = p.docsComplete ? 'Dossier complet' : '1 pièce requise';
+      badge.className = 'badge ' + (p.docsComplete ? 'badge-success' : 'badge-warning');
+      document.getElementById('docsBadge').style.display = p.docsComplete ? 'none' : 'inline-block';
+      document.getElementById('dossierOwner').textContent = p.owner;
+
+      document.getElementById('planningList').innerHTML = p.sessions.map(s => `
+        <div class="row-item">
+          <div class="row-item__main">
+            <strong>${s.day} • ${s.time}</strong>
+            <span>📍 ${s.place} - Encadrant : ${s.coach}</span>
+          </div>
+          <button class="btn btn-outline" onclick="this.textContent='✓ Présence confirmée'">Confirmer présence</button>
+        </div>
+      `).join('');
+
+      document.getElementById('docsList').innerHTML = p.docs.map(d => `
+        <div class="row-item">
+          <div class="row-item__main"><strong>${d.name}</strong></div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <span class="badge ${d.cls}">${d.status}</span>
+            ${d.action ? `<button class="btn btn-primary" onclick="this.outerHTML='<span class=\\'badge badge-success\\'>Déposée (en attente)</span>'">Déposer un fichier</button>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    window.selectProfile = (key) => {
+      document.getElementById('profileSwitcher').value = key;
+      renderProfile(key);
+    };
+
+    document.getElementById('profileSwitcher').addEventListener('change', (e) => renderProfile(e.target.value));
+
+    document.getElementById('rsvpYes').addEventListener('click', function() {
+      this.classList.add('is-selected');
+      document.getElementById('rsvpNo').classList.remove('is-selected');
+    });
+    document.getElementById('rsvpNo').addEventListener('click', function() {
+      this.classList.add('is-selected');
+      document.getElementById('rsvpYes').classList.remove('is-selected');
+    });
+
+    renderProfile('lucas');
+  </script>
+</body>
+</html>

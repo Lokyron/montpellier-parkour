@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
   last_name TEXT NOT NULL,
   phone TEXT,
   role TEXT NOT NULL DEFAULT 'membre' CHECK(role IN ('super_admin','secretaire','tresoriere','encadrant','membre')),
+  assigned_group_id INTEGER REFERENCES course_groups(id),
+  is_group_admin INTEGER NOT NULL DEFAULT 0,
   totp_secret TEXT,
   totp_enabled INTEGER NOT NULL DEFAULT 0,
   brevo_synced_at TEXT,
@@ -104,11 +106,19 @@ CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slug TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
-  event_type TEXT NOT NULL CHECK(event_type IN ('stage','interclub','voyage','ag','autre')),
+  event_type TEXT NOT NULL CHECK(event_type IN ('cours','sortie','stage','evenement_special','interclub','voyage','ag','autre')),
   description TEXT,
   start_date TEXT NOT NULL,
   end_date TEXT,
+  start_time TEXT,
+  end_time TEXT,
   location TEXT NOT NULL,
+  location_type TEXT NOT NULL DEFAULT 'outdoor',
+  is_public INTEGER NOT NULL DEFAULT 1,
+  registration_mode TEXT NOT NULL DEFAULT 'ticket',
+  enable_attendance INTEGER NOT NULL DEFAULT 0,
+  group_id INTEGER REFERENCES course_groups(id),
+  linked_session_id INTEGER,
   capacity INTEGER NOT NULL DEFAULT 30,
   price_member_cents INTEGER NOT NULL DEFAULT 0,
   price_non_member_cents INTEGER NOT NULL DEFAULT 0,
@@ -210,4 +220,81 @@ CREATE TABLE IF NOT EXISTS email_logs (
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_channels (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('manual','event','session')),
+  description TEXT,
+  target_group_ids_json TEXT,
+  event_id INTEGER REFERENCES events(id) ON DELETE CASCADE,
+  session_id INTEGER REFERENCES planning_sessions(id) ON DELETE CASCADE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_channels_event
+  ON chat_channels(event_id) WHERE event_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_channels_session
+  ON chat_channels(session_id) WHERE session_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel_id INTEGER NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_message_id INTEGER REFERENCES chat_messages(id) ON DELETE CASCADE,
+  content TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_channel
+  ON chat_messages(channel_id, id);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_parent
+  ON chat_messages(parent_message_id);
+
+CREATE TABLE IF NOT EXISTS chat_attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+  original_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  stored_path TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS chat_polls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id INTEGER NOT NULL UNIQUE REFERENCES chat_messages(id) ON DELETE CASCADE,
+  question TEXT NOT NULL,
+  allow_multiple INTEGER NOT NULL DEFAULT 0,
+  allow_custom_options INTEGER NOT NULL DEFAULT 0,
+  closes_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS chat_poll_options (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  poll_id INTEGER NOT NULL REFERENCES chat_polls(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_poll_votes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  poll_id INTEGER NOT NULL REFERENCES chat_polls(id) ON DELETE CASCADE,
+  option_id INTEGER NOT NULL REFERENCES chat_poll_options(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  ,UNIQUE(poll_id, option_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_reads (
+  channel_id INTEGER NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  last_read_message_id INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (channel_id, user_id)
 );
