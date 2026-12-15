@@ -312,21 +312,23 @@ h4,
   }
 }
 
-/* Sharp Geometric Cards */
+/* Modern Rounded Cards */
 .card {
   border-radius: var(--radius);
   padding: 24px;
-  transition: border-color 0.2s var(--ease), transform 0.2s var(--ease), background-color 0.2s var(--ease);
+  transition: border-color 0.2s var(--ease), transform 0.2s var(--ease), background-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 
 .card-light {
   background-color: var(--bg-white);
   border: 1px solid var(--border-light);
   color: var(--text-on-light);
+  box-shadow: var(--shadow-card);
 }
 
 .card-light:hover {
   border-color: var(--border-light-strong);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .card-offwhite {
@@ -362,9 +364,9 @@ h4,
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  transition: background-color 0.18s var(--ease), color 0.18s var(--ease), border-color 0.18s var(--ease);
+  transition: background-color 0.18s var(--ease), color 0.18s var(--ease), border-color 0.18s var(--ease), transform 0.18s var(--ease);
   white-space: nowrap;
 }
 

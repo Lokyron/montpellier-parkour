@@ -41,7 +41,16 @@
   /* Layout & Spacing */
   --container-max: 1240px;
   --nav-height: 72px;
-  --radius: 2px;
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-card: 0 4px 20px rgba(9, 10, 15, 0.05);
+  --shadow-card-hover: 0 12px 30px rgba(9, 10, 15, 0.09);
+  --shadow-modal: 0 24px 60px rgba(9, 10, 15, 0.28);
 
   /* Transitions */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
