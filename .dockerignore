@@ -1,7 +1,8 @@
 node_modules
 **/node_modules
-web/dist
+web-v4/dist
 server/data
+server/src/data
 .git
 .DS_Store
 *.db*
