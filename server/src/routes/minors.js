@@ -46,8 +46,12 @@ router.post(
     const lastName = String(req.body?.last_name || '').trim();
     const birthDate = String(req.body?.birth_date || '').trim();
     const gender = normalizeGender(req.body?.gender);
+    const parentRelationship = normalizeOptionalText(req.body?.parent_relationship);
     const emergencyContactName = normalizeOptionalText(req.body?.emergency_contact_name);
     const emergencyContactPhone = normalizeOptionalText(req.body?.emergency_contact_phone);
+    const emergencyContactRelationship = normalizeOptionalText(
+      req.body?.emergency_contact_relationship
+    );
 
     if (!firstName || !lastName) {
       throw new AppError(400, 'Prénom et nom du mineur sont obligatoires.');
@@ -61,9 +65,10 @@ router.post(
       .prepare(
         `INSERT INTO minors (
            parent_user_id, first_name, last_name, birth_date,
-           gender, emergency_contact_name, emergency_contact_phone
+           gender, parent_relationship,
+           emergency_contact_name, emergency_contact_phone, emergency_contact_relationship
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.id,
@@ -71,8 +76,10 @@ router.post(
         lastName,
         birthDate,
         gender,
+        parentRelationship,
         emergencyContactName,
-        emergencyContactPhone
+        emergencyContactPhone,
+        emergencyContactRelationship
       );
 
     const minor = db.prepare('SELECT * FROM minors WHERE id = ?').get(info.lastInsertRowid);
@@ -112,6 +119,10 @@ router.put(
       req.body?.birth_date !== undefined ? String(req.body.birth_date).trim() : existing.birth_date;
     const gender =
       req.body?.gender !== undefined ? normalizeGender(req.body.gender) : existing.gender;
+    const parentRelationship =
+      req.body?.parent_relationship !== undefined
+        ? normalizeOptionalText(req.body.parent_relationship)
+        : existing.parent_relationship;
     const emergencyContactName =
       req.body?.emergency_contact_name !== undefined
         ? normalizeOptionalText(req.body.emergency_contact_name)
@@ -120,6 +131,10 @@ router.put(
       req.body?.emergency_contact_phone !== undefined
         ? normalizeOptionalText(req.body.emergency_contact_phone)
         : existing.emergency_contact_phone;
+    const emergencyContactRelationship =
+      req.body?.emergency_contact_relationship !== undefined
+        ? normalizeOptionalText(req.body.emergency_contact_relationship)
+        : existing.emergency_contact_relationship;
 
     if (!firstName || !lastName || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
       throw new AppError(400, 'Informations mineur invalides.');
@@ -128,15 +143,18 @@ router.put(
     db.prepare(
       `UPDATE minors
        SET first_name = ?, last_name = ?, birth_date = ?,
-           gender = ?, emergency_contact_name = ?, emergency_contact_phone = ?
+           gender = ?, parent_relationship = ?,
+           emergency_contact_name = ?, emergency_contact_phone = ?, emergency_contact_relationship = ?
        WHERE id = ?`
     ).run(
       firstName,
       lastName,
       birthDate,
       gender,
+      parentRelationship,
       emergencyContactName,
       emergencyContactPhone,
+      emergencyContactRelationship,
       minorId
     );
 

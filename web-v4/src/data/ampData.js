@@ -332,3 +332,13 @@ export const FALLBACK_PRODUCTS = [
     variants: [{ id: 'br-std', label: 'Taille Unique', stock: 30 }],
   },
 ];
+
+export const RELATIONSHIP_OPTIONS = [
+  'Père',
+  'Mère',
+  'Tuteur / Tutrice légal(e)',
+  'Grand-parent',
+  'Frère / Sœur',
+  'Oncle / Tante',
+  'Autre proche',
+];

@@ -67,12 +67,20 @@ const TABLE_COLUMN_MIGRATIONS = {
       sql: 'ALTER TABLE minors ADD COLUMN gender TEXT',
     },
     {
+      name: 'parent_relationship',
+      sql: 'ALTER TABLE minors ADD COLUMN parent_relationship TEXT',
+    },
+    {
       name: 'emergency_contact_name',
       sql: 'ALTER TABLE minors ADD COLUMN emergency_contact_name TEXT',
     },
     {
       name: 'emergency_contact_phone',
       sql: 'ALTER TABLE minors ADD COLUMN emergency_contact_phone TEXT',
+    },
+    {
+      name: 'emergency_contact_relationship',
+      sql: 'ALTER TABLE minors ADD COLUMN emergency_contact_relationship TEXT',
     },
   ],
   memberships: [
@@ -135,6 +143,14 @@ const TABLE_COLUMN_MIGRATIONS = {
     {
       name: 'emergency_contact_phone',
       sql: 'ALTER TABLE memberships ADD COLUMN emergency_contact_phone TEXT',
+    },
+    {
+      name: 'parent_relationship',
+      sql: 'ALTER TABLE memberships ADD COLUMN parent_relationship TEXT',
+    },
+    {
+      name: 'emergency_contact_relationship',
+      sql: 'ALTER TABLE memberships ADD COLUMN emergency_contact_relationship TEXT',
     },
   ],
   promo_codes: [

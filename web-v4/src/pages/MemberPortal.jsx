@@ -31,6 +31,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import AppShell from '../components/AppShell';
 import { useToast } from '../components/Toast';
+import { RELATIONSHIP_OPTIONS } from '../data/ampData';
 
 const MEMBER_TABS = [
   { id: 'overview', label: 'Tableau de bord', icon: LayoutDashboard, group: 'Mon Espace' },
@@ -202,8 +203,10 @@ export default function MemberPortal() {
     last_name: '',
     birth_date: '',
     gender: '',
+    parent_relationship: '',
     emergency_contact_name: '',
     emergency_contact_phone: '',
+    emergency_contact_relationship: '',
   });
   const [savingMinor, setSavingMinor] = useState(false);
 
@@ -413,8 +416,10 @@ export default function MemberPortal() {
       last_name: '',
       birth_date: '',
       gender: '',
+      parent_relationship: '',
       emergency_contact_name: '',
       emergency_contact_phone: '',
+      emergency_contact_relationship: '',
     });
     setMinorModalOpen(true);
   };
@@ -426,8 +431,10 @@ export default function MemberPortal() {
       last_name: minor.last_name || '',
       birth_date: minor.birth_date || '',
       gender: minor.gender || '',
+      parent_relationship: minor.parent_relationship || '',
       emergency_contact_name: minor.emergency_contact_name || '',
       emergency_contact_phone: minor.emergency_contact_phone || '',
+      emergency_contact_relationship: minor.emergency_contact_relationship || '',
     });
     setMinorModalOpen(true);
   };
@@ -939,7 +946,17 @@ export default function MemberPortal() {
                               </strong>
                             </div>
                           )}
-                          {(m.emergency_contact_name || m.emergency_contact_phone) && (
+                          {m.parent_relationship && (
+                            <div className="text-muted-light mt-1" style={{ fontSize: '0.82rem' }}>
+                              Vous :{' '}
+                              <strong style={{ color: 'var(--ink-light)' }}>
+                                {m.parent_relationship}
+                              </strong>
+                            </div>
+                          )}
+                          {(m.emergency_contact_name ||
+                            m.emergency_contact_phone ||
+                            m.emergency_contact_relationship) && (
                             <div
                               className="text-muted-light mt-1"
                               style={{ fontSize: '0.82rem', lineHeight: 1.4 }}
@@ -949,6 +966,9 @@ export default function MemberPortal() {
                                 {m.emergency_contact_name || 'Non renseigné'}
                               </strong>
                               {m.emergency_contact_phone ? ` (${m.emergency_contact_phone})` : ''}
+                              {m.emergency_contact_relationship
+                                ? ` — ${m.emergency_contact_relationship}`
+                                : ''}
                             </div>
                           )}
                           <div className="flex-row mt-3">
@@ -1908,6 +1928,25 @@ export default function MemberPortal() {
                 </div>
               </div>
               <label className="field">
+                <span className="field-label">
+                  Votre lien avec l&apos;enfant (1er contact d&apos;urgence)
+                </span>
+                <select
+                  className="select"
+                  value={minorForm.parent_relationship}
+                  onChange={(e) =>
+                    setMinorForm((p) => ({ ...p, parent_relationship: e.target.value }))
+                  }
+                >
+                  <option value="">Non précisé</option>
+                  {RELATIONSHIP_OPTIONS.map((rel) => (
+                    <option key={rel} value={rel}>
+                      {rel}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
                 <span className="field-label">2e contact d&apos;urgence — Nom</span>
                 <input
                   className="input"
@@ -1929,6 +1968,26 @@ export default function MemberPortal() {
                     setMinorForm((p) => ({ ...p, emergency_contact_phone: e.target.value }))
                   }
                 />
+              </label>
+              <label className="field">
+                <span className="field-label">Lien du 2e contact avec l&apos;enfant</span>
+                <select
+                  className="select"
+                  value={minorForm.emergency_contact_relationship}
+                  onChange={(e) =>
+                    setMinorForm((p) => ({
+                      ...p,
+                      emergency_contact_relationship: e.target.value,
+                    }))
+                  }
+                >
+                  <option value="">Non précisé</option>
+                  {RELATIONSHIP_OPTIONS.map((rel) => (
+                    <option key={rel} value={rel}>
+                      {rel}
+                    </option>
+                  ))}
+                </select>
               </label>
               <button type="submit" disabled={savingMinor} className="btn btn-primary">
                 <span>{savingMinor ? 'Enregistrement...' : 'Enregistrer'}</span>

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Duplex } from 'node:stream';
 import Database from 'better-sqlite3';
+import bcrypt from 'bcryptjs';
 import Stripe from 'stripe';
 import { authenticator } from 'otplib';
 
@@ -15,6 +16,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'amp-test-'));
 process.env.DB_PATH = path.join(tmpDir, 'amp-test.db');
 process.env.UPLOADS_DIR = path.join(tmpDir, 'uploads');
 process.env.JWT_SECRET = 'amp-test-jwt-secret';
+process.env.SEED_PASSWORD = 'Parkour2026!';
 process.env.NODE_ENV = 'test';
 process.env.STRIPE_SECRET_KEY = '';
 process.env.STRIPE_WEBHOOK_SECRET = '';
@@ -152,6 +154,48 @@ class TestClient {
   }
 }
 
+function seedTestMemberFixture() {
+  const db = getDb();
+  const hash = bcrypt.hashSync('Parkour2026!', 10);
+  const info = db
+    .prepare(
+      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
+       VALUES (?, ?, ?, ?, ?, 'membre')`
+    )
+    .run('membre@montpellier-parkour.com', hash, 'Lucas', 'Martin', '0699887766');
+  const membreId = Number(info.lastInsertRowid);
+
+  const minorInfo = db
+    .prepare(
+      `INSERT INTO minors (parent_user_id, first_name, last_name, birth_date)
+       VALUES (?, ?, ?, ?)`
+    )
+    .run(membreId, 'Léo', 'Martin', '2014-05-10');
+  const leoId = Number(minorInfo.lastInsertRowid);
+
+  const g15Deb = db.prepare('SELECT id FROM course_groups WHERE slug = ?').get('15-debutant');
+  const g1014Deb = db.prepare('SELECT id FROM course_groups WHERE slug = ?').get('10-14-debutant');
+  const campaign = db
+    .prepare('SELECT id FROM membership_campaigns WHERE season = ?')
+    .get('2026-2027');
+
+  db.prepare(
+    `INSERT INTO memberships (
+      user_id, minor_id, group_id, campaign_id, season, status,
+      base_price_cents, final_price_cents, image_rights_accepted,
+      is_adult_practitioner, birth_date, health_questionnaire_json, paid_at
+    ) VALUES (?, NULL, ?, ?, '2026-2027', 'active', 16000, 16000, 1, 1, '1999-05-14', ?, datetime('now'))`
+  ).run(membreId, g15Deb.id, campaign.id, JSON.stringify({ all_negative: true, answers: {} }));
+
+  db.prepare(
+    `INSERT INTO memberships (
+      user_id, minor_id, group_id, campaign_id, season, status,
+      base_price_cents, final_price_cents, image_rights_accepted,
+      is_adult_practitioner, birth_date, health_questionnaire_json
+    ) VALUES (?, ?, ?, ?, '2026-2027', 'pending_docs', 18000, 18000, 1, 0, '2014-05-10', ?)`
+  ).run(membreId, leoId, g1014Deb.id, campaign.id, JSON.stringify({ all_negative: true, answers: {} }));
+}
+
 test.before(() => {
   initDb();
   seedDatabase();
@@ -192,6 +236,9 @@ test('Health check, idempotent seed & public overview', async () => {
   assert.ok(overview.data.upcoming_events.length >= 3);
   assert.ok(overview.data.featured_products.length >= 4);
   assert.equal(overview.data.team.length, 8);
+
+  // Seed test-only member fixture (Lucas Martin + Léo Martin) after idempotent seedDatabase() check
+  seedTestMemberFixture();
 });
 
 test('Auth registration prevents role escalation, sets HttpOnly cookie & logs email', async () => {
@@ -239,7 +286,7 @@ test('RBAC matrix enforces strict role separation across endpoints', async () =>
   await tresoriere.login('tresoriere@montpellier-parkour.com');
 
   const admin = new TestClient();
-  await admin.login('admin@montpellier-parkour.com');
+  await admin.login('theo.caffin@gmail.com');
 
   // Membre blocked from admin & coach endpoints
   assert.equal((await membre.request('GET', '/api/admin/stats')).status, 403);
@@ -300,7 +347,7 @@ test('RBAC matrix enforces strict role separation across endpoints', async () =>
 
 test('2FA TOTP setup, verification, and enforced login challenge', async () => {
   const admin = new TestClient();
-  const loginRes = await admin.login('admin@montpellier-parkour.com');
+  const loginRes = await admin.login('theo.caffin@gmail.com');
   assert.equal(loginRes.status, 200);
   assert.equal(loginRes.data.requires2FA, false);
 
@@ -318,7 +365,7 @@ test('2FA TOTP setup, verification, and enforced login challenge', async () => {
 
   // New login without TOTP code must require 2FA without issuing session cookie
   const freshClient = new TestClient();
-  const step1 = await freshClient.login('admin@montpellier-parkour.com');
+  const step1 = await freshClient.login('theo.caffin@gmail.com');
   assert.equal(step1.status, 200);
   assert.equal(step1.data.requires2FA, true);
   assert.ok(step1.data.tempToken);
@@ -328,6 +375,9 @@ test('2FA TOTP setup, verification, and enforced login challenge', async () => {
     body: { tempToken: step1.data.tempToken, code: '000000' },
   });
   assert.equal(badStep2.status, 401);
+
+  // Reset totp_last_step so step2 in the same 30s window is not treated as a replay of setup verification
+  getDb().prepare('UPDATE users SET totp_last_step = NULL WHERE email = ?').run('theo.caffin@gmail.com');
 
   const step2 = await freshClient.request('POST', '/api/auth/2fa/verify', {
     body: {
@@ -339,8 +389,14 @@ test('2FA TOTP setup, verification, and enforced login challenge', async () => {
   assert.equal(step2.data.verified, true);
   assert.equal((await freshClient.request('GET', '/api/auth/me')).status, 200);
 
+  // Reset totp_last_step so disable in the same 30s window is not treated as a replay
+  getDb().prepare('UPDATE users SET totp_last_step = NULL WHERE email = ?').run('theo.caffin@gmail.com');
+
   const disable = await freshClient.request('POST', '/api/auth/2fa/disable', {
-    body: { password: 'Parkour2026!' },
+    body: {
+      password: 'Parkour2026!',
+      code: authenticator.generate(setup.data.secret),
+    },
   });
   assert.equal(disable.status, 200);
   assert.equal(disable.data.enabled, false);
@@ -489,43 +545,48 @@ test('Minors CRUD, membership application, document upload, Stripe webhook signa
   // Verify raw-body Stripe webhook signature check when secret is configured
   process.env.STRIPE_SECRET_KEY = 'sk_test_dummy_for_sig';
   process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret_123';
-  const payloadStr = JSON.stringify({
-    id: 'evt_test_1',
-    type: 'checkout.session.completed',
-    data: {
-      object: {
-        id: checkoutRes.data.sessionId,
-        metadata: { type: 'membership', entity_id: String(membership.id) },
+  try {
+    const payloadStr = JSON.stringify({
+      id: 'evt_test_1',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: checkoutRes.data.sessionId,
+          metadata: { type: 'membership', entity_id: String(membership.id) },
+        },
       },
-    },
-  });
+    });
 
-  const badWebhook = await parent.request('POST', '/api/webhooks/stripe', {
-    body: payloadStr,
-    headers: { 'stripe-signature': 't=123,v1=bad' },
-  });
-  assert.equal(badWebhook.status, 400);
+    const badWebhook = await parent.request('POST', '/api/webhooks/stripe', {
+      body: payloadStr,
+      headers: { 'stripe-signature': 't=123,v1=bad' },
+    });
+    assert.equal(badWebhook.status, 400);
 
-  const stripeHelper = new Stripe(process.env.STRIPE_SECRET_KEY);
-  const validSig = stripeHelper.webhooks.generateTestHeaderString({
-    payload: payloadStr,
-    secret: process.env.STRIPE_WEBHOOK_SECRET,
-  });
+    const stripeHelper = new Stripe(process.env.STRIPE_SECRET_KEY);
+    const validSig = stripeHelper.webhooks.generateTestHeaderString({
+      payload: payloadStr,
+      secret: process.env.STRIPE_WEBHOOK_SECRET,
+    });
 
-  const webhookRes = await parent.request('POST', '/api/webhooks/stripe', {
-    body: payloadStr,
-    headers: { 'stripe-signature': validSig },
-  });
-  assert.equal(webhookRes.status, 200);
-  assert.equal(webhookRes.data.result.membership.status, 'active');
-
-  // Reset Stripe env back to demo mode
-  process.env.STRIPE_SECRET_KEY = '';
-  process.env.STRIPE_WEBHOOK_SECRET = '';
+    const webhookRes = await parent.request('POST', '/api/webhooks/stripe', {
+      body: payloadStr,
+      headers: { 'stripe-signature': validSig },
+    });
+    assert.equal(webhookRes.status, 200);
+    // Membership has PASSSPORT50 aid -> checkout creates a pre-auth hold ('authorized' + 'pending_docs' until aid verification)
+    assert.equal(webhookRes.data.result.holdAuthorized, true);
+    assert.equal(webhookRes.data.result.membership.capture_status, 'authorized');
+    assert.equal(webhookRes.data.result.membership.status, 'pending_docs');
+  } finally {
+    // Reset Stripe env back to demo mode
+    process.env.STRIPE_SECRET_KEY = '';
+    process.env.STRIPE_WEBHOOK_SECRET = '';
+  }
 
   // RGPD purge deletes medical/photo files & DB rows while preserving reglement
   const admin = new TestClient();
-  await admin.login('admin@montpellier-parkour.com');
+  await admin.login('theo.caffin@gmail.com');
   const purgeRes = await admin.request('POST', '/api/admin/rgpd/purge', {
     body: { season: '2026-2027' },
   });
@@ -603,7 +664,7 @@ test('Atomic shop stock decrement prevents overselling and rolls back partial fa
 
 test('Event registration: capacity limit, member/non-member & family discount, QR ticket & checkin', async () => {
   const admin = new TestClient();
-  await admin.login('admin@montpellier-parkour.com');
+  await admin.login('theo.caffin@gmail.com');
 
   const evRes = await admin.request('POST', '/api/admin/events', {
     body: {
@@ -744,37 +805,40 @@ test('Planning session CRUD and idempotent attendance upsert', async () => {
 });
 
 test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLite column migration', async () => {
-  // 1. Requested demo accounts work with expected roles, names, and Camille sample membership
-  const camille = new TestClient();
-  const camilleLogin = await camille.login('membre.demo@montpellier-parkour.fr', 'MembreDemo2026!');
-  assert.equal(camilleLogin.status, 200);
-  assert.equal(camilleLogin.data.user.role, 'membre');
-  assert.equal(camilleLogin.data.user.first_name, 'Camille');
-  assert.equal(camilleLogin.data.user.last_name, 'Dupont');
+  // 1. Seeded super_admin & test member accounts work with expected roles, names, and sample membership
+  const lucas = new TestClient();
+  const lucasLogin = await lucas.login('membre@montpellier-parkour.com', 'Parkour2026!');
+  assert.equal(lucasLogin.status, 200);
+  assert.equal(lucasLogin.data.user.role, 'membre');
+  assert.equal(lucasLogin.data.user.first_name, 'Lucas');
+  assert.equal(lucasLogin.data.user.last_name, 'Martin');
 
-  const camilleMemberships = await camille.request('GET', '/api/memberships');
-  assert.equal(camilleMemberships.status, 200);
-  assert.equal(camilleMemberships.data.memberships.length, 1);
-  const sampleMembership = camilleMemberships.data.memberships[0];
-  assert.equal(sampleMembership.group_slug, '15-debutant');
+  const lucasMemberships = await lucas.request('GET', '/api/memberships');
+  assert.equal(lucasMemberships.status, 200);
+  assert.equal(lucasMemberships.data.memberships.length, 2);
+  const sampleMembership = lucasMemberships.data.memberships.find(
+    (m) => m.group_slug === '15-debutant'
+  );
+  assert.ok(sampleMembership);
   assert.equal(sampleMembership.status, 'active');
   assert.equal(sampleMembership.image_rights_accepted, true);
   assert.equal(sampleMembership.is_adult_practitioner, true);
   assert.equal(sampleMembership.birth_date, '1999-05-14');
   assert.deepEqual(sampleMembership.health_questionnaire, { all_negative: true, answers: {} });
 
-  const coachAdmin = new TestClient();
-  const coachAdminLogin = await coachAdmin.login(
-    'coach.admin@montpellier-parkour.fr',
-    'CoachAdmin2026!'
-  );
-  assert.equal(coachAdminLogin.status, 200);
-  assert.equal(coachAdminLogin.data.user.role, 'super_admin');
-  assert.equal(coachAdminLogin.data.user.first_name, 'Théo');
-  assert.equal(coachAdminLogin.data.user.last_name, 'Coach Admin');
+  const superAdmin = new TestClient();
+  const superAdminLogin = await superAdmin.login('theo.caffin@gmail.com', 'Parkour2026!');
+  assert.equal(superAdminLogin.status, 200);
+  assert.equal(superAdminLogin.data.user.role, 'super_admin');
+  assert.equal(superAdminLogin.data.user.first_name, 'Théo');
+  assert.equal(superAdminLogin.data.user.last_name, 'Caffin');
+
+  // Legacy demo accounts must NOT exist in seed
+  const legacyLogin = await new TestClient().login('membre.demo@montpellier-parkour.fr', 'MembreDemo2026!');
+  assert.equal(legacyLogin.status, 401);
 
   // 2. Apply for membership with new V3 fields & verify GET /api/memberships + GET /api/admin/dossiers
-  const overview = await camille.request('GET', '/api/public/overview');
+  const overview = await lucas.request('GET', '/api/public/overview');
   const group15Avance = overview.data.course_groups.find((g) => g.slug === '15-avance');
 
   const adultUser = new TestClient();
@@ -829,7 +893,7 @@ test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLit
   assert.equal(myMemberships.data.memberships[0].birth_date, '1998-11-23');
   assert.deepEqual(myMemberships.data.memberships[0].health_questionnaire, questionnairePayload);
 
-  const dossiersRes = await coachAdmin.request('GET', '/api/admin/dossiers');
+  const dossiersRes = await superAdmin.request('GET', '/api/admin/dossiers');
   assert.equal(dossiersRes.status, 200);
   const adminDossier = dossiersRes.data.dossiers.find((d) => d.id === created.id);
   assert.ok(adminDossier);
@@ -923,6 +987,8 @@ test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLit
     );
     INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
     VALUES ('membre.demo@montpellier-parkour.fr', 'stale', 'Old', 'Name', NULL, 'encadrant');
+    INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
+    VALUES ('admin@montpellier-parkour.com', 'stale', 'Théo', 'Caffin', NULL, 'super_admin');
   `);
   legacyDb.close();
 
@@ -933,9 +999,9 @@ test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLit
     seedDatabase();
     const db = getDb();
     const cols = db.prepare('PRAGMA table_info(memberships)').all().map((c) => c.name);
-    const camille = db.prepare('SELECT first_name, last_name, role FROM users WHERE email = ?').get('membre.demo@montpellier-parkour.fr');
-    const membershipCount = db.prepare('SELECT COUNT(*) AS c FROM memberships WHERE user_id = (SELECT id FROM users WHERE email = ?)').get('membre.demo@montpellier-parkour.fr').c;
-    console.log(JSON.stringify({ cols, camille, membershipCount }));
+    const legacyCamille = db.prepare('SELECT id FROM users WHERE email = ?').get('membre.demo@montpellier-parkour.fr');
+    const migratedAdmin = db.prepare('SELECT email, role FROM users WHERE email = ?').get('theo.caffin@gmail.com');
+    console.log(JSON.stringify({ cols, legacyCamille: legacyCamille || null, migratedAdmin }));
     closeDb();
   `;
   const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
@@ -952,10 +1018,9 @@ test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLit
   ]) {
     assert.ok(upgraded.cols.includes(col), `Missing upgraded column ${col}`);
   }
-  assert.equal(upgraded.camille.first_name, 'Camille');
-  assert.equal(upgraded.camille.last_name, 'Dupont');
-  assert.equal(upgraded.camille.role, 'membre');
-  assert.equal(upgraded.membershipCount, 1);
+  assert.equal(upgraded.legacyCamille, null);
+  assert.equal(upgraded.migratedAdmin.email, 'theo.caffin@gmail.com');
+  assert.equal(upgraded.migratedAdmin.role, 'super_admin');
 });
 
 test('Course groups CRUD (POST/DELETE + 409 guard), promo valid_from/DELETE & witness image_url', async () => {
@@ -972,7 +1037,7 @@ test('Course groups CRUD (POST/DELETE + 409 guard), promo valid_from/DELETE & wi
   await tresoriere.login('tresoriere@montpellier-parkour.com');
 
   const admin = new TestClient();
-  await admin.login('admin@montpellier-parkour.com');
+  await admin.login('theo.caffin@gmail.com');
 
   // 1. Course groups RBAC + validation + auto-slug + 409 when referenced + delete
   assert.equal(
@@ -1498,7 +1563,7 @@ test('Advanced promo rules: per-user limits across surfaces, group/event/user/ag
   const tresoriere = new TestClient();
   await tresoriere.login('tresoriere@montpellier-parkour.com');
   const admin = new TestClient();
-  await admin.login('admin@montpellier-parkour.com');
+  await admin.login('theo.caffin@gmail.com');
 
   const userA = new TestClient();
   const regA = await userA.request('POST', '/api/auth/register', {
@@ -1768,7 +1833,7 @@ test('Advanced promo rules: per-user limits across surfaces, group/event/user/ag
 test('Event group targeting, member feed (/api/planning/sessions?mine=1) & legacy DB migration', async () => {
   const anon = new TestClient();
   const admin = new TestClient();
-  await admin.login('admin@montpellier-parkour.com');
+  await admin.login('theo.caffin@gmail.com');
 
   const member = new TestClient();
   await member.login('membre@montpellier-parkour.com');
@@ -2002,34 +2067,43 @@ test('Age rules, minor emergency/gender fields, membership age guard & admin gro
       last_name: 'Martin',
       birth_date: makeBirthDate(12),
       gender: '  HOMME ',
+      parent_relationship: '  Mère  ',
       emergency_contact_name: '  Claire Martin  ',
       emergency_contact_phone: '  06 11 22 33 44  ',
+      emergency_contact_relationship: '  Grand-mère  ',
     },
   });
   assert.equal(createMinorRes.status, 201);
   const minor = createMinorRes.data.minor;
   assert.equal(minor.gender, 'homme');
+  assert.equal(minor.parent_relationship, 'Mère');
   assert.equal(minor.emergency_contact_name, 'Claire Martin');
   assert.equal(minor.emergency_contact_phone, '06 11 22 33 44');
+  assert.equal(minor.emergency_contact_relationship, 'Grand-mère');
 
   // Update minor: invalid gender normalizes to null, emergency contact updated
   const updateMinorRes = await member.request('PUT', `/api/minors/${minor.id}`, {
     body: {
       gender: 'invalide',
+      parent_relationship: '  Père ',
       emergency_contact_name: 'Marc Martin',
       emergency_contact_phone: '',
+      emergency_contact_relationship: '   ',
     },
   });
   assert.equal(updateMinorRes.status, 200);
   assert.equal(updateMinorRes.data.minor.gender, null);
+  assert.equal(updateMinorRes.data.minor.parent_relationship, 'Père');
   assert.equal(updateMinorRes.data.minor.emergency_contact_name, 'Marc Martin');
   assert.equal(updateMinorRes.data.minor.emergency_contact_phone, null);
+  assert.equal(updateMinorRes.data.minor.emergency_contact_relationship, null);
 
   // Restore valid gender + emergency phone for membership fallback check
   const restoreMinorRes = await member.request('PUT', `/api/minors/${minor.id}`, {
     body: {
       gender: 'homme',
       emergency_contact_phone: '0699887766',
+      emergency_contact_relationship: 'Oncle',
     },
   });
   assert.equal(restoreMinorRes.status, 200);
@@ -2059,20 +2133,28 @@ test('Age rules, minor emergency/gender fields, membership age guard & admin gro
     },
   });
   assert.equal(okMinorApply.status, 201);
+  assert.equal(okMinorApply.data.membership.parent_relationship, 'Père');
   assert.equal(okMinorApply.data.membership.emergency_contact_name, 'Marc Martin');
   assert.equal(okMinorApply.data.membership.emergency_contact_phone, '0699887766');
+  assert.equal(okMinorApply.data.membership.emergency_contact_relationship, 'Oncle');
   assert.equal(okMinorApply.data.membership.minor_gender, 'homme');
+  assert.equal(okMinorApply.data.membership.minor_parent_relationship, 'Père');
   assert.equal(okMinorApply.data.membership.minor_emergency_contact_name, 'Marc Martin');
   assert.equal(okMinorApply.data.membership.minor_emergency_contact_phone, '0699887766');
+  assert.equal(okMinorApply.data.membership.minor_emergency_contact_relationship, 'Oncle');
 
   // GET /api/memberships includes minor_gender and minor_emergency_contact_*
   const listRes = await member.request('GET', '/api/memberships');
   assert.equal(listRes.status, 200);
   const fetched = listRes.data.memberships.find((m) => m.id === okMinorApply.data.membership.id);
   assert.ok(fetched);
+  assert.equal(fetched.parent_relationship, 'Père');
+  assert.equal(fetched.emergency_contact_relationship, 'Oncle');
   assert.equal(fetched.minor_gender, 'homme');
+  assert.equal(fetched.minor_parent_relationship, 'Père');
   assert.equal(fetched.minor_emergency_contact_name, 'Marc Martin');
   assert.equal(fetched.minor_emergency_contact_phone, '0699887766');
+  assert.equal(fetched.minor_emergency_contact_relationship, 'Oncle');
 
   // Blocked: 25-year-old adult applying to 10-14 group
   const blockedAdultApply = await member.request('POST', '/api/memberships/apply', {

@@ -120,8 +120,10 @@ router.get('/', (req, res) => {
               mi.last_name AS minor_last_name,
               mi.birth_date AS minor_birth_date,
               mi.gender AS minor_gender,
+              mi.parent_relationship AS minor_parent_relationship,
               mi.emergency_contact_name AS minor_emergency_contact_name,
-              mi.emergency_contact_phone AS minor_emergency_contact_phone
+              mi.emergency_contact_phone AS minor_emergency_contact_phone,
+              mi.emergency_contact_relationship AS minor_emergency_contact_relationship
        FROM memberships m
        JOIN course_groups cg ON cg.id = m.group_id
        LEFT JOIN minors mi ON mi.id = m.minor_id
@@ -212,6 +214,10 @@ router.post(
       });
     }
 
+    const rawParentRelationship =
+      req.body?.parent_relationship !== undefined
+        ? String(req.body.parent_relationship || '').trim() || null
+        : null;
     const rawEmergencyName =
       req.body?.emergency_contact_name !== undefined
         ? String(req.body.emergency_contact_name || '').trim() || null
@@ -220,8 +226,15 @@ router.post(
       req.body?.emergency_contact_phone !== undefined
         ? String(req.body.emergency_contact_phone || '').trim() || null
         : null;
+    const rawEmergencyRelationship =
+      req.body?.emergency_contact_relationship !== undefined
+        ? String(req.body.emergency_contact_relationship || '').trim() || null
+        : null;
+    const parentRelationship = rawParentRelationship || minor?.parent_relationship || null;
     const emergencyContactName = rawEmergencyName || minor?.emergency_contact_name || null;
     const emergencyContactPhone = rawEmergencyPhone || minor?.emergency_contact_phone || null;
+    const emergencyContactRelationship =
+      rawEmergencyRelationship || minor?.emergency_contact_relationship || null;
 
     const effectiveSeasonCheck = activeCampaign?.season || season;
     const duplicate = minorId === null
@@ -317,9 +330,10 @@ router.post(
            base_price_cents, discount_cents, stripe_fee_cents, final_price_cents,
            promo_code, pass_sport_code,
            image_rights_accepted, is_adult_practitioner, birth_date,
-           emergency_contact_name, emergency_contact_phone, health_questionnaire_json,
+           parent_relationship, emergency_contact_name, emergency_contact_phone,
+           emergency_contact_relationship, health_questionnaire_json,
            include_tshirt, tshirt_size, selected_options_json
-         ) VALUES (?, ?, ?, ?, ?, ?, 'pending_docs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, 'pending_docs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.id,
@@ -337,8 +351,10 @@ router.post(
         imageRightsAccepted,
         isAdultPractitioner,
         birthDate,
+        parentRelationship,
         emergencyContactName,
         emergencyContactPhone,
+        emergencyContactRelationship,
         healthQuestionnaireJson,
         includeTshirt || selectedOptionIds.includes('tshirt-amp') ? 1 : 0,
         tshirtSize,
@@ -357,8 +373,10 @@ router.post(
                 mi.last_name AS minor_last_name,
                 mi.birth_date AS minor_birth_date,
                 mi.gender AS minor_gender,
+                mi.parent_relationship AS minor_parent_relationship,
                 mi.emergency_contact_name AS minor_emergency_contact_name,
-                mi.emergency_contact_phone AS minor_emergency_contact_phone
+                mi.emergency_contact_phone AS minor_emergency_contact_phone,
+                mi.emergency_contact_relationship AS minor_emergency_contact_relationship
          FROM memberships m
          JOIN course_groups cg ON cg.id = m.group_id
          LEFT JOIN minors mi ON mi.id = m.minor_id

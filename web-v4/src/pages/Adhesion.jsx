@@ -21,7 +21,7 @@ import {
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { COURSE_GROUPS, INCLUDED_KIT } from '../data/ampData';
+import { COURSE_GROUPS, INCLUDED_KIT, RELATIONSHIP_OPTIONS } from '../data/ampData';
 
 const HEALTH_QUESTIONS = [
   'Un membre de votre famille est-il décédé subitement d’une cause cardiaque ou inexpliquée ?',
@@ -104,6 +104,8 @@ export default function Adhesion() {
   const [selectedMinorId, setSelectedMinorId] = useState(null);
   const [emergencyContactName, setEmergencyContactName] = useState('');
   const [emergencyContactPhone, setEmergencyContactPhone] = useState('');
+  const [parentRelationship, setParentRelationship] = useState('');
+  const [emergencyContactRelationship, setEmergencyContactRelationship] = useState('');
   const [ageLockWarning, setAgeLockWarning] = useState('');
   const [gender, setGender] = useState('');
   const [calculatorOptions, setCalculatorOptions] = useState([
@@ -165,6 +167,8 @@ export default function Adhesion() {
       setGender(user?.gender || '');
       setEmergencyContactName('');
       setEmergencyContactPhone('');
+      setParentRelationship('');
+      setEmergencyContactRelationship('');
       return;
     }
     if (key === 'new_minor') {
@@ -175,6 +179,8 @@ export default function Adhesion() {
       setGender('');
       setEmergencyContactName('');
       setEmergencyContactPhone('');
+      setParentRelationship('');
+      setEmergencyContactRelationship('');
       return;
     }
     if (key.startsWith('minor:')) {
@@ -188,6 +194,8 @@ export default function Adhesion() {
         setGender(found.gender || '');
         setEmergencyContactName(found.emergency_contact_name || '');
         setEmergencyContactPhone(found.emergency_contact_phone || '');
+        setParentRelationship(found.parent_relationship || '');
+        setEmergencyContactRelationship(found.emergency_contact_relationship || '');
       }
     }
   };
@@ -463,8 +471,10 @@ export default function Adhesion() {
           last_name: participantLastName.trim(),
           birth_date: birthDate,
           gender: gender || undefined,
+          parent_relationship: parentRelationship || undefined,
           emergency_contact_name: emergencyContactName.trim() || undefined,
           emergency_contact_phone: emergencyContactPhone.trim() || undefined,
+          emergency_contact_relationship: emergencyContactRelationship || undefined,
         });
         minorId = minorRes?.minor?.id ?? null;
       }
@@ -477,8 +487,14 @@ export default function Adhesion() {
         group_id: matchedDbGroup ? matchedDbGroup.id : selectedGroup.id,
         minor_id: minorId,
         gender: gender || undefined,
+        parent_relationship:
+          isMinorParticipant && parentRelationship ? parentRelationship : undefined,
         emergency_contact_name: emergencyContactName.trim() || undefined,
         emergency_contact_phone: emergencyContactPhone.trim() || undefined,
+        emergency_contact_relationship:
+          isMinorParticipant && emergencyContactRelationship
+            ? emergencyContactRelationship
+            : undefined,
         promo_code: appliedCode && !isPassSport ? appliedCode : undefined,
         pass_sport_code: appliedCode && isPassSport ? appliedCode : undefined,
         droit_image_consent: droitImageChoice === 'accept',
@@ -1052,29 +1068,48 @@ export default function Adhesion() {
                       Contacts d&apos;urgence
                     </div>
                     {isMinorParticipant && (
-                      <div className="alert alert-info" style={{ margin: 0, fontSize: '0.84rem' }}>
-                        <div>
-                          <strong>1er contact d&apos;urgence :</strong>{' '}
-                          {isAuthenticated ? (
-                            <>
-                              titulaire du compte (
-                              <strong>
-                                {user?.firstName || user?.first_name || ''}{' '}
-                                {user?.lastName || user?.last_name || ''}
-                              </strong>
-                              {user?.phone ? ` — ${user.phone}` : ''}).
-                            </>
-                          ) : (
-                            <>
-                              parent / tuteur légal (
-                              <strong>
-                                {guardianFirstName || 'Prénom'} {guardianLastName || 'Nom'}
-                              </strong>
-                              ).
-                            </>
-                          )}
+                      <>
+                        <div className="alert alert-info" style={{ margin: 0, fontSize: '0.84rem' }}>
+                          <div>
+                            <strong>1er contact d&apos;urgence :</strong>{' '}
+                            {isAuthenticated ? (
+                              <>
+                                titulaire du compte (
+                                <strong>
+                                  {user?.firstName || user?.first_name || ''}{' '}
+                                  {user?.lastName || user?.last_name || ''}
+                                </strong>
+                                {user?.phone ? ` — ${user.phone}` : ''}).
+                              </>
+                            ) : (
+                              <>
+                                parent / tuteur légal (
+                                <strong>
+                                  {guardianFirstName || 'Prénom'} {guardianLastName || 'Nom'}
+                                </strong>
+                                ).
+                              </>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                        <label className="field">
+                          <span className="field-label">
+                            Votre lien avec l&apos;enfant (1er contact)
+                          </span>
+                          <select
+                            className="select"
+                            value={parentRelationship}
+                            onChange={(e) => setParentRelationship(e.target.value)}
+                          >
+                            <option value="">Non précisé</option>
+                            {RELATIONSHIP_OPTIONS.map((rel) => (
+                              <option key={rel} value={rel}>
+                                {rel}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </>
                     )}
                     <div className="grid grid-2" style={{ gap: 12 }}>
                       <label className="field">
@@ -1105,6 +1140,23 @@ export default function Adhesion() {
                         />
                       </label>
                     </div>
+                    {isMinorParticipant && (
+                      <label className="field">
+                        <span className="field-label">Lien du 2e contact avec l&apos;enfant</span>
+                        <select
+                          className="select"
+                          value={emergencyContactRelationship}
+                          onChange={(e) => setEmergencyContactRelationship(e.target.value)}
+                        >
+                          <option value="">Non précisé</option>
+                          {RELATIONSHIP_OPTIONS.map((rel) => (
+                            <option key={rel} value={rel}>
+                              {rel}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                   </div>
 
                   {!isAuthenticated && (
