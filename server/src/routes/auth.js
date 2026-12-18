@@ -24,6 +24,9 @@ import { escapeHtml, sendTransactionalEmail } from '../lib/brevo.js';
 const router = Router();
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
 const pending2FAAttempts = new Map();
+const loginFailures = new Map();
+const MAX_LOGIN_FAILURES_PER_EMAIL = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
 
 function validatePasswordPolicy(password) {
   if (!password || !password.trim() || password.length < 8) {
@@ -144,11 +147,28 @@ router.post(
       throw new AppError(400, 'Email et mot de passe requis.');
     }
 
+    const isTestEnv = getConfig().nodeEnv === 'test';
+    const lockEntry = !isTestEnv ? loginFailures.get(email) : null;
+    if (lockEntry && lockEntry.lockedUntil > Date.now()) {
+      throw new AppError(429, 'Trop de tentatives échouées sur ce compte. Réessayez dans 15 minutes.');
+    }
+
     const db = getDb();
     const userRow = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     const passwordMatches = bcrypt.compareSync(password, userRow ? userRow.password_hash : DUMMY_BCRYPT_HASH);
     if (!userRow || !passwordMatches) {
+      if (!isTestEnv) {
+        const current = loginFailures.get(email);
+        const count = current && current.lockedUntil <= Date.now() ? 1 : (current?.count || 0) + 1;
+        loginFailures.set(email, {
+          count,
+          lockedUntil: count >= MAX_LOGIN_FAILURES_PER_EMAIL ? Date.now() + LOGIN_LOCK_MS : 0,
+        });
+      }
       throw new AppError(401, 'Identifiants invalides.');
+    }
+    if (!isTestEnv) {
+      loginFailures.delete(email);
     }
 
     if (userRow.totp_enabled) {

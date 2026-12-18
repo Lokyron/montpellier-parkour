@@ -77,17 +77,34 @@ export function createApp() {
   );
 
   const isTestEnv = config.nodeEnv === 'test';
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 8,
+    skipSuccessfulRequests: true,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => isTestEnv,
+    message: { error: 'Trop de tentatives de connexion échouées. Réessayez dans 15 minutes.' },
+  });
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 20,
+    max: 10,
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => isTestEnv,
     message: { error: 'Trop de tentatives. Veuillez réessayer dans 15 minutes.' },
   });
+  const promoLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => isTestEnv,
+    message: { error: 'Trop de vérifications de code promo. Patientez 15 minutes.' },
+  });
   const apiLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: 300,
+    max: 200,
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => isTestEnv,
@@ -106,10 +123,13 @@ export function createApp() {
   app.use(cookieParser());
 
   app.use('/api', apiLimiter);
-  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/login', loginLimiter);
   app.use('/api/auth/register', authLimiter);
+  app.use('/api/auth/2fa/setup', authLimiter);
   app.use('/api/auth/2fa/verify', authLimiter);
   app.use('/api/auth/2fa/disable', authLimiter);
+  app.use('/api/auth/password', authLimiter);
+  app.use('/api/promos/validate', promoLimiter);
 
   app.get('/api/health', (_req, res) => {
     const db = getDb();
