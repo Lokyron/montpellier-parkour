@@ -1,31 +1,4 @@
 services:
-  amp-platform:
-    image: montpellier-parkour-v3:preview
-    build: .
-    ports:
-      - "3001:3001"
-    volumes:
-      - amp_data:/data
-    environment:
-      NODE_ENV: production
-      PORT: "3001"
-      DB_PATH: /data/amp.db
-      UPLOADS_DIR: /data/uploads
-      JWT_SECRET: ${JWT_SECRET:-amp-preview-secret-change-in-prod}
-      TRUST_PROXY: "1"
-      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3001}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3001}
-      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
-      BREVO_API_KEY: ${BREVO_API_KEY:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
-      EMAIL_FROM: ${EMAIL_FROM:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-    restart: unless-stopped
-
   amp-platform-v4:
     image: montpellier-parkour-v4:preview
     build:
@@ -58,5 +31,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  amp_data:
   amp_data_v4:
