@@ -4,6 +4,7 @@ import { authenticate } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculateMembershipPricing } from '../lib/pricing.js';
 import { createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
+import { validateGroupAgeEligibility } from '../lib/ageRules.js';
 
 const router = Router();
 
@@ -117,7 +118,10 @@ router.get('/', (req, res) => {
               cg.schedule_json,
               mi.first_name AS minor_first_name,
               mi.last_name AS minor_last_name,
-              mi.birth_date AS minor_birth_date
+              mi.birth_date AS minor_birth_date,
+              mi.gender AS minor_gender,
+              mi.emergency_contact_name AS minor_emergency_contact_name,
+              mi.emergency_contact_phone AS minor_emergency_contact_phone
        FROM memberships m
        JOIN course_groups cg ON cg.id = m.group_id
        LEFT JOIN minors mi ON mi.id = m.minor_id
@@ -187,8 +191,9 @@ router.post(
       throw new AppError(404, 'Groupe de cours introuvable.');
     }
 
+    let minor = null;
     if (minorId !== null) {
-      const minor = db.prepare('SELECT * FROM minors WHERE id = ?').get(minorId);
+      minor = db.prepare('SELECT * FROM minors WHERE id = ?').get(minorId);
       if (!minor) {
         throw new AppError(404, 'Profil mineur introuvable.');
       }
@@ -196,6 +201,27 @@ router.post(
         throw new AppError(403, 'Ce profil mineur ne vous appartient pas.');
       }
     }
+
+    const effectiveBirthDate = minor ? minor.birth_date : birthDate;
+    const ageCheck = validateGroupAgeEligibility(effectiveBirthDate, group.age_category);
+    if (!ageCheck.allowed) {
+      return res.status(400).json({
+        error: ageCheck.reason,
+        code: 'AGE_GROUP_MISMATCH',
+        expected_age_category: ageCheck.expectedCategory,
+      });
+    }
+
+    const rawEmergencyName =
+      req.body?.emergency_contact_name !== undefined
+        ? String(req.body.emergency_contact_name || '').trim() || null
+        : null;
+    const rawEmergencyPhone =
+      req.body?.emergency_contact_phone !== undefined
+        ? String(req.body.emergency_contact_phone || '').trim() || null
+        : null;
+    const emergencyContactName = rawEmergencyName || minor?.emergency_contact_name || null;
+    const emergencyContactPhone = rawEmergencyPhone || minor?.emergency_contact_phone || null;
 
     const effectiveSeasonCheck = activeCampaign?.season || season;
     const duplicate = minorId === null
@@ -290,9 +316,10 @@ router.post(
            user_id, minor_id, group_id, campaign_id, season, gender, status,
            base_price_cents, discount_cents, stripe_fee_cents, final_price_cents,
            promo_code, pass_sport_code,
-           image_rights_accepted, is_adult_practitioner, birth_date, health_questionnaire_json,
+           image_rights_accepted, is_adult_practitioner, birth_date,
+           emergency_contact_name, emergency_contact_phone, health_questionnaire_json,
            include_tshirt, tshirt_size, selected_options_json
-         ) VALUES (?, ?, ?, ?, ?, ?, 'pending_docs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, 'pending_docs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.id,
@@ -310,6 +337,8 @@ router.post(
         imageRightsAccepted,
         isAdultPractitioner,
         birthDate,
+        emergencyContactName,
+        emergencyContactPhone,
         healthQuestionnaireJson,
         includeTshirt || selectedOptionIds.includes('tshirt-amp') ? 1 : 0,
         tshirtSize,
@@ -326,7 +355,10 @@ router.post(
                 cg.schedule_json,
                 mi.first_name AS minor_first_name,
                 mi.last_name AS minor_last_name,
-                mi.birth_date AS minor_birth_date
+                mi.birth_date AS minor_birth_date,
+                mi.gender AS minor_gender,
+                mi.emergency_contact_name AS minor_emergency_contact_name,
+                mi.emergency_contact_phone AS minor_emergency_contact_phone
          FROM memberships m
          JOIN course_groups cg ON cg.id = m.group_id
          LEFT JOIN minors mi ON mi.id = m.minor_id

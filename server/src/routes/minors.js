@@ -7,6 +7,18 @@ const router = Router();
 
 router.use(authenticate);
 
+function normalizeGender(raw) {
+  if (raw === undefined || raw === null) return null;
+  const val = String(raw).trim().toLowerCase();
+  return ['homme', 'femme', 'autre'].includes(val) ? val : null;
+}
+
+function normalizeOptionalText(raw) {
+  if (raw === undefined || raw === null) return null;
+  const val = String(raw).trim();
+  return val || null;
+}
+
 router.get('/', (req, res) => {
   const db = getDb();
   const canInspectOther = ['super_admin', 'secretaire'].includes(req.user.role);
@@ -33,6 +45,9 @@ router.post(
     const firstName = String(req.body?.first_name || '').trim();
     const lastName = String(req.body?.last_name || '').trim();
     const birthDate = String(req.body?.birth_date || '').trim();
+    const gender = normalizeGender(req.body?.gender);
+    const emergencyContactName = normalizeOptionalText(req.body?.emergency_contact_name);
+    const emergencyContactPhone = normalizeOptionalText(req.body?.emergency_contact_phone);
 
     if (!firstName || !lastName) {
       throw new AppError(400, 'Prénom et nom du mineur sont obligatoires.');
@@ -44,10 +59,21 @@ router.post(
     const db = getDb();
     const info = db
       .prepare(
-        `INSERT INTO minors (parent_user_id, first_name, last_name, birth_date)
-         VALUES (?, ?, ?, ?)`
+        `INSERT INTO minors (
+           parent_user_id, first_name, last_name, birth_date,
+           gender, emergency_contact_name, emergency_contact_phone
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(req.user.id, firstName, lastName, birthDate);
+      .run(
+        req.user.id,
+        firstName,
+        lastName,
+        birthDate,
+        gender,
+        emergencyContactName,
+        emergencyContactPhone
+      );
 
     const minor = db.prepare('SELECT * FROM minors WHERE id = ?').get(info.lastInsertRowid);
     res.status(201).json({ minor });
@@ -84,14 +110,35 @@ router.put(
       req.body?.last_name !== undefined ? String(req.body.last_name).trim() : existing.last_name;
     const birthDate =
       req.body?.birth_date !== undefined ? String(req.body.birth_date).trim() : existing.birth_date;
+    const gender =
+      req.body?.gender !== undefined ? normalizeGender(req.body.gender) : existing.gender;
+    const emergencyContactName =
+      req.body?.emergency_contact_name !== undefined
+        ? normalizeOptionalText(req.body.emergency_contact_name)
+        : existing.emergency_contact_name;
+    const emergencyContactPhone =
+      req.body?.emergency_contact_phone !== undefined
+        ? normalizeOptionalText(req.body.emergency_contact_phone)
+        : existing.emergency_contact_phone;
 
     if (!firstName || !lastName || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
       throw new AppError(400, 'Informations mineur invalides.');
     }
 
     db.prepare(
-      'UPDATE minors SET first_name = ?, last_name = ?, birth_date = ? WHERE id = ?'
-    ).run(firstName, lastName, birthDate, minorId);
+      `UPDATE minors
+       SET first_name = ?, last_name = ?, birth_date = ?,
+           gender = ?, emergency_contact_name = ?, emergency_contact_phone = ?
+       WHERE id = ?`
+    ).run(
+      firstName,
+      lastName,
+      birthDate,
+      gender,
+      emergencyContactName,
+      emergencyContactPhone,
+      minorId
+    );
 
     const minor = db.prepare('SELECT * FROM minors WHERE id = ?').get(minorId);
     res.json({ minor });

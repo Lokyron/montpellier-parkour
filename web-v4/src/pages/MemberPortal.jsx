@@ -197,7 +197,14 @@ export default function MemberPortal() {
   // Minor form state
   const [minorModalOpen, setMinorModalOpen] = useState(false);
   const [editingMinor, setEditingMinor] = useState(null);
-  const [minorForm, setMinorForm] = useState({ first_name: '', last_name: '', birth_date: '' });
+  const [minorForm, setMinorForm] = useState({
+    first_name: '',
+    last_name: '',
+    birth_date: '',
+    gender: '',
+    emergency_contact_name: '',
+    emergency_contact_phone: '',
+  });
   const [savingMinor, setSavingMinor] = useState(false);
 
   // Document upload & checkout state
@@ -401,16 +408,26 @@ export default function MemberPortal() {
   // Minors handlers
   const openAddMinor = () => {
     setEditingMinor(null);
-    setMinorForm({ first_name: '', last_name: '', birth_date: '' });
+    setMinorForm({
+      first_name: '',
+      last_name: '',
+      birth_date: '',
+      gender: '',
+      emergency_contact_name: '',
+      emergency_contact_phone: '',
+    });
     setMinorModalOpen(true);
   };
 
   const openEditMinor = (minor) => {
     setEditingMinor(minor);
     setMinorForm({
-      first_name: minor.first_name,
-      last_name: minor.last_name,
-      birth_date: minor.birth_date,
+      first_name: minor.first_name || '',
+      last_name: minor.last_name || '',
+      birth_date: minor.birth_date || '',
+      gender: minor.gender || '',
+      emergency_contact_name: minor.emergency_contact_name || '',
+      emergency_contact_phone: minor.emergency_contact_phone || '',
     });
     setMinorModalOpen(true);
   };
@@ -908,6 +925,32 @@ export default function MemberPortal() {
                           <h3 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
                             {m.first_name} {m.last_name}
                           </h3>
+                          {m.gender && (
+                            <div className="text-muted-light mt-1" style={{ fontSize: '0.84rem' }}>
+                              Genre :{' '}
+                              <strong style={{ color: 'var(--ink-light)' }}>
+                                {m.gender === 'homme'
+                                  ? 'Homme'
+                                  : m.gender === 'femme'
+                                  ? 'Femme'
+                                  : m.gender === 'autre'
+                                  ? 'Autre'
+                                  : m.gender}
+                              </strong>
+                            </div>
+                          )}
+                          {(m.emergency_contact_name || m.emergency_contact_phone) && (
+                            <div
+                              className="text-muted-light mt-1"
+                              style={{ fontSize: '0.82rem', lineHeight: 1.4 }}
+                            >
+                              2e contact d&apos;urgence :{' '}
+                              <strong style={{ color: 'var(--ink-light)' }}>
+                                {m.emergency_contact_name || 'Non renseigné'}
+                              </strong>
+                              {m.emergency_contact_phone ? ` (${m.emergency_contact_phone})` : ''}
+                            </div>
+                          )}
                           <div className="flex-row mt-3">
                             <button
                               type="button"
@@ -1835,6 +1878,56 @@ export default function MemberPortal() {
                   required
                   value={minorForm.birth_date}
                   onChange={(e) => setMinorForm((p) => ({ ...p, birth_date: e.target.value }))}
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Genre</span>
+                <select
+                  className="select"
+                  value={minorForm.gender}
+                  onChange={(e) => setMinorForm((p) => ({ ...p, gender: e.target.value }))}
+                >
+                  <option value="">Non précisé</option>
+                  <option value="homme">Homme</option>
+                  <option value="femme">Femme</option>
+                  <option value="autre">Autre</option>
+                </select>
+              </label>
+              <div
+                className="alert alert-info"
+                style={{ fontSize: '0.84rem', lineHeight: 1.45, margin: 0 }}
+              >
+                <div>
+                  <strong>1er contact d&apos;urgence automatique :</strong> le titulaire du compte (
+                  <strong>
+                    {user?.firstName || user?.first_name || ''} {user?.lastName || user?.last_name || ''}
+                  </strong>
+                  {user?.phone ? ` — ${user.phone}` : ''}).
+                  <br />
+                  Les champs ci-dessous servent pour le <strong>2e contact d&apos;urgence</strong>.
+                </div>
+              </div>
+              <label className="field">
+                <span className="field-label">2e contact d&apos;urgence — Nom</span>
+                <input
+                  className="input"
+                  placeholder="Nom et prénom du 2e contact"
+                  value={minorForm.emergency_contact_name}
+                  onChange={(e) =>
+                    setMinorForm((p) => ({ ...p, emergency_contact_name: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">2e contact d&apos;urgence — Téléphone</span>
+                <input
+                  type="tel"
+                  className="input"
+                  placeholder="06 12 34 56 78"
+                  value={minorForm.emergency_contact_phone}
+                  onChange={(e) =>
+                    setMinorForm((p) => ({ ...p, emergency_contact_phone: e.target.value }))
+                  }
                 />
               </label>
               <button type="submit" disabled={savingMinor} className="btn btn-primary">

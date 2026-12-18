@@ -1067,6 +1067,19 @@ export default function AdminCockpit() {
     }
   };
 
+  const handleChangeDossierGroup = async (membershipId, groupId) => {
+    if (!groupId) return;
+    try {
+      await api.put(`/api/admin/dossiers/${membershipId}/group`, {
+        group_id: Number(groupId),
+      });
+      setFeedback({ type: 'success', text: 'Groupe du dossier mis à jour (dérogation admin).' });
+      await loadTabData('members');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Impossible de modifier le groupe.' });
+    }
+  };
+
   const handleCaptureHold = async (membershipId, action) => {
     try {
       await api.post(`/api/admin/memberships/${membershipId}/capture`, { action });
@@ -4018,6 +4031,47 @@ export default function AdminCockpit() {
                                 </div>
                               </div>
                             </div>
+
+                            {courseGroups.length > 0 && (
+                              <div
+                                className="card card-light"
+                                style={{
+                                  padding: 12,
+                                  display: 'flex',
+                                  flexWrap: 'wrap',
+                                  gap: 10,
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                }}
+                              >
+                                <div>
+                                  <div className="field-label" style={{ marginBottom: 2 }}>
+                                    Groupe attribué (dérogation admin sans restriction d&apos;âge)
+                                  </div>
+                                  <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                                    Permet de réaffecter librement le dossier à n&apos;importe quel groupe.
+                                  </div>
+                                </div>
+                                <select
+                                  className="select"
+                                  style={{ minWidth: 220, maxWidth: 320 }}
+                                  value={String(
+                                    activeDossier.group_id ??
+                                      courseGroups.find((g) => g.name === activeDossier.group_name)?.id ??
+                                      ''
+                                  )}
+                                  onChange={(e) =>
+                                    handleChangeDossierGroup(activeDossier.id, e.target.value)
+                                  }
+                                >
+                                  {courseGroups.map((g) => (
+                                    <option key={g.id} value={String(g.id)}>
+                                      {g.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
 
                             {activeDossier.capture_status === 'authorized' && (
                               <div className="alert alert-info" style={{ flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' }}>

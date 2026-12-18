@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   LogIn,
   AlertTriangle,
+  Lock,
   ShoppingBag,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -98,6 +99,12 @@ export default function Adhesion() {
 
   const [dbGroups, setDbGroups] = useState([]);
   const [activeCampaign, setActiveCampaign] = useState(null);
+  const [minors, setMinors] = useState([]);
+  const [beneficiaryKey, setBeneficiaryKey] = useState('self'); // 'self' | 'minor:<id>' | 'new_minor'
+  const [selectedMinorId, setSelectedMinorId] = useState(null);
+  const [emergencyContactName, setEmergencyContactName] = useState('');
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState('');
+  const [ageLockWarning, setAgeLockWarning] = useState('');
   const [gender, setGender] = useState('');
   const [calculatorOptions, setCalculatorOptions] = useState([
     { id: 'tshirt-amp', label: 'T-shirt officiel AMP', price_cents: 2000, has_sizes: true, active: true },
@@ -130,16 +137,92 @@ export default function Adhesion() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setMinors([]);
+      return;
+    }
+    api
+      .get('/api/minors')
+      .then((res) => {
+        setMinors(res?.minors || []);
+      })
+      .catch(() => setMinors([]));
+  }, [isAuthenticated]);
+
   const isMinorParticipant =
     ageTrack === 'enfant' || (ageTrack === 'adulte' && adultMajority === 'mineur_15_17');
   const isAdult18Plus = ageTrack === 'adulte' && adultMajority === 'majeur';
 
+  const handleBeneficiaryChange = (key) => {
+    setBeneficiaryKey(key);
+    setAgeLockWarning('');
+    if (key === 'self') {
+      setSelectedMinorId(null);
+      setParticipantFirstName(user?.firstName || user?.first_name || '');
+      setParticipantLastName(user?.lastName || user?.last_name || '');
+      setBirthDate('');
+      setGender(user?.gender || '');
+      setEmergencyContactName('');
+      setEmergencyContactPhone('');
+      return;
+    }
+    if (key === 'new_minor') {
+      setSelectedMinorId(null);
+      setParticipantFirstName('');
+      setParticipantLastName('');
+      setBirthDate('');
+      setGender('');
+      setEmergencyContactName('');
+      setEmergencyContactPhone('');
+      return;
+    }
+    if (key.startsWith('minor:')) {
+      const idStr = key.slice('minor:'.length);
+      const found = minors.find((m) => String(m.id) === idStr);
+      if (found) {
+        setSelectedMinorId(found.id);
+        setParticipantFirstName(found.first_name || '');
+        setParticipantLastName(found.last_name || '');
+        setBirthDate(found.birth_date || '');
+        setGender(found.gender || '');
+        setEmergencyContactName(found.emergency_contact_name || '');
+        setEmergencyContactPhone(found.emergency_contact_phone || '');
+      }
+    }
+  };
+
   useEffect(() => {
-    if (user && isAdult18Plus) {
+    if (user && beneficiaryKey === 'self') {
       setParticipantFirstName((prev) => prev || user.firstName || user.first_name || '');
       setParticipantLastName((prev) => prev || user.lastName || user.last_name || '');
+      if (user.gender) {
+        setGender((prev) => prev || user.gender);
+      }
     }
-  }, [user, isAdult18Plus]);
+  }, [user, beneficiaryKey]);
+
+  const participantAge = useMemo(() => computeAgeFromBirthDate(birthDate), [birthDate]);
+  const requiredTrackForAge = useMemo(() => {
+    if (participantAge === null) return null;
+    if (participantAge < 10) return 'too_young';
+    return participantAge <= 14 ? 'enfant' : 'adulte';
+  }, [participantAge]);
+
+  // Auto-select compatible category & group as soon as birthDate gives a valid age (>= 10)
+  useEffect(() => {
+    if (participantAge === null || participantAge < 10) return;
+    const targetTrack = participantAge <= 14 ? 'enfant' : 'adulte';
+    if (ageTrack !== targetTrack) {
+      setAgeTrack(targetTrack);
+      setPromoResult(null);
+      const firstForTrack = COURSE_GROUPS.find((g) =>
+        targetTrack === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory === '+15 ans'
+      );
+      if (firstForTrack) setSelectedGroupId(firstForTrack.id);
+    }
+    setAgeLockWarning('');
+  }, [participantAge, ageTrack]);
 
   // Sync majority automatically if birthDate is filled on adult track
   useEffect(() => {
@@ -159,7 +242,30 @@ export default function Adhesion() {
   const selectedGroup =
     availableGroups.find((g) => g.id === selectedGroupId) || availableGroups[0];
 
+  const isEnfantLocked =
+    requiredTrackForAge === 'adulte' || requiredTrackForAge === 'too_young';
+  const isAdulteLocked =
+    requiredTrackForAge === 'enfant' || requiredTrackForAge === 'too_young';
+
   const handleTrackChange = (track) => {
+    if (
+      (track === 'enfant' && isEnfantLocked) ||
+      (track === 'adulte' && isAdulteLocked)
+    ) {
+      if (requiredTrackForAge === 'too_young') {
+        setAgeLockWarning(
+          `Âge détecté : ${participantAge} ans. Les cours sont accessibles à partir de 10 ans. Seul un administrateur peut accorder une dérogation et changer le groupe.`
+        );
+      } else {
+        setAgeLockWarning(
+          `Ce groupe est verrouillé pour l’âge renseigné (${participantAge} ans : catégorie ${
+            participantAge <= 14 ? 'Enfant 10-14 ans' : 'Adulte +15 ans'
+          } requise). Seul un administrateur peut changer le groupe par dérogation.`
+        );
+      }
+      return;
+    }
+    setAgeLockWarning('');
     setAgeTrack(track);
     setPromoResult(null);
     const firstForTrack = COURSE_GROUPS.find((g) =>
@@ -285,6 +391,21 @@ export default function Adhesion() {
       }
     }
 
+    if (participantAge !== null && participantAge < 10) {
+      const msg =
+        'L’âge minimum pour s’inscrire en ligne est de 10 ans. Seul un administrateur peut accorder une dérogation et modifier le groupe.';
+      setAgeLockWarning(msg);
+      setSubmitError(msg);
+      return;
+    }
+    if (requiredTrackForAge && requiredTrackForAge !== ageTrack) {
+      const msg =
+        'Le groupe sélectionné est incompatible avec la date de naissance du pratiquant. Seul un administrateur peut changer le groupe par dérogation.';
+      setAgeLockWarning(msg);
+      setSubmitError(msg);
+      return;
+    }
+
     if (!files.reglement) {
       setSubmitError('Veuillez joindre le règlement intérieur paraphé et signé.');
       return;
@@ -335,12 +456,15 @@ export default function Adhesion() {
         ) ||
         dbGroups[0];
 
-      let minorId = null;
-      if (isMinorParticipant) {
+      let minorId = selectedMinorId || null;
+      if (!minorId && isMinorParticipant) {
         const minorRes = await api.post('/api/minors', {
           first_name: participantFirstName.trim(),
           last_name: participantLastName.trim(),
           birth_date: birthDate,
+          gender: gender || undefined,
+          emergency_contact_name: emergencyContactName.trim() || undefined,
+          emergency_contact_phone: emergencyContactPhone.trim() || undefined,
         });
         minorId = minorRes?.minor?.id ?? null;
       }
@@ -353,6 +477,8 @@ export default function Adhesion() {
         group_id: matchedDbGroup ? matchedDbGroup.id : selectedGroup.id,
         minor_id: minorId,
         gender: gender || undefined,
+        emergency_contact_name: emergencyContactName.trim() || undefined,
+        emergency_contact_phone: emergencyContactPhone.trim() || undefined,
         promo_code: appliedCode && !isPassSport ? appliedCode : undefined,
         pass_sport_code: appliedCode && isPassSport ? appliedCode : undefined,
         droit_image_consent: droitImageChoice === 'accept',
@@ -415,6 +541,13 @@ export default function Adhesion() {
         setSubmitError(
           'Vous devez être connecté à votre compte AMP (parent ou pratiquant) pour enregistrer le dossier.'
         );
+      } else if (err?.data?.code === 'AGE_GROUP_MISMATCH' || err?.message?.includes('AGE_GROUP_MISMATCH')) {
+        const msg =
+          err?.data?.error ||
+          err.message ||
+          'Le groupe choisi est incompatible avec la date de naissance du pratiquant. Seul un administrateur peut changer le groupe par dérogation.';
+        setAgeLockWarning(msg);
+        setSubmitError(msg);
       } else {
         setSubmitError(err.message || 'Erreur lors de la création du dossier.');
       }
@@ -645,6 +778,46 @@ export default function Adhesion() {
                 className="card card-offwhite"
                 style={{ display: 'flex', flexDirection: 'column', gap: 28 }}
               >
+                {isAuthenticated && (
+                  <div
+                    className="card card-light"
+                    style={{
+                      padding: 16,
+                      borderColor: 'var(--accent)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <label className="field" style={{ margin: 0 }}>
+                      <span className="field-label">Pour qui est cette adhésion ?</span>
+                      <select
+                        className="select"
+                        value={beneficiaryKey}
+                        onChange={(e) => handleBeneficiaryChange(e.target.value)}
+                      >
+                        <option value="self">
+                          Pour moi-même ({user?.firstName || user?.first_name || ''}{' '}
+                          {user?.lastName || user?.last_name || ''})
+                        </option>
+                        {minors.map((m) => (
+                          <option key={m.id} value={`minor:${m.id}`}>
+                            {m.first_name} {m.last_name} (Mineur enregistré)
+                          </option>
+                        ))}
+                        <option value="new_minor">Un autre mineur (nouveau profil)</option>
+                      </select>
+                    </label>
+                    <div className="text-muted-light" style={{ fontSize: '0.82rem' }}>
+                      {selectedMinorId
+                        ? 'Profil mineur existant sélectionné : les informations et le 2e contact d’urgence sont pré-remplis.'
+                        : beneficiaryKey === 'new_minor'
+                        ? 'Un nouveau profil mineur sera automatiquement rattaché à votre compte lors de la validation.'
+                        : 'Les champs sont pré-remplis avec les informations de votre compte.'}
+                    </div>
+                  </div>
+                )}
+
                 {/* Step 1: Dynamic Group Category */}
                 <div>
                   <div className="eyebrow eyebrow--light">Étape 1</div>
@@ -652,6 +825,7 @@ export default function Adhesion() {
                   <div className="grid grid-2 mt-2" style={{ gap: 12 }}>
                     <button
                       type="button"
+                      aria-disabled={isEnfantLocked}
                       onClick={() => handleTrackChange('enfant')}
                       className={`card ${ageTrack === 'enfant' ? 'card-offwhite' : 'card-light'}`}
                       style={{
@@ -659,9 +833,19 @@ export default function Adhesion() {
                         padding: 16,
                         borderColor: ageTrack === 'enfant' ? 'var(--accent)' : undefined,
                         boxShadow: ageTrack === 'enfant' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                        opacity: isEnfantLocked ? 0.5 : 1,
+                        cursor: isEnfantLocked ? 'not-allowed' : 'pointer',
                       }}
                     >
-                      <Users size={18} className="text-accent-light" />
+                      <div className="flex-between">
+                        <Users size={18} className="text-accent-light" />
+                        {isEnfantLocked && (
+                          <span className="badge badge-neutral-light font-mono" style={{ fontSize: '0.7rem' }}>
+                            <Lock size={11} style={{ marginRight: 4 }} />
+                            Verrouillé
+                          </span>
+                        )}
+                      </div>
                       <div className="font-display mt-1" style={{ textTransform: 'uppercase' }}>
                         Groupe Enfant (10-14 ans)
                       </div>
@@ -672,6 +856,7 @@ export default function Adhesion() {
 
                     <button
                       type="button"
+                      aria-disabled={isAdulteLocked}
                       onClick={() => handleTrackChange('adulte')}
                       className={`card ${ageTrack === 'adulte' ? 'card-offwhite' : 'card-light'}`}
                       style={{
@@ -679,9 +864,19 @@ export default function Adhesion() {
                         padding: 16,
                         borderColor: ageTrack === 'adulte' ? 'var(--accent)' : undefined,
                         boxShadow: ageTrack === 'adulte' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                        opacity: isAdulteLocked ? 0.5 : 1,
+                        cursor: isAdulteLocked ? 'not-allowed' : 'pointer',
                       }}
                     >
-                      <UserCheck size={18} className="text-accent-light" />
+                      <div className="flex-between">
+                        <UserCheck size={18} className="text-accent-light" />
+                        {isAdulteLocked && (
+                          <span className="badge badge-neutral-light font-mono" style={{ fontSize: '0.7rem' }}>
+                            <Lock size={11} style={{ marginRight: 4 }} />
+                            Verrouillé
+                          </span>
+                        )}
+                      </div>
                       <div className="font-display mt-1" style={{ textTransform: 'uppercase' }}>
                         Groupe Adulte (+15 ans)
                       </div>
@@ -691,15 +886,50 @@ export default function Adhesion() {
                     </button>
                   </div>
 
+                  {(ageLockWarning ||
+                    requiredTrackForAge === 'too_young' ||
+                    (requiredTrackForAge && requiredTrackForAge !== ageTrack)) && (
+                    <div
+                      className="alert alert-warning mt-2"
+                      role="alert"
+                      style={{
+                        border: '1px solid #D97706',
+                        background: 'rgba(217, 119, 6, 0.1)',
+                        color: '#92400E',
+                      }}
+                    >
+                      <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+                      <div style={{ fontSize: '0.88rem', lineHeight: 1.45 }}>
+                        <strong>Restriction d&apos;âge :</strong>{' '}
+                        {ageLockWarning ||
+                          (requiredTrackForAge === 'too_young'
+                            ? `Âge détecté : ${participantAge} ans. Les cours sont accessibles à partir de 10 ans. Seul un administrateur peut accorder une dérogation et changer le groupe.`
+                            : `Ce groupe est bloqué pour l’âge renseigné (${participantAge} ans). Seul un administrateur peut changer le groupe par dérogation.`)}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Level selection for chosen track */}
                   <div className="grid grid-2 mt-2" style={{ gap: 12 }}>
                     {availableGroups.map((g) => {
                       const active = g.id === selectedGroup.id;
+                      const isGroupLocked =
+                        requiredTrackForAge === 'too_young' ||
+                        (requiredTrackForAge && requiredTrackForAge !== ageTrack);
                       return (
                         <button
                           key={g.id}
                           type="button"
+                          aria-disabled={isGroupLocked}
                           onClick={() => {
+                            if (isGroupLocked) {
+                              setAgeLockWarning(
+                                requiredTrackForAge === 'too_young'
+                                  ? `Âge détecté : ${participantAge} ans. Les cours sont accessibles à partir de 10 ans. Seul un administrateur peut accorder une dérogation.`
+                                  : `Ce groupe est verrouillé pour l’âge renseigné (${participantAge} ans). Seul un administrateur peut changer le groupe par dérogation.`
+                              );
+                              return;
+                            }
                             setSelectedGroupId(g.id);
                             setPromoResult(null);
                           }}
@@ -709,6 +939,8 @@ export default function Adhesion() {
                             padding: 16,
                             borderColor: active ? 'var(--accent)' : undefined,
                             boxShadow: active ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                            opacity: isGroupLocked ? 0.5 : 1,
+                            cursor: isGroupLocked ? 'not-allowed' : 'pointer',
                           }}
                         >
                           <div className="flex-between">
@@ -810,6 +1042,69 @@ export default function Adhesion() {
                         <option value="autre">Autre</option>
                       </select>
                     </label>
+                  </div>
+
+                  <div
+                    className="card card-light mt-2"
+                    style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}
+                  >
+                    <div className="field-label" style={{ marginBottom: 0 }}>
+                      Contacts d&apos;urgence
+                    </div>
+                    {isMinorParticipant && (
+                      <div className="alert alert-info" style={{ margin: 0, fontSize: '0.84rem' }}>
+                        <div>
+                          <strong>1er contact d&apos;urgence :</strong>{' '}
+                          {isAuthenticated ? (
+                            <>
+                              titulaire du compte (
+                              <strong>
+                                {user?.firstName || user?.first_name || ''}{' '}
+                                {user?.lastName || user?.last_name || ''}
+                              </strong>
+                              {user?.phone ? ` — ${user.phone}` : ''}).
+                            </>
+                          ) : (
+                            <>
+                              parent / tuteur légal (
+                              <strong>
+                                {guardianFirstName || 'Prénom'} {guardianLastName || 'Nom'}
+                              </strong>
+                              ).
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <div className="grid grid-2" style={{ gap: 12 }}>
+                      <label className="field">
+                        <span className="field-label">
+                          {isMinorParticipant
+                            ? "2e contact d'urgence — Nom"
+                            : "Contact d'urgence — Nom"}
+                        </span>
+                        <input
+                          className="input"
+                          placeholder="Nom et prénom du contact"
+                          value={emergencyContactName}
+                          onChange={(e) => setEmergencyContactName(e.target.value)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="field-label">
+                          {isMinorParticipant
+                            ? "2e contact d'urgence — Téléphone"
+                            : "Contact d'urgence — Téléphone"}
+                        </span>
+                        <input
+                          type="tel"
+                          className="input"
+                          placeholder="06 12 34 56 78"
+                          value={emergencyContactPhone}
+                          onChange={(e) => setEmergencyContactPhone(e.target.value)}
+                        />
+                      </label>
+                    </div>
                   </div>
 
                   {!isAuthenticated && (

@@ -819,6 +819,63 @@ router.put(
   })
 );
 
+router.put(
+  '/dossiers/:id/group',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const membershipId = Number(req.params.id);
+    const groupId = Number(req.body?.group_id);
+
+    if (!groupId || !Number.isInteger(groupId) || groupId < 1) {
+      throw new AppError(400, 'Le groupe de cours (group_id) est obligatoire.');
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT id FROM memberships WHERE id = ?').get(membershipId);
+    if (!existing) {
+      throw new AppError(404, 'Dossier d’adhésion introuvable.');
+    }
+
+    const group = db.prepare('SELECT * FROM course_groups WHERE id = ?').get(groupId);
+    if (!group) {
+      throw new AppError(404, 'Groupe de cours introuvable.');
+    }
+
+    db.prepare('UPDATE memberships SET group_id = ? WHERE id = ?').run(groupId, membershipId);
+
+    const updatedMembership = db
+      .prepare(
+        `SELECT m.*,
+                u.email AS user_email, u.first_name AS user_first_name, u.last_name AS user_last_name, u.phone AS user_phone,
+                mi.first_name AS minor_first_name, mi.last_name AS minor_last_name, mi.birth_date AS minor_birth_date,
+                mi.gender AS minor_gender, mi.emergency_contact_name AS minor_emergency_contact_name, mi.emergency_contact_phone AS minor_emergency_contact_phone,
+                cg.name AS group_name, cg.slug AS group_slug, cg.age_category
+         FROM memberships m
+         JOIN users u ON u.id = m.user_id
+         JOIN course_groups cg ON cg.id = m.group_id
+         LEFT JOIN minors mi ON mi.id = m.minor_id
+         WHERE m.id = ?`
+      )
+      .get(membershipId);
+
+    const docs = db
+      .prepare(
+        `SELECT id, membership_id, user_id, doc_type, original_name, status, review_note, reviewed_by, reviewed_at, created_at
+         FROM documents
+         WHERE membership_id = ?
+         ORDER BY id ASC`
+      )
+      .all(membershipId);
+
+    res.json({
+      dossier: {
+        ...formatMembershipRow(updatedMembership),
+        documents: docs.map((d) => ({ ...d, file_url: `/api/documents/${d.id}/file` })),
+      },
+    });
+  })
+);
+
 router.post(
   '/memberships/:id/capture',
   requireRole('super_admin', 'secretaire', 'tresoriere'),

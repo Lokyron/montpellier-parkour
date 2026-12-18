@@ -1959,3 +1959,176 @@ test('Event group targeting, member feed (/api/planning/sessions?mine=1) & legac
   assert.ok(v4Migrated.regCols.includes('discount_cents'));
   assert.equal(v4Migrated.hasSiteContent, true);
 });
+
+test('Age rules, minor emergency/gender fields, membership age guard & admin group override', async () => {
+  const { computeAgeFromBirthDate, validateGroupAgeEligibility } = await import(
+    '../src/lib/ageRules.js'
+  );
+
+  // Unit checks for ageRules
+  const today = new Date();
+  const makeBirthDate = (yearsAgo, monthOffset = 0) => {
+    const d = new Date(today.getFullYear() - yearsAgo, today.getMonth() + monthOffset, today.getDate());
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
+  assert.equal(computeAgeFromBirthDate(makeBirthDate(12)), 12);
+  assert.equal(computeAgeFromBirthDate('invalid-date'), null);
+  assert.equal(validateGroupAgeEligibility(makeBirthDate(12), 'all').allowed, true);
+  assert.equal(validateGroupAgeEligibility(makeBirthDate(12), '10-14').allowed, true);
+  assert.equal(validateGroupAgeEligibility(makeBirthDate(15), '10-14').allowed, false);
+  assert.equal(validateGroupAgeEligibility(makeBirthDate(14), '15+').allowed, false);
+  assert.equal(validateGroupAgeEligibility(makeBirthDate(15), '15+').allowed, true);
+
+  // Register a fresh parent/member account
+  const member = new TestClient();
+  const regRes = await member.request('POST', '/api/auth/register', {
+    body: {
+      email: 'parent.age.test@example.com',
+      password: 'Password123!',
+      first_name: 'Claire',
+      last_name: 'Martin',
+    },
+  });
+  assert.equal(regRes.status, 201);
+
+  // Create minor with gender + emergency contact
+  const createMinorRes = await member.request('POST', '/api/minors', {
+    body: {
+      first_name: 'Léo',
+      last_name: 'Martin',
+      birth_date: makeBirthDate(12),
+      gender: '  HOMME ',
+      emergency_contact_name: '  Claire Martin  ',
+      emergency_contact_phone: '  06 11 22 33 44  ',
+    },
+  });
+  assert.equal(createMinorRes.status, 201);
+  const minor = createMinorRes.data.minor;
+  assert.equal(minor.gender, 'homme');
+  assert.equal(minor.emergency_contact_name, 'Claire Martin');
+  assert.equal(minor.emergency_contact_phone, '06 11 22 33 44');
+
+  // Update minor: invalid gender normalizes to null, emergency contact updated
+  const updateMinorRes = await member.request('PUT', `/api/minors/${minor.id}`, {
+    body: {
+      gender: 'invalide',
+      emergency_contact_name: 'Marc Martin',
+      emergency_contact_phone: '',
+    },
+  });
+  assert.equal(updateMinorRes.status, 200);
+  assert.equal(updateMinorRes.data.minor.gender, null);
+  assert.equal(updateMinorRes.data.minor.emergency_contact_name, 'Marc Martin');
+  assert.equal(updateMinorRes.data.minor.emergency_contact_phone, null);
+
+  // Restore valid gender + emergency phone for membership fallback check
+  const restoreMinorRes = await member.request('PUT', `/api/minors/${minor.id}`, {
+    body: {
+      gender: 'homme',
+      emergency_contact_phone: '0699887766',
+    },
+  });
+  assert.equal(restoreMinorRes.status, 200);
+
+  const overview = await member.request('GET', '/api/public/overview');
+  const group1014 = overview.data.course_groups.find((g) => g.age_category === '10-14');
+  const group15Plus = overview.data.course_groups.find((g) => g.age_category === '15+');
+  assert.ok(group1014 && group15Plus);
+
+  // Blocked: 12-year-old minor applying to 15+ group
+  const blockedMinorApply = await member.request('POST', '/api/memberships/apply', {
+    body: {
+      group_id: group15Plus.id,
+      minor_id: minor.id,
+    },
+  });
+  assert.equal(blockedMinorApply.status, 400);
+  assert.equal(blockedMinorApply.data.code, 'AGE_GROUP_MISMATCH');
+  assert.equal(blockedMinorApply.data.expected_age_category, '15+');
+  assert.match(blockedMinorApply.data.error, /15\+/);
+
+  // Accepted: 12-year-old minor applying to 10-14 group (inherits emergency contact from minor)
+  const okMinorApply = await member.request('POST', '/api/memberships/apply', {
+    body: {
+      group_id: group1014.id,
+      minor_id: minor.id,
+    },
+  });
+  assert.equal(okMinorApply.status, 201);
+  assert.equal(okMinorApply.data.membership.emergency_contact_name, 'Marc Martin');
+  assert.equal(okMinorApply.data.membership.emergency_contact_phone, '0699887766');
+  assert.equal(okMinorApply.data.membership.minor_gender, 'homme');
+  assert.equal(okMinorApply.data.membership.minor_emergency_contact_name, 'Marc Martin');
+  assert.equal(okMinorApply.data.membership.minor_emergency_contact_phone, '0699887766');
+
+  // GET /api/memberships includes minor_gender and minor_emergency_contact_*
+  const listRes = await member.request('GET', '/api/memberships');
+  assert.equal(listRes.status, 200);
+  const fetched = listRes.data.memberships.find((m) => m.id === okMinorApply.data.membership.id);
+  assert.ok(fetched);
+  assert.equal(fetched.minor_gender, 'homme');
+  assert.equal(fetched.minor_emergency_contact_name, 'Marc Martin');
+  assert.equal(fetched.minor_emergency_contact_phone, '0699887766');
+
+  // Blocked: 25-year-old adult applying to 10-14 group
+  const blockedAdultApply = await member.request('POST', '/api/memberships/apply', {
+    body: {
+      group_id: group1014.id,
+      birth_date: makeBirthDate(25),
+      emergency_contact_name: 'Jean Martin',
+      emergency_contact_phone: '0600000000',
+    },
+  });
+  assert.equal(blockedAdultApply.status, 400);
+  assert.equal(blockedAdultApply.data.code, 'AGE_GROUP_MISMATCH');
+  assert.equal(blockedAdultApply.data.expected_age_category, '10-14');
+
+  // Member cannot call PUT /api/admin/dossiers/:id/group
+  const forbiddenGroupChange = await member.request(
+    'PUT',
+    `/api/admin/dossiers/${okMinorApply.data.membership.id}/group`,
+    { body: { group_id: group15Plus.id } }
+  );
+  assert.equal(forbiddenGroupChange.status, 403);
+
+  // Create/login an admin account directly in DB to test admin group override
+  const adminClient = new TestClient();
+  await adminClient.request('POST', '/api/auth/register', {
+    body: {
+      email: 'admin.override.test@example.com',
+      password: 'Password123!',
+      first_name: 'Admin',
+      last_name: 'Override',
+    },
+  });
+  getDb()
+    .prepare("UPDATE users SET role = 'secretaire' WHERE email = ?")
+    .run('admin.override.test@example.com');
+
+  // Admin can move 12-year-old minor's dossier into 15+ group without age restriction
+  const overrideRes = await adminClient.request(
+    'PUT',
+    `/api/admin/dossiers/${okMinorApply.data.membership.id}/group`,
+    { body: { group_id: group15Plus.id } }
+  );
+  assert.equal(overrideRes.status, 200);
+  assert.equal(overrideRes.data.dossier.group_id, group15Plus.id);
+  assert.equal(overrideRes.data.dossier.group_slug, group15Plus.slug);
+
+  // 404 when group or dossier does not exist
+  const missingGroup = await adminClient.request(
+    'PUT',
+    `/api/admin/dossiers/${okMinorApply.data.membership.id}/group`,
+    { body: { group_id: 999999 } }
+  );
+  assert.equal(missingGroup.status, 404);
+
+  const missingDossier = await adminClient.request('PUT', '/api/admin/dossiers/999999/group', {
+    body: { group_id: group15Plus.id },
+  });
+  assert.equal(missingDossier.status, 404);
+});

@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS minors (
   last_name TEXT NOT NULL,
   birth_date TEXT NOT NULL,
   gender TEXT,
+  emergency_contact_name TEXT,
+  emergency_contact_phone TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -76,6 +78,8 @@ CREATE TABLE IF NOT EXISTS memberships (
   image_rights_accepted INTEGER NOT NULL DEFAULT 1,
   is_adult_practitioner INTEGER NOT NULL DEFAULT 0,
   birth_date TEXT,
+  emergency_contact_name TEXT,
+  emergency_contact_phone TEXT,
   health_questionnaire_json TEXT,
   stripe_session_id TEXT,
   paid_at TEXT,
