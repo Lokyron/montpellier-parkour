@@ -7,9 +7,16 @@ CREATE TABLE IF NOT EXISTS users (
   first_name TEXT NOT NULL,
   last_name TEXT NOT NULL,
   phone TEXT,
+  gender TEXT,
   role TEXT NOT NULL DEFAULT 'membre' CHECK(role IN ('super_admin','secretaire','tresoriere','encadrant','membre')),
   assigned_group_id INTEGER REFERENCES course_groups(id),
   is_group_admin INTEGER NOT NULL DEFAULT 0,
+  avatar_url TEXT,
+  team_title TEXT,
+  team_pole TEXT,
+  team_bio TEXT,
+  parkour_since TEXT,
+  show_in_team INTEGER NOT NULL DEFAULT 1,
   totp_secret TEXT,
   totp_enabled INTEGER NOT NULL DEFAULT 0,
   brevo_synced_at TEXT,
@@ -22,6 +29,7 @@ CREATE TABLE IF NOT EXISTS minors (
   first_name TEXT NOT NULL,
   last_name TEXT NOT NULL,
   birth_date TEXT NOT NULL,
+  gender TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -36,12 +44,25 @@ CREATE TABLE IF NOT EXISTS course_groups (
   description TEXT
 );
 
+CREATE TABLE IF NOT EXISTS membership_campaigns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  season TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL,
+  opens_at TEXT,
+  closes_at TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('draft','open','closed')),
+  is_active INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS memberships (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   minor_id INTEGER REFERENCES minors(id) ON DELETE CASCADE,
   group_id INTEGER NOT NULL REFERENCES course_groups(id),
+  campaign_id INTEGER REFERENCES membership_campaigns(id),
   season TEXT NOT NULL,
+  gender TEXT,
   status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','pending_docs','pending_payment','active','rejected')),
   base_price_cents INTEGER NOT NULL,
   discount_cents INTEGER NOT NULL DEFAULT 0,
@@ -155,6 +176,7 @@ CREATE TABLE IF NOT EXISTS products (
   description TEXT,
   price_cents INTEGER NOT NULL,
   image_url TEXT,
+  gallery_json TEXT,
   active INTEGER NOT NULL DEFAULT 1
 );
 

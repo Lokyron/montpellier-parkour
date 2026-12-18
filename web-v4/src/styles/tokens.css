@@ -1,0 +1,68 @@
+:root {
+  /* Theme 4 — "Soleil & Onglets" Warm Stone Palette */
+  --bg-white: #FFFFFF;
+  --bg-offwhite: #FAF8F5;
+  --bg-warm: #F4EFE6;
+  --bg-navy: #141821;
+  --bg-navy-soft: #1E2532;
+
+  /* Compatibility aliases for dark-surface components (footer, sidebar, hero overlay) */
+  --bg-obsidian: #141821;
+  --bg-elevated-dark: #1E2532;
+  --bg-surface-dark: #2A3242;
+
+  /* Borders */
+  --border-light: #E5E0D8;
+  --border-light-strong: #D6CFC3;
+  --border-warm: #E5E0D8;
+  --border-dark: rgba(255, 255, 255, 0.14);
+  --border-dark-strong: rgba(255, 255, 255, 0.24);
+
+  /* Text */
+  --text-on-light: #141821;
+  --text-on-light-muted: #525B6C;
+  --text-on-dark: #FFFFFF;
+  --text-on-dark-muted: #CBD5E1;
+
+  /* Azure Blue Primary Accent */
+  --accent: #0284C7;
+  --accent-hover: #0369A1;
+  --accent-light: #38BDF8;
+  --accent-on-light: #0284C7;
+  --accent-tint-light: rgba(2, 132, 199, 0.10);
+  --accent-tint-dark: rgba(2, 132, 199, 0.16);
+
+  /* Warm Terracotta / Amber Accent */
+  --warm-accent: #D97706;
+  --warm-tint: rgba(217, 119, 6, 0.12);
+
+  /* Semantic Status */
+  --status-success: #059669;
+  --status-success-bg: rgba(5, 150, 105, 0.12);
+  --status-warning: #D97706;
+  --status-warning-bg: rgba(217, 119, 6, 0.12);
+  --status-danger: #DC2626;
+  --status-danger-bg: rgba(220, 38, 38, 0.12);
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Layout & Spacing */
+  --container-max: 1460px;
+  --nav-height: 72px;
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-card: 0 4px 20px rgba(20, 24, 33, 0.05);
+  --shadow-card-hover: 0 12px 30px rgba(20, 24, 33, 0.09);
+  --shadow-modal: 0 24px 60px rgba(20, 24, 33, 0.22);
+
+  /* Transitions */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

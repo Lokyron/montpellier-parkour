@@ -20,6 +20,40 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'is_group_admin',
       sql: 'ALTER TABLE users ADD COLUMN is_group_admin INTEGER NOT NULL DEFAULT 0',
     },
+    {
+      name: 'avatar_url',
+      sql: 'ALTER TABLE users ADD COLUMN avatar_url TEXT',
+    },
+    {
+      name: 'team_title',
+      sql: 'ALTER TABLE users ADD COLUMN team_title TEXT',
+    },
+    {
+      name: 'team_pole',
+      sql: 'ALTER TABLE users ADD COLUMN team_pole TEXT',
+    },
+    {
+      name: 'team_bio',
+      sql: 'ALTER TABLE users ADD COLUMN team_bio TEXT',
+    },
+    {
+      name: 'parkour_since',
+      sql: 'ALTER TABLE users ADD COLUMN parkour_since TEXT',
+    },
+    {
+      name: 'show_in_team',
+      sql: 'ALTER TABLE users ADD COLUMN show_in_team INTEGER NOT NULL DEFAULT 1',
+    },
+    {
+      name: 'gender',
+      sql: 'ALTER TABLE users ADD COLUMN gender TEXT',
+    },
+  ],
+  minors: [
+    {
+      name: 'gender',
+      sql: 'ALTER TABLE minors ADD COLUMN gender TEXT',
+    },
   ],
   memberships: [
     {
@@ -37,6 +71,42 @@ const TABLE_COLUMN_MIGRATIONS = {
     {
       name: 'health_questionnaire_json',
       sql: 'ALTER TABLE memberships ADD COLUMN health_questionnaire_json TEXT',
+    },
+    {
+      name: 'stripe_payment_intent_id',
+      sql: 'ALTER TABLE memberships ADD COLUMN stripe_payment_intent_id TEXT',
+    },
+    {
+      name: 'hold_amount_cents',
+      sql: 'ALTER TABLE memberships ADD COLUMN hold_amount_cents INTEGER NOT NULL DEFAULT 0',
+    },
+    {
+      name: 'hold_expires_at',
+      sql: 'ALTER TABLE memberships ADD COLUMN hold_expires_at TEXT',
+    },
+    {
+      name: 'capture_status',
+      sql: "ALTER TABLE memberships ADD COLUMN capture_status TEXT NOT NULL DEFAULT 'none'",
+    },
+    {
+      name: 'include_tshirt',
+      sql: 'ALTER TABLE memberships ADD COLUMN include_tshirt INTEGER NOT NULL DEFAULT 0',
+    },
+    {
+      name: 'tshirt_size',
+      sql: 'ALTER TABLE memberships ADD COLUMN tshirt_size TEXT',
+    },
+    {
+      name: 'selected_options_json',
+      sql: 'ALTER TABLE memberships ADD COLUMN selected_options_json TEXT',
+    },
+    {
+      name: 'campaign_id',
+      sql: 'ALTER TABLE memberships ADD COLUMN campaign_id INTEGER REFERENCES membership_campaigns(id)',
+    },
+    {
+      name: 'gender',
+      sql: 'ALTER TABLE memberships ADD COLUMN gender TEXT',
     },
   ],
   promo_codes: [
@@ -113,6 +183,12 @@ const TABLE_COLUMN_MIGRATIONS = {
       sql: 'ALTER TABLE orders ADD COLUMN promo_code TEXT',
     },
   ],
+  products: [
+    {
+      name: 'gallery_json',
+      sql: 'ALTER TABLE products ADD COLUMN gallery_json TEXT',
+    },
+  ],
   event_registrations: [
     {
       name: 'promo_code',
@@ -137,6 +213,62 @@ function ensureSchemaMigrations(db) {
       if (!existing.has(migration.name)) {
         db.exec(migration.sql);
       }
+    }
+  }
+
+  // Interactive Map Spots & Voyages table + initial seed from KMZ data
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS map_spots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category TEXT NOT NULL DEFAULT 'spots' CHECK(category IN ('spots','voyages')),
+      name TEXT NOT NULL,
+      description TEXT,
+      activities TEXT,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('approved','pending','rejected')),
+      submitted_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      review_note TEXT,
+      image_url TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      reviewed_at TEXT
+    );
+  `);
+
+  const spotCols = new Set(db.prepare('PRAGMA table_info(map_spots)').all().map((c) => c.name));
+  if (!spotCols.has('image_url')) {
+    db.exec('ALTER TABLE map_spots ADD COLUMN image_url TEXT');
+  }
+
+  const spotsCountRow = db.prepare('SELECT COUNT(*) AS c FROM map_spots').get();
+  if ((spotsCountRow?.c || 0) === 0) {
+    try {
+      const seedPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'data/mapPoints.json');
+      if (fs.existsSync(seedPath)) {
+        const rawSeed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+        const insertSpot = db.prepare(
+          `INSERT INTO map_spots (category, name, description, activities, lat, lng, status)
+           VALUES (?, ?, ?, ?, ?, ?, 'approved')`
+        );
+        db.transaction(() => {
+          for (const cat of ['spots', 'voyages']) {
+            for (const pt of rawSeed[cat] || []) {
+              if (!Array.isArray(pt.coords) || pt.coords.length < 2) continue;
+              insertSpot.run(
+                cat,
+                String(pt.name || 'Spot').trim(),
+                pt.desc ? String(pt.desc).trim() : null,
+                null,
+                Number(pt.coords[0]),
+                Number(pt.coords[1])
+              );
+            }
+          }
+        })();
+      }
+    } catch {
+      // Ignore seed read error if file absent
     }
   }
 

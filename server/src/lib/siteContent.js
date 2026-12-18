@@ -11,6 +11,12 @@ export const DEFAULT_SITE_CONTENT = {
   hero_slogan: 'Construis ta confiance, maîtrise ton mouvement.',
   hero_subtitle:
     'Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires en extérieur et au Palais Universitaire des sports.',
+  hero_stats: [
+    { value: '2009', label: 'Création de l’association à Montpellier' },
+    { value: '100 %', label: 'Équipe dirigeante et encadrants bénévoles' },
+    { value: 'FPK', label: 'Affiliée Fédération de Parkour' },
+    { value: 'Dès 160 €', label: 'Saison complète licence + assurance + t-shirt (selon groupe)' },
+  ],
   cours_img: '/assets/official/activite-cours.jpg',
   demo_img: '/assets/official/activite-demo.jpg',
   initiation_img: '/assets/official/activite-initiation.jpg',
@@ -57,6 +63,9 @@ export function getSiteContent() {
       hero_slides: Array.isArray(parsed.hero_slides)
         ? parsed.hero_slides
         : [...DEFAULT_SITE_CONTENT.hero_slides],
+      hero_stats: Array.isArray(parsed.hero_stats) && parsed.hero_stats.length > 0
+        ? parsed.hero_stats
+        : DEFAULT_SITE_CONTENT.hero_stats.map((s) => ({ ...s })),
     };
   } catch {
     return { ...DEFAULT_SITE_CONTENT, hero_slides: [...DEFAULT_SITE_CONTENT.hero_slides] };
@@ -103,8 +112,22 @@ export function updateSiteContent(rawBody) {
     sanitized.hero_slides = slides;
   }
 
+  if (payload.hero_stats !== undefined) {
+    if (!Array.isArray(payload.hero_stats)) {
+      throw new AppError(400, 'hero_stats doit être un tableau de statistiques.');
+    }
+    sanitized.hero_stats = payload.hero_stats
+      .filter((item) => isPlainObject(item))
+      .slice(0, 6)
+      .map((item) => ({
+        value: String(item.value ?? '').trim(),
+        label: String(item.label ?? '').trim(),
+      }))
+      .filter((item) => item.value || item.label);
+  }
+
   for (const [key, value] of Object.entries(payload)) {
-    if (key === 'hero_slides') continue;
+    if (key === 'hero_slides' || key === 'hero_stats') continue;
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
 
     if (TEXT_KEYS.includes(key)) {

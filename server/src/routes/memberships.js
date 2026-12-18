@@ -162,6 +162,26 @@ router.post(
     }
 
     const db = getDb();
+    const activeCampaign =
+      db.prepare('SELECT * FROM membership_campaigns WHERE is_active = 1 ORDER BY id DESC LIMIT 1').get() ||
+      db.prepare('SELECT * FROM membership_campaigns WHERE season = ? LIMIT 1').get(season) ||
+      null;
+
+    if (activeCampaign) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const afterOpen = !activeCampaign.opens_at || todayIso >= activeCampaign.opens_at;
+      const beforeClose = !activeCampaign.closes_at || todayIso <= activeCampaign.closes_at;
+      if (activeCampaign.status !== 'open' || !afterOpen || !beforeClose) {
+        throw new AppError(
+          403,
+          `Les adhésions pour la ${activeCampaign.label} sont actuellement fermées.`
+        );
+      }
+    }
+
+    const rawGender = String(req.body?.gender || '').trim().toLowerCase();
+    const gender = ['homme', 'femme', 'autre'].includes(rawGender) ? rawGender : null;
+
     const group = db.prepare('SELECT * FROM course_groups WHERE id = ?').get(groupId);
     if (!group) {
       throw new AppError(404, 'Groupe de cours introuvable.');
@@ -195,27 +215,91 @@ router.post(
       throw new AppError(409, 'Une adhésion existe déjà pour cette personne sur cette saison.');
     }
 
+    const includeTshirt = parseBooleanFlag(req.body?.include_tshirt, false);
+    const tshirtSize = includeTshirt && req.body?.tshirt_size
+      ? String(req.body.tshirt_size).trim().slice(0, 10)
+      : null;
+
+    let configuredOptions = [
+      { id: 'tshirt-amp', label: 'T-shirt officiel AMP', price_cents: Number(getSetting('tshirt_option_price_cents', '2000')), has_sizes: true, active: true },
+    ];
+    const rawOpts = getSetting('calculator_options_json', '');
+    if (rawOpts) {
+      try {
+        const parsed = JSON.parse(rawOpts);
+        if (Array.isArray(parsed)) configuredOptions = parsed;
+      } catch {}
+    }
+
+    const selectedOptionIds = Array.isArray(req.body?.selected_option_ids)
+      ? req.body.selected_option_ids.map((id) => String(id))
+      : [];
+    let optionsPriceCents = 0;
+    const selectedOptionsSnapshot = [];
+    if (selectedOptionIds.length > 0) {
+      for (const opt of configuredOptions) {
+        if (opt.active !== false && selectedOptionIds.includes(opt.id)) {
+          optionsPriceCents += Math.max(0, Number(opt.price_cents) || 0);
+          selectedOptionsSnapshot.push({
+            id: opt.id,
+            label: opt.label,
+            price_cents: opt.price_cents,
+            size: opt.has_sizes ? (req.body?.tshirt_size || 'M') : null,
+          });
+        }
+      }
+    } else if (includeTshirt) {
+      optionsPriceCents = Math.max(0, Number(getSetting('tshirt_option_price_cents', '2000')) || 2000);
+      selectedOptionsSnapshot.push({
+        id: 'tshirt-amp',
+        label: 'T-shirt officiel AMP',
+        price_cents: optionsPriceCents,
+        size: tshirtSize || 'M',
+      });
+    }
+
     const pricing = calculateMembershipPricing({
-      group,
+      group: {
+        ...group,
+        annual_price_cents: Number(group.annual_price_cents || 0) + optionsPriceCents,
+      },
       userId: req.user.id,
       passSportCode,
       promoCode,
     });
 
+    const effectiveSeason = activeCampaign?.season || season;
+    const campaignId = activeCampaign?.id || null;
+
+    if (gender) {
+      if (minorId !== null) {
+        db.prepare('UPDATE minors SET gender = ? WHERE id = ? AND parent_user_id = ?').run(
+          gender,
+          minorId,
+          req.user.id
+        );
+      } else {
+        db.prepare('UPDATE users SET gender = ? WHERE id = ?').run(gender, req.user.id);
+      }
+    }
+
     const info = db
       .prepare(
         `INSERT INTO memberships (
-           user_id, minor_id, group_id, season, status,
+           user_id, minor_id, group_id, campaign_id, season, gender, status,
            base_price_cents, discount_cents, stripe_fee_cents, final_price_cents,
            promo_code, pass_sport_code,
-           image_rights_accepted, is_adult_practitioner, birth_date, health_questionnaire_json
-         ) VALUES (?, ?, ?, ?, 'pending_docs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           image_rights_accepted, is_adult_practitioner, birth_date, health_questionnaire_json,
+           include_tshirt, tshirt_size, selected_options_json
+         ) VALUES (?, ?, ?, ?, ?, ?, 'pending_docs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.id,
         minorId,
         group.id,
-        season,
+        campaignId,
+        effectiveSeason,
+        gender,
         pricing.base_price_cents,
         pricing.discount_cents,
         pricing.stripe_fee_cents,
@@ -225,7 +309,10 @@ router.post(
         imageRightsAccepted,
         isAdultPractitioner,
         birthDate,
-        healthQuestionnaireJson
+        healthQuestionnaireJson,
+        includeTshirt || selectedOptionIds.includes('tshirt-amp') ? 1 : 0,
+        tshirtSize,
+        JSON.stringify(selectedOptionsSnapshot)
       );
 
     const row = db
@@ -281,7 +368,11 @@ router.post(
       throw new AppError(400, 'Cette adhésion a été refusée.');
     }
 
-    if (membership.final_price_cents === 0) {
+    const hasAidToVerify = Boolean(
+      membership.discount_cents > 0 || membership.pass_sport_code || membership.promo_code
+    );
+
+    if (membership.final_price_cents === 0 && !hasAidToVerify) {
       const fulfilled = await fulfillCheckoutSession({
         type: 'membership',
         entityId: membership.id,
@@ -294,19 +385,36 @@ router.post(
       });
     }
 
+    const holdAmountCents = hasAidToVerify
+      ? Number(membership.base_price_cents || 0) + Number(membership.stripe_fee_cents || 0)
+      : Number(membership.final_price_cents || 0);
+
     const checkout = await createCheckoutSession({
       type: 'membership',
       entityId: membership.id,
-      title: `Adhésion AMP ${membership.season} - ${membership.group_name}`,
-      description: 'Cotisation annuelle, assurance, licence FPK et t-shirt AMP inclus.',
-      amountCents: membership.final_price_cents,
+      title: hasAidToVerify
+        ? `Empreinte Adhésion AMP ${membership.season} - ${membership.group_name}`
+        : `Adhésion AMP ${membership.season} - ${membership.group_name}`,
+      description: hasAidToVerify
+        ? 'Empreinte bancaire uniquement (valable 7 jours max). Le montant réduit après aides sera validé et prélevé une fois votre dossier approuvé par l’équipe AMP.'
+        : 'Cotisation annuelle, assurance et licence FPK incluses.',
+      amountCents: holdAmountCents,
+      captureMethod: hasAidToVerify ? 'manual' : 'automatic',
       customerEmail: req.user.email,
       successPath: `/espace-membre?payment=success&membership_id=${membership.id}`,
       cancelPath: `/espace-membre?payment=cancelled&membership_id=${membership.id}`,
     });
 
-    db.prepare('UPDATE memberships SET stripe_session_id = ? WHERE id = ?').run(
+    db.prepare(
+      `UPDATE memberships
+       SET stripe_session_id = ?,
+           hold_amount_cents = ?,
+           capture_status = ?
+       WHERE id = ?`
+    ).run(
       checkout.sessionId,
+      hasAidToVerify ? holdAmountCents : 0,
+      hasAidToVerify ? 'pending_auth' : 'none',
       membership.id
     );
 

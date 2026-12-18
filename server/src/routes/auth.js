@@ -1,6 +1,10 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import multer from 'multer';
 import { authenticator } from 'otplib';
 import QRCode from 'qrcode';
 import { getDb } from '../db.js';
@@ -18,6 +22,46 @@ import { AppError, asyncHandler } from '../middleware/error.js';
 import { sendTransactionalEmail } from '../lib/brevo.js';
 
 const router = Router();
+
+const AVATAR_ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const AVATAR_ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+const avatarUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      const dir = path.join(getConfig().uploadsDir, 'avatars');
+      fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      const safeExt = AVATAR_ALLOWED_EXTENSIONS.has(ext) ? ext : '.jpg';
+      cb(null, `${crypto.randomUUID()}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!AVATAR_ALLOWED_EXTENSIONS.has(ext) || !AVATAR_ALLOWED_MIME_TYPES.has(file.mimetype)) {
+      return cb(new AppError(400, 'Format non autorisé. Utilisez JPG, PNG ou WEBP (max 5 Mo).'));
+    }
+    return cb(null, true);
+  },
+});
+
+function removeLocalAvatarFile(avatarUrl) {
+  if (!avatarUrl || !avatarUrl.startsWith('/api/public/avatars/')) return;
+  const filename = path.basename(avatarUrl);
+  const avatarsRoot = path.resolve(getConfig().uploadsDir, 'avatars');
+  const fullPath = path.resolve(avatarsRoot, filename);
+  if (fullPath.startsWith(avatarsRoot + path.sep) && fs.existsSync(fullPath)) {
+    try {
+      fs.unlinkSync(fullPath);
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+}
 
 router.post(
   '/register',
@@ -234,6 +278,101 @@ router.post(
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
 
     res.json({ enabled: false, user: sanitizeUser(updated) });
+  })
+);
+
+router.post(
+  '/avatar',
+  authenticate,
+  avatarUpload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) {
+      throw new AppError(400, 'Aucune photo transmise.');
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(req.user.id);
+    const newAvatarUrl = `/api/public/avatars/${req.file.filename}`;
+
+    db.prepare('UPDATE users SET avatar_url = ? WHERE id = ?').run(newAvatarUrl, req.user.id);
+    removeLocalAvatarFile(existing?.avatar_url);
+
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    res.json({ user: sanitizeUser(updated), avatar_url: newAvatarUrl });
+  })
+);
+
+router.delete(
+  '/avatar',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(req.user.id);
+    db.prepare('UPDATE users SET avatar_url = NULL WHERE id = ?').run(req.user.id);
+    removeLocalAvatarFile(existing?.avatar_url);
+
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    res.json({ user: sanitizeUser(updated) });
+  })
+);
+
+router.put(
+  '/password',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const currentPassword = String(req.body?.current_password || '');
+    const newPassword = String(req.body?.new_password || '');
+
+    if (!currentPassword || !newPassword) {
+      throw new AppError(400, 'Mot de passe actuel et nouveau mot de passe requis.');
+    }
+    if (newPassword.length < 8) {
+      throw new AppError(400, 'Le nouveau mot de passe doit contenir au moins 8 caractères.');
+    }
+
+    const db = getDb();
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!userRow || !bcrypt.compareSync(currentPassword, userRow.password_hash)) {
+      throw new AppError(401, 'Le mot de passe actuel est incorrect.');
+    }
+
+    const newHash = bcrypt.hashSync(newPassword, 10);
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, req.user.id);
+
+    res.json({ ok: true });
+  })
+);
+
+router.put(
+  '/profile',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!userRow) {
+      throw new AppError(404, 'Utilisateur introuvable.');
+    }
+
+    const firstName =
+      req.body?.first_name !== undefined ? String(req.body.first_name).trim() : userRow.first_name;
+    const lastName =
+      req.body?.last_name !== undefined ? String(req.body.last_name).trim() : userRow.last_name;
+    const phone =
+      req.body?.phone !== undefined ? (req.body.phone ? String(req.body.phone).trim() : null) : userRow.phone;
+
+    if (!firstName || !lastName) {
+      throw new AppError(400, 'Prénom et nom sont obligatoires.');
+    }
+
+    db.prepare('UPDATE users SET first_name = ?, last_name = ?, phone = ? WHERE id = ?').run(
+      firstName,
+      lastName,
+      phone,
+      req.user.id
+    );
+
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    res.json({ user: sanitizeUser(updated) });
   })
 );
 

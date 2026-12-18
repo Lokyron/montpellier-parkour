@@ -58,24 +58,10 @@ const ADMIN_TABS = [
     roles: ['super_admin', 'secretaire', 'tresoriere', 'encadrant'],
   },
   {
-    id: 'dossiers',
-    label: 'Dossiers & Pièces',
-    icon: FileCheck2,
-    group: 'Adhérents',
-    roles: ['super_admin', 'secretaire'],
-  },
-  {
     id: 'members',
-    label: 'Membres & Rôles',
+    label: 'Adhérents & Dossiers',
     icon: Users,
     group: 'Adhérents',
-    roles: ['super_admin', 'secretaire', 'tresoriere'],
-  },
-  {
-    id: 'pricing',
-    label: 'Tarifs & Réglages',
-    icon: Sliders,
-    group: 'Offre & Boutique',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
@@ -86,9 +72,9 @@ const ADMIN_TABS = [
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
-    id: 'promos',
-    label: "Promos & Pass'Sport",
-    icon: Tag,
+    id: 'finance',
+    label: 'Finances, Tarifs & Aides',
+    icon: Sliders,
     group: 'Offre & Boutique',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
@@ -107,6 +93,14 @@ const ADMIN_TABS = [
     roles: ['super_admin', 'secretaire'],
   },
 ];
+
+function resolveLegacyTab(raw) {
+  if (raw === 'planning' || raw === 'events') return { tab: 'calendar', sub: null };
+  if (raw === 'dossiers') return { tab: 'members', sub: 'dossiers' };
+  if (raw === 'pricing') return { tab: 'finance', sub: 'groups' };
+  if (raw === 'promos') return { tab: 'finance', sub: 'promos' };
+  return { tab: raw, sub: null };
+}
 
 const ROLES_LIST = ['super_admin', 'secretaire', 'tresoriere', 'encadrant', 'membre'];
 
@@ -228,13 +222,25 @@ export default function AdminCockpit() {
   );
 
   const [activeTab, setActiveTab] = useState(() => {
-    const raw = searchParams.get('tab');
-    const requested = raw === 'planning' || raw === 'events' ? 'calendar' : raw;
-    if (requested && allowedTabs.some((t) => t.id === requested)) {
-      return requested;
+    const resolved = resolveLegacyTab(searchParams.get('tab'));
+    if (resolved.tab && allowedTabs.some((t) => t.id === resolved.tab)) {
+      return resolved.tab;
     }
     return allowedTabs[0]?.id || 'calendar';
   });
+  const [membersSubTab, setMembersSubTab] = useState(() => {
+    const resolved = resolveLegacyTab(searchParams.get('tab'));
+    return resolved.tab === 'members' && resolved.sub ? resolved.sub : 'directory';
+  });
+  const [selectedDossierId, setSelectedDossierId] = useState(null);
+  const [shopSubTab, setShopSubTab] = useState('orders'); // 'orders' | 'catalog'
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [createProductModalOpen, setCreateProductModalOpen] = useState(false);
+  const [financeSubTab, setFinanceSubTab] = useState(() => {
+    const resolved = resolveLegacyTab(searchParams.get('tab'));
+    return resolved.tab === 'finance' && resolved.sub ? resolved.sub : 'groups';
+  });
+  const [contentSubTab, setContentSubTab] = useState('hero'); // 'hero' | 'carousel' | 'photos'
   const [feedback, setFeedbackState] = useState({ type: '', text: '' });
   const setFeedback = useCallback(
     (next) => {
@@ -370,6 +376,12 @@ export default function AdminCockpit() {
     hero_title: '',
     hero_slogan: '',
     hero_subtitle: '',
+    hero_stats: [
+      { value: '2009', label: 'Création de l’association à Montpellier' },
+      { value: '100 %', label: 'Équipe dirigeante et encadrants bénévoles' },
+      { value: 'FPK', label: 'Affiliée Fédération de Parkour' },
+      { value: 'Dès 160 €', label: 'Saison complète licence + assurance + t-shirt (selon groupe)' },
+    ],
     hero_slides: [],
     cours_img: '',
     demo_img: '',
@@ -404,11 +416,16 @@ export default function AdminCockpit() {
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
-    const raw = searchParams.get('tab');
-    const requested = raw === 'planning' || raw === 'events' ? 'calendar' : raw;
-    if (requested && allowedTabs.some((t) => t.id === requested)) {
-      if (requested !== activeTab) {
-        setActiveTab(requested);
+    const resolved = resolveLegacyTab(searchParams.get('tab'));
+    if (resolved.tab && allowedTabs.some((t) => t.id === resolved.tab)) {
+      if (resolved.tab !== activeTab) {
+        setActiveTab(resolved.tab);
+      }
+      if (resolved.tab === 'members' && resolved.sub) {
+        setMembersSubTab(resolved.sub);
+      }
+      if (resolved.tab === 'finance' && resolved.sub) {
+        setFinanceSubTab(resolved.sub);
       }
       return;
     }
@@ -439,10 +456,14 @@ export default function AdminCockpit() {
         setDossiers(dosRes?.dossiers || []);
         setSessions(sessRes?.sessions || []);
         setEvents(evRes?.events || []);
-      } else if (tabId === 'pricing') {
-        const [cgRes, setRes] = await Promise.all([
-          api.get('/api/admin/course-groups'),
+      } else if (tabId === 'finance' || tabId === 'pricing' || tabId === 'promos') {
+        const [cgRes, setRes, promoRes, ov, evRes, memRes] = await Promise.all([
+          api.get('/api/admin/course-groups').catch(() => ({ course_groups: [] })),
           api.get('/api/admin/settings').catch(() => null),
+          api.get('/api/admin/promos').catch(() => ({ promos: [] })),
+          api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
+          api.get('/api/events?all=1').catch(() => ({ events: [] })),
+          api.get('/api/admin/members').catch(() => ({ members: [] })),
         ]);
         const groups = cgRes?.course_groups || [];
         setPricingGroups(groups);
@@ -461,17 +482,21 @@ export default function AdminCockpit() {
           setAdminSettings(setRes.settings);
           setSeasonDraft(setRes.settings.current_season || '2026-2027');
         }
-      } else if (tabId === 'members') {
-        const [res, ov] = await Promise.all([
+        setPromos(promoRes?.promos || []);
+        if (ov?.course_groups) setCourseGroups(ov.course_groups);
+        if (evRes?.events) setEvents(evRes.events);
+        if (memRes?.members) setMembers(memRes.members);
+      } else if (tabId === 'members' || tabId === 'dossiers') {
+        const [res, ov, dosRes] = await Promise.all([
           api.get('/api/admin/members'),
           api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
+          ['super_admin', 'secretaire'].includes(role)
+            ? api.get('/api/admin/dossiers').catch(() => ({ dossiers: [] }))
+            : Promise.resolve({ dossiers: [] }),
         ]);
         setMembers(res?.members || []);
         if (ov?.course_groups) setCourseGroups(ov.course_groups);
-      } else if (tabId === 'dossiers') {
-        const q = dossierFilter ? `?status=${encodeURIComponent(dossierFilter)}` : '';
-        const res = await api.get(`/api/admin/dossiers${q}`);
-        setDossiers(res?.dossiers || []);
+        setDossiers(dosRes?.dossiers || []);
       } else if (tabId === 'calendar' || tabId === 'planning' || tabId === 'events') {
         const [calRes, ov] = await Promise.all([
           api.get('/api/admin/calendar'),
@@ -488,17 +513,6 @@ export default function AdminCockpit() {
         ]);
         setProducts(prodRes?.products || []);
         setOrders(ordRes?.orders || []);
-      } else if (tabId === 'promos') {
-        const [res, ov, evRes, memRes] = await Promise.all([
-          api.get('/api/admin/promos'),
-          api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
-          api.get('/api/events?all=1').catch(() => ({ events: [] })),
-          api.get('/api/admin/members').catch(() => ({ members: [] })),
-        ]);
-        setPromos(res?.promos || []);
-        if (ov?.course_groups) setCourseGroups(ov.course_groups);
-        if (evRes?.events) setEvents(evRes.events);
-        if (memRes?.members) setMembers(memRes.members);
       } else if (tabId === 'brevo') {
         const res = await api.get('/api/admin/email-logs');
         setEmailLogs(res?.logs || []);
@@ -514,6 +528,15 @@ export default function AdminCockpit() {
           hero_title: c.hero_title || '',
           hero_slogan: c.hero_slogan || '',
           hero_subtitle: c.hero_subtitle || '',
+          hero_stats:
+            Array.isArray(c.hero_stats) && c.hero_stats.length > 0
+              ? c.hero_stats.map((s) => ({ value: s.value || '', label: s.label || '' }))
+              : [
+                  { value: '2009', label: 'Création de l’association à Montpellier' },
+                  { value: '100 %', label: 'Équipe dirigeante et encadrants bénévoles' },
+                  { value: 'FPK', label: 'Affiliée Fédération de Parkour' },
+                  { value: 'Dès 160 €', label: 'Saison complète licence + assurance + t-shirt (selon groupe)' },
+                ],
           hero_slides: slides,
           cours_img: c.cours_img || '',
           demo_img: c.demo_img || '',
@@ -526,7 +549,7 @@ export default function AdminCockpit() {
     } finally {
       setLoading(false);
     }
-  }, [dossierFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadTabData(activeTab);
@@ -575,7 +598,7 @@ export default function AdminCockpit() {
         priceEuros: '150',
         description: '',
       });
-      await loadTabData('pricing');
+      await loadTabData('finance');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message || 'Erreur lors de la création.' });
     } finally {
@@ -602,7 +625,7 @@ export default function AdminCockpit() {
         description: draft.description,
       });
       setFeedback({ type: 'success', text: 'Formule et tarif du groupe mis à jour.' });
-      await loadTabData('pricing');
+      await loadTabData('finance');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message || 'Erreur lors de la mise à jour.' });
     } finally {
@@ -616,7 +639,7 @@ export default function AdminCockpit() {
     try {
       await api.del(`/api/admin/course-groups/${groupId}`);
       setFeedback({ type: 'success', text: 'Formule supprimée.' });
-      await loadTabData('pricing');
+      await loadTabData('finance');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message || 'Impossible de supprimer cette formule.' });
     } finally {
@@ -753,7 +776,7 @@ export default function AdminCockpit() {
         review_note: note || undefined,
       });
       setFeedback({ type: 'success', text: `Pièce ${status === 'approved' ? 'validée' : 'refusée'}.` });
-      await loadTabData('dossiers');
+      await loadTabData('members');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
@@ -767,7 +790,7 @@ export default function AdminCockpit() {
         review_note: note || undefined,
       });
       setFeedback({ type: 'success', text: 'Statut du dossier mis à jour.' });
-      await loadTabData('dossiers');
+      await loadTabData('members');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
@@ -1055,6 +1078,7 @@ export default function AdminCockpit() {
       });
       setFeedback({ type: 'success', text: 'Produit ajouté au catalogue.' });
       setProductForm((p) => ({ ...p, name: '', description: '', image_url: '' }));
+      setCreateProductModalOpen(false);
       await loadTabData('shop');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
@@ -1175,7 +1199,7 @@ export default function AdminCockpit() {
         expires_at: '',
         active: true,
       }));
-      await loadTabData('promos');
+      await loadTabData('finance');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
@@ -1244,7 +1268,7 @@ export default function AdminCockpit() {
   const handleTogglePromo = async (promo) => {
     try {
       await api.put(`/api/admin/promos/${promo.id}`, { active: !promo.active });
-      await loadTabData('promos');
+      await loadTabData('finance');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
@@ -1254,7 +1278,7 @@ export default function AdminCockpit() {
     try {
       await api.del(`/api/admin/promos/${promoId}`);
       setFeedback({ type: 'success', text: 'Code promo supprimé.' });
-      await loadTabData('promos');
+      await loadTabData('finance');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
     }
@@ -1435,219 +1459,178 @@ export default function AdminCockpit() {
         );
         const upcomingPaidEvents = events.filter((ev) => Number(ev.active) !== 0);
 
+        const upcomingAgenda = [
+          ...sessions.map((s) => ({
+            id: `sess-${s.id}`,
+            kind: 'Cours',
+            title: s.title,
+            date: s.session_date,
+            time: s.start_time || '',
+            place: s.meeting_point || '',
+            badge: s.group_name || 'Cours',
+            badgeCls: 'badge-accent-light',
+          })),
+          ...upcomingPaidEvents.map((ev) => ({
+            id: `ev-${ev.id}`,
+            kind: ev.event_type || 'Événement',
+            title: ev.title,
+            date: ev.start_date,
+            time: ev.start_time || '',
+            place: ev.location || '',
+            badge: ev.price_member_cents > 0 ? formatEuros(ev.price_member_cents) : 'Gratuit',
+            badgeCls: 'badge-neutral-light',
+          })),
+        ]
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
+          .slice(0, 6);
+
   return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-            {/* Top Executive KPI Strip */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-                gap: 16,
-              }}
-            >
-              <div className="card">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            {/* Top Executive KPI Strip (4 cartes cliquables) */}
+            <div className="grid grid-4" style={{ gap: 14 }}>
+              <button
+                type="button"
+                className="card"
+                style={{ textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => {
+                  if (allowedTabs.some((t) => t.id === 'members')) {
+                    setActiveTab('members');
+                    setMembersSubTab('directory');
+                  }
+                }}
+              >
                 <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
                   ADHÉRENTS ACTIFS
                 </div>
-                <div className="font-mono mt-1" style={{ fontSize: '1.8rem', fontWeight: 700 }}>
+                <div className="font-mono mt-1" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
                   {stats.active_memberships}
                 </div>
                 <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
                   {stats.total_users} compte(s) inscrit(s)
                 </div>
-              </div>
+              </button>
 
-              <div className="card card-dark">
+              <button
+                type="button"
+                className="card card-dark"
+                style={{ textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => {
+                  if (allowedTabs.some((t) => t.id === 'finance')) setActiveTab('finance');
+                }}
+              >
                 <div className="font-mono text-muted-dark" style={{ fontSize: '0.72rem' }}>
                   RECETTES TOTALES
                 </div>
-                <div className="font-mono text-accent mt-1" style={{ fontSize: '1.8rem', fontWeight: 700 }}>
+                <div className="font-mono text-accent mt-1" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
                   {formatEuros(stats.revenue?.total_cents)}
                 </div>
                 <div className="text-muted-dark font-mono" style={{ fontSize: '0.75rem' }}>
                   Saison {stats.settings?.current_season}
                 </div>
-              </div>
+              </button>
 
-              <div className="card">
+              <button
+                type="button"
+                className="card"
+                style={{ textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => {
+                  if (allowedTabs.some((t) => t.id === 'members')) {
+                    setActiveTab('members');
+                    setMembersSubTab('dossiers');
+                  }
+                }}
+              >
                 <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                  DOSSIERS EN ATTENTE
+                  À TRAITER (DOSSIERS / CMD)
                 </div>
                 <div
                   className="font-mono mt-1"
                   style={{
-                    fontSize: '1.8rem',
+                    fontSize: '1.75rem',
                     fontWeight: 700,
-                    color: stats.pending_dossiers > 0 ? '#D97706' : '#059669',
+                    color: stats.pending_dossiers + actionableOrders.length > 0 ? '#D97706' : '#059669',
                   }}
                 >
-                  {stats.pending_dossiers}
+                  {stats.pending_dossiers + actionableOrders.length}
                 </div>
                 <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
-                  Pièces ou paiements à suivre
+                  {stats.pending_dossiers} dossier(s) · {actionableOrders.length} commande(s)
                 </div>
-              </div>
+              </button>
 
-              <div className="card">
+              <button
+                type="button"
+                className="card"
+                style={{ textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => {
+                  if (allowedTabs.some((t) => t.id === 'calendar')) setActiveTab('calendar');
+                }}
+              >
                 <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                  COMMANDES À TRAITER
+                  PROCHAINS RDV
                 </div>
-                <div
-                  className="font-mono mt-1"
-                  style={{
-                    fontSize: '1.8rem',
-                    fontWeight: 700,
-                    color: actionableOrders.length > 0 ? 'var(--accent-on-light)' : '#059669',
-                  }}
-                >
-                  {actionableOrders.length}
+                <div className="font-mono mt-1" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
+                  {stats.upcoming_sessions_count + stats.active_events_count}
                 </div>
                 <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
-                  {lowStockAlerts.length} alerte(s) stock (&le; 5)
+                  {stats.upcoming_sessions_count} séance(s) · {stats.active_events_count} événement(s)
                 </div>
-              </div>
-
-              <div className="card">
-                <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                  ÉVÉNEMENTS ACTIFS
-                </div>
-                <div className="font-mono mt-1" style={{ fontSize: '1.8rem', fontWeight: 700 }}>
-                  {stats.active_events_count}
-                </div>
-                <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
-                  {stats.upcoming_sessions_count} séance(s) à venir
-                </div>
-              </div>
+              </button>
             </div>
 
-            {/* Actionable 2-Column Grid */}
-            <div className="grid grid-2" style={{ alignItems: 'start' }}>
-              {/* Col 1: Boutique & Commandes à traiter */}
+            {/* Balanced 2-Column Daily Operations Grid */}
+            <div className="grid grid-2" style={{ gap: 18, alignItems: 'stretch' }}>
+              {/* Col 1: Actions du jour (Dossiers + Commandes + Stocks) */}
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                <div className="flex-between">
+                <div className="flex-between" style={{ gap: 10, flexWrap: 'wrap' }}>
                   <div>
                     <h2 className="display-md" style={{ fontSize: '1.12rem' }}>
-                      Boutique &amp; Commandes à traiter
+                      Actions du jour
                     </h2>
                     <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.82rem' }}>
-                      Avancez les retraits en 1 clic et surveillez les stocks critiques.
+                      Dossiers à valider, commandes boutique et alertes stock.
                     </p>
                   </div>
-                  {allowedTabs.some((t) => t.id === 'shop') && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('shop')}
-                      className="btn btn-outline-light btn-sm"
-                    >
-                      <ShoppingBag size={14} />
-                      <span>Boutique</span>
-                    </button>
-                  )}
-                </div>
-
-                {actionableOrders.length === 0 ? (
-                  <div className="alert alert-success" style={{ margin: 0 }}>
-                    <CheckCircle2 size={16} />
-                    <span>Aucune commande en attente de préparation ou de retrait.</span>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {actionableOrders.slice(0, 5).map((o) => (
-                      <div
-                        key={o.id}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: 'var(--radius)',
-                          border: '1px solid var(--border-light)',
-                          backgroundColor: 'var(--bg-offwhite)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                          flexWrap: 'wrap',
+                  <div className="flex-row" style={{ gap: 8 }}>
+                    {allowedTabs.some((t) => t.id === 'members') && ['super_admin', 'secretaire'].includes(role) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('members');
+                          setMembersSubTab('dossiers');
+                          setSearchParams({ tab: 'members' }, { replace: true });
                         }}
+                        className="btn btn-dark btn-sm"
                       >
-                        <div>
-                          <div className="font-mono" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                            #{o.id} - {o.first_name} {o.last_name} ({formatEuros(o.final_cents)})
-                          </div>
-                          <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
-                            Statut :{' '}
-                            <strong>{o.status === 'paid' ? 'Payée (à préparer)' : 'Prête au retrait'}</strong>
-                          </div>
-                        </div>
-                        <div>
-                          {o.status === 'paid' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOrderStatus(o.id, 'ready_pickup')}
-                              className="btn btn-primary btn-sm"
-                            >
-                              Prêt retrait
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleOrderStatus(o.id, 'picked_up')}
-                              className="btn btn-dark btn-sm"
-                            >
-                              Retiré
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                        <FileCheck2 size={14} />
+                        <span>Dossiers ({stats.pending_dossiers})</span>
+                      </button>
+                    )}
+                    {allowedTabs.some((t) => t.id === 'shop') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('shop')}
+                        className="btn btn-outline-light btn-sm"
+                      >
+                        <ShoppingBag size={14} />
+                        <span>Boutique</span>
+                      </button>
+                    )}
                   </div>
-                )}
-
-                {lowStockAlerts.length > 0 && (
-                  <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: 12 }}>
-                    <div className="font-mono text-muted-light mb-2" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
-                      ALERTES STOCK FAIBLE (&le; 5)
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      {lowStockAlerts.slice(0, 8).map((item) => (
-                        <span
-                          key={item.id}
-                          className={`badge font-mono ${item.stock === 0 ? 'badge-danger' : 'badge-warning'}`}
-                        >
-                          {item.productName} ({item.variantLabel}) : {item.stock}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Col 2: Dossiers en attente & Prochains rendez-vous */}
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                <div className="flex-between">
-                  <div>
-                    <h2 className="display-md" style={{ fontSize: '1.12rem' }}>
-                      Dossiers en attente &amp; Prochains RDV
-                    </h2>
-                    <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.82rem' }}>
-                      Pièces à valider, séances à venir et événements ouverts.
-                    </p>
-                  </div>
-                  {allowedTabs.some((t) => t.id === 'dossiers') && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('dossiers')}
-                      className="btn btn-dark btn-sm"
-                    >
-                      <FileCheck2 size={14} />
-                      <span>Dossiers ({stats.pending_dossiers})</span>
-                    </button>
-                  )}
                 </div>
 
-                {pendingDossiersList.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div className="font-mono text-muted-light" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
-                      DOSSIERS À CONTRÔLER
+                {/* Dossiers à contrôler */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
+                    DOSSIERS EN ATTENTE
+                  </div>
+                  {pendingDossiersList.length === 0 ? (
+                    <div className="alert alert-success" style={{ margin: 0, padding: '8px 12px' }}>
+                      <CheckCircle2 size={15} />
+                      <span style={{ fontSize: '0.84rem' }}>Aucun dossier en attente de validation.</span>
                     </div>
-                    {pendingDossiersList.slice(0, 4).map((d) => (
+                  ) : (
+                    pendingDossiersList.slice(0, 3).map((d) => (
                       <div
                         key={d.id}
                         style={{
@@ -1662,86 +1645,153 @@ export default function AdminCockpit() {
                         }}
                       >
                         <div>
-                          <strong style={{ fontSize: '0.88rem' }}>
+                          <strong style={{ fontSize: '0.86rem' }}>
                             {d.minor_first_name
                               ? `${d.minor_first_name} ${d.minor_last_name} (Mineur)`
                               : `${d.user_first_name} ${d.user_last_name}`}
                           </strong>
-                          <div className="text-muted-light font-mono" style={{ fontSize: '0.75rem' }}>
-                            {d.group_name} - {d.status}
+                          <div className="text-muted-light font-mono" style={{ fontSize: '0.74rem' }}>
+                            {d.group_name} · {d.status}
                           </div>
                         </div>
-                        {allowedTabs.some((t) => t.id === 'dossiers') && (
+                        {allowedTabs.some((t) => t.id === 'members') && ['super_admin', 'secretaire'].includes(role) && (
                           <button
                             type="button"
-                            onClick={() => setActiveTab('dossiers')}
+                            onClick={() => {
+                              setActiveTab('members');
+                              setMembersSubTab('dossiers');
+                              setSearchParams({ tab: 'members' }, { replace: true });
+                            }}
                             className="btn btn-outline-light btn-sm"
                           >
                             Examiner
                           </button>
                         )}
                       </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Commandes boutique */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid var(--border-light)', paddingTop: 12 }}>
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
+                    COMMANDES BOUTIQUE
+                  </div>
+                  {actionableOrders.length === 0 ? (
+                    <div className="alert alert-success" style={{ margin: 0, padding: '8px 12px' }}>
+                      <CheckCircle2 size={15} />
+                      <span style={{ fontSize: '0.84rem' }}>Aucune commande en attente de préparation ou retrait.</span>
+                    </div>
+                  ) : (
+                    actionableOrders.slice(0, 3).map((o) => (
+                      <div
+                        key={o.id}
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: 'var(--radius)',
+                          border: '1px solid var(--border-light)',
+                          backgroundColor: 'var(--bg-offwhite)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                        }}
+                      >
+                        <div>
+                          <div className="font-mono" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                            #{o.id} · {o.first_name} {o.last_name} ({formatEuros(o.final_cents)})
+                          </div>
+                          <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>
+                            {o.status === 'paid' ? 'Payée (à préparer)' : 'Prête au retrait'}
+                          </div>
+                        </div>
+                        {o.status === 'paid' ? (
+                          <button type="button" onClick={() => handleOrderStatus(o.id, 'ready_pickup')} className="btn btn-primary btn-sm">
+                            Prêt retrait
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => handleOrderStatus(o.id, 'picked_up')} className="btn btn-dark btn-sm">
+                            Retiré
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {lowStockAlerts.length > 0 && (
+                  <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: 12 }}>
+                    <div className="font-mono text-muted-light mb-2" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
+                      ALERTES STOCK FAIBLE (&le; 5)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {lowStockAlerts.slice(0, 6).map((item) => (
+                        <span
+                          key={item.id}
+                          className={`badge font-mono ${item.stock === 0 ? 'badge-danger' : 'badge-warning'}`}
+                        >
+                          {item.productName} ({item.variantLabel}) : {item.stock}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Col 2: Agenda & Prochains RDV unifiés */}
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="flex-between" style={{ gap: 10 }}>
+                  <div>
+                    <h2 className="display-md" style={{ fontSize: '1.12rem' }}>
+                      Agenda &amp; Prochains RDV
+                    </h2>
+                    <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.82rem' }}>
+                      Prochains cours, sorties et événements programmés.
+                    </p>
+                  </div>
+                  {allowedTabs.some((t) => t.id === 'calendar') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('calendar')}
+                      className="btn btn-primary btn-sm"
+                    >
+                      <Calendar size={14} />
+                      <span>Ouvrir le calendrier</span>
+                    </button>
+                  )}
+                </div>
+
+                {upcomingAgenda.length === 0 ? (
+                  <p className="text-muted-light" style={{ fontSize: '0.86rem', margin: 0 }}>
+                    Aucun rendez-vous programmé prochainement.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {upcomingAgenda.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex-between"
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius)',
+                          border: '1px solid var(--border-light)',
+                          backgroundColor: 'var(--bg-offwhite)',
+                          gap: 10,
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <strong style={{ fontSize: '0.88rem' }}>{item.title}</strong>
+                          <div className="text-muted-light font-mono" style={{ fontSize: '0.75rem', marginTop: 2 }}>
+                            {item.date} {item.time ? `· ${item.time}` : ''} {item.place ? `· ${item.place}` : ''}
+                          </div>
+                        </div>
+                        <span className={`badge ${item.badgeCls}`} style={{ flexShrink: 0 }}>
+                          {item.badge}
+                        </span>
+                      </div>
                     ))}
                   </div>
                 )}
-
-                <div style={{ borderTop: pendingDossiersList.length > 0 ? '1px solid var(--border-light)' : 'none', paddingTop: pendingDossiersList.length > 0 ? 12 : 0 }}>
-                  <div className="flex-between mb-2">
-                    <span className="font-mono text-muted-light" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
-                      PROCHAINES SÉANCES &amp; ÉVÉNEMENTS
-                    </span>
-                    {allowedTabs.some((t) => t.id === 'calendar') && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('calendar')}
-                        className="btn btn-outline-light btn-sm"
-                        style={{ padding: '4px 10px', fontSize: '0.75rem' }}
-                      >
-                        Calendrier
-                      </button>
-                    )}
-                  </div>
-                  {sessions.length === 0 && upcomingPaidEvents.length === 0 ? (
-                    <p className="text-muted-light" style={{ fontSize: '0.85rem', margin: 0 }}>
-                      Aucun rendez-vous programmé prochainement.
-                    </p>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {sessions.slice(0, 3).map((s) => (
-                        <div
-                          key={`sess-${s.id}`}
-                          className="flex-between"
-                          style={{ fontSize: '0.85rem', padding: '6px 0', borderBottom: '1px dashed var(--border-light)' }}
-                        >
-                          <div>
-                            <strong>{s.title}</strong>
-                            <div className="text-muted-light font-mono" style={{ fontSize: '0.75rem' }}>
-                              {s.session_date} {s.start_time} - {s.meeting_point}
-                            </div>
-                          </div>
-                          <span className="badge badge-accent-light">{s.group_name}</span>
-                        </div>
-                      ))}
-                      {upcomingPaidEvents.slice(0, 3).map((ev) => (
-                        <div
-                          key={`ev-${ev.id}`}
-                          className="flex-between"
-                          style={{ fontSize: '0.85rem', padding: '6px 0', borderBottom: '1px dashed var(--border-light)' }}
-                        >
-                          <div>
-                            <strong>{ev.title}</strong>
-                            <div className="text-muted-light font-mono" style={{ fontSize: '0.75rem' }}>
-                              {ev.start_date} - {ev.location}
-                            </div>
-                          </div>
-                          <span className="badge badge-neutral-light font-mono">
-                            {ev.price_member_cents > 0 ? formatEuros(ev.price_member_cents) : 'Gratuit'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
 
@@ -1795,239 +1845,598 @@ export default function AdminCockpit() {
       })()}
 
       {/* TAB: PRICING & SETTINGS */}
-      {activeTab === 'pricing' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          <div>
-            <h2 className="display-md">Formules, Tarifs des Cours &amp; Réglages</h2>
-            <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
-              Créez, modifiez ou supprimez les formules annuelles, et gérez les paramètres Stripe et la saison.
-            </p>
+      {activeTab === 'finance' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h2 className="display-md" style={{ fontSize: '1.22rem' }}>
+                Finances, Tarifs &amp; Aides
+              </h2>
+              <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
+                Cotisations par groupe, codes promo / Pass’Sport, frais Stripe et export comptable.
+              </p>
+            </div>
+            <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              {[
+                { id: 'groups', label: `Groupes & Cotisations (${pricingGroups.length})` },
+                { id: 'promos', label: `Pass'Sport & Codes Promo (${promos.length})` },
+                { id: 'stripe', label: 'Stripe & Exports' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setFinanceSubTab(st.id)}
+                  className={`btn btn-sm ${financeSubTab === st.id ? 'btn-dark' : 'btn-outline-light'}`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Create New Course Group */}
-          <form onSubmit={handleCreateCourseGroup} className="card card-offwhite">
-            <h3 className="display-md mb-2" style={{ fontSize: '1.1rem' }}>
-              Nouvelle formule / groupe de cours
-            </h3>
-            <div className="grid grid-4" style={{ gap: 12 }}>
-              <label className="field">
-                <span className="field-label">Nom de la formule</span>
-                <input
-                  className="input"
-                  required
-                  placeholder="Ex: Adultes Confirmés"
-                  value={newGroupForm.name}
-                  onChange={(e) => setNewGroupForm((p) => ({ ...p, name: e.target.value }))}
-                />
-              </label>
-              <label className="field">
-                <span className="field-label">Tranche d’âge</span>
-                <select
-                  className="select"
-                  value={newGroupForm.age_category}
-                  onChange={(e) => setNewGroupForm((p) => ({ ...p, age_category: e.target.value }))}
-                >
-                  <option value="10-14">10-14 ans</option>
-                  <option value="15+">+15 ans</option>
-                  <option value="all">Tous âges (all)</option>
-                </select>
-              </label>
-              <label className="field">
-                <span className="field-label">Niveau</span>
-                <select
-                  className="select"
-                  value={newGroupForm.level}
-                  onChange={(e) => setNewGroupForm((p) => ({ ...p, level: e.target.value }))}
-                >
-                  <option value="debutant">Débutant</option>
-                  <option value="avance">Avancé</option>
-                  <option value="tous">Tous niveaux</option>
-                </select>
-              </label>
-              <label className="field">
-                <span className="field-label">Tarif annuel (€)</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  required
-                  className="input font-mono"
-                  value={newGroupForm.priceEuros}
-                  onChange={(e) => setNewGroupForm((p) => ({ ...p, priceEuros: e.target.value }))}
-                />
-              </label>
-            </div>
-            <label className="field mt-2">
-              <span className="field-label">Description publique</span>
-              <input
-                className="input"
-                placeholder="Créneaux, objectifs, public visé..."
-                value={newGroupForm.description}
-                onChange={(e) => setNewGroupForm((p) => ({ ...p, description: e.target.value }))}
-              />
-            </label>
-            <div className="mt-2">
-              <button type="submit" disabled={creatingGroup} className="btn btn-primary btn-sm">
-                <Plus size={14} />
-                <span>{creatingGroup ? 'Création...' : 'Créer la formule'}</span>
-              </button>
-            </div>
-          </form>
-
-          <div className="grid grid-2">
-            {pricingGroups.map((g) => {
-              const draft = groupDrafts[g.id] || {
-                name: g.name,
-                age_category: g.age_category || 'all',
-                level: g.level || 'tous',
-                priceEuros: ((Number(g.annual_price_cents) || 0) / 100).toFixed(2),
-                description: g.description || '',
-              };
-
-  return (
-                <div key={g.id} className="card">
-                  <div className="flex-between mb-2">
-                    <span className="badge badge-accent-light font-mono">
-                      {draft.age_category} / {draft.level}
-                    </span>
-                    <span className="font-mono text-muted-light" style={{ fontSize: '0.78rem' }}>
-                      ID #{g.id} ({g.slug})
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <label className="field">
-                      <span className="field-label">Nom du groupe</span>
-                      <input
-                        className="input"
-                        value={draft.name}
-                        onChange={(e) =>
-                          setGroupDrafts((prev) => ({
-                            ...prev,
-                            [g.id]: { ...draft, name: e.target.value },
-                          }))
-                        }
-                      />
-                    </label>
-                    <div className="grid grid-3" style={{ gap: 10 }}>
-                      <label className="field">
-                        <span className="field-label">Âge</span>
-                        <select
-                          className="select"
-                          value={draft.age_category}
-                          onChange={(e) =>
-                            setGroupDrafts((prev) => ({
-                              ...prev,
-                              [g.id]: { ...draft, age_category: e.target.value },
-                            }))
-                          }
-                        >
-                          <option value="10-14">10-14</option>
-                          <option value="15+">15+</option>
-                          <option value="all">all</option>
-                        </select>
-                      </label>
-                      <label className="field">
-                        <span className="field-label">Niveau</span>
-                        <select
-                          className="select"
-                          value={draft.level}
-                          onChange={(e) =>
-                            setGroupDrafts((prev) => ({
-                              ...prev,
-                              [g.id]: { ...draft, level: e.target.value },
-                            }))
-                          }
-                        >
-                          <option value="debutant">debutant</option>
-                          <option value="avance">avance</option>
-                          <option value="tous">tous</option>
-                        </select>
-                      </label>
-                      <label className="field">
-                        <span className="field-label">Tarif (€)</span>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          className="input font-mono"
-                          value={draft.priceEuros}
-                          onChange={(e) =>
-                            setGroupDrafts((prev) => ({
-                              ...prev,
-                              [g.id]: { ...draft, priceEuros: e.target.value },
-                            }))
-                          }
-                        />
-                      </label>
-                    </div>
-                    <label className="field">
-                      <span className="field-label">Description publique</span>
-                      <textarea
-                        rows={2}
-                        className="textarea"
-                        value={draft.description}
-                        onChange={(e) =>
-                          setGroupDrafts((prev) => ({
-                            ...prev,
-                            [g.id]: { ...draft, description: e.target.value },
-                          }))
-                        }
-                      />
-                    </label>
-                    <div className="flex-between">
-                      <button
-                        type="button"
-                        disabled={savingGroupId === g.id}
-                        onClick={() => handleSaveCourseGroup(g.id)}
-                        className="btn btn-primary btn-sm"
-                      >
-                        <Save size={14} />
-                        <span>{savingGroupId === g.id ? 'Enregistrement...' : 'Enregistrer'}</span>
-                      </button>
-                      {(role === 'super_admin' || role === 'tresoriere') && (
-                        <button
-                          type="button"
-                          disabled={deletingGroupId === g.id}
-                          onClick={() => handleDeleteCourseGroup(g.id)}
-                          className="btn btn-outline-light btn-sm"
-                          style={{ color: 'var(--status-danger)' }}
-                        >
-                          <Trash2 size={14} />
-                          <span>{deletingGroupId === g.id ? 'Suppression...' : 'Supprimer'}</span>
-                        </button>
-                      )}
+          {financeSubTab === 'groups' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {(role === 'super_admin' || role === 'tresoriere') && (
+                <div className="card card-offwhite flex-between" style={{ flexWrap: 'wrap', gap: 12, padding: '14px 18px' }}>
+                  <div>
+                    <strong style={{ fontSize: '0.96rem' }}>Saison Active</strong>
+                    <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
+                      Saison affichée pour les inscriptions et adhésions.
                     </div>
                   </div>
+                  <form onSubmit={handleSaveSeason} className="flex-row" style={{ gap: 10 }}>
+                    <input
+                      className="input font-mono"
+                      style={{ maxWidth: 160 }}
+                      value={seasonDraft}
+                      onChange={(e) => setSeasonDraft(e.target.value)}
+                      placeholder="2026-2027"
+                      required
+                    />
+                    <button type="submit" disabled={savingSettings} className="btn btn-dark btn-sm">
+                      <Save size={14} />
+                      <span>{savingSettings ? 'Enregistrement...' : 'Mettre à jour'}</span>
+                    </button>
+                  </form>
                 </div>
-              );
-            })}
-          </div>
+              )}
 
-          {(role === 'super_admin' || role === 'tresoriere') && (
-            <div className="grid grid-2">
-              <div className="card">
-                <h3 className="display-md mb-2" style={{ fontSize: '1.15rem' }}>
-                  Saison Active
+              {/* Create New Course Group */}
+              <form onSubmit={handleCreateCourseGroup} className="card card-offwhite">
+                <h3 className="display-md mb-2" style={{ fontSize: '1.05rem' }}>
+                  Nouvelle formule / groupe de cours
                 </h3>
-                <form onSubmit={handleSaveSeason} className="flex-row" style={{ gap: 10 }}>
+                <div className="grid grid-4" style={{ gap: 12 }}>
+                  <label className="field">
+                    <span className="field-label">Nom de la formule</span>
+                    <input
+                      className="input"
+                      required
+                      placeholder="Ex: Adultes Confirmés"
+                      value={newGroupForm.name}
+                      onChange={(e) => setNewGroupForm((p) => ({ ...p, name: e.target.value }))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Tranche d’âge</span>
+                    <select
+                      className="select"
+                      value={newGroupForm.age_category}
+                      onChange={(e) => setNewGroupForm((p) => ({ ...p, age_category: e.target.value }))}
+                    >
+                      <option value="10-14">10-14 ans</option>
+                      <option value="15+">+15 ans</option>
+                      <option value="all">Tous âges (all)</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Niveau</span>
+                    <select
+                      className="select"
+                      value={newGroupForm.level}
+                      onChange={(e) => setNewGroupForm((p) => ({ ...p, level: e.target.value }))}
+                    >
+                      <option value="debutant">Débutant</option>
+                      <option value="avance">Avancé</option>
+                      <option value="tous">Tous niveaux</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Tarif annuel (€)</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      className="input font-mono"
+                      value={newGroupForm.priceEuros}
+                      onChange={(e) => setNewGroupForm((p) => ({ ...p, priceEuros: e.target.value }))}
+                    />
+                  </label>
+                </div>
+                <div className="flex-row mt-2" style={{ gap: 10, alignItems: 'flex-end' }}>
+                  <label className="field" style={{ flex: 1 }}>
+                    <span className="field-label">Description publique</span>
+                    <input
+                      className="input"
+                      placeholder="Créneaux, objectifs, public visé..."
+                      value={newGroupForm.description}
+                      onChange={(e) => setNewGroupForm((p) => ({ ...p, description: e.target.value }))}
+                    />
+                  </label>
+                  <button type="submit" disabled={creatingGroup} className="btn btn-primary btn-sm">
+                    <Plus size={14} />
+                    <span>{creatingGroup ? 'Création...' : 'Créer la formule'}</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="grid grid-2" style={{ gap: 16 }}>
+                {pricingGroups.map((g) => {
+                  const draft = groupDrafts[g.id] || {
+                    name: g.name,
+                    age_category: g.age_category || 'all',
+                    level: g.level || 'tous',
+                    priceEuros: ((Number(g.annual_price_cents) || 0) / 100).toFixed(2),
+                    description: g.description || '',
+                  };
+
+                  return (
+                    <div key={g.id} className="card" style={{ padding: 16 }}>
+                      <div className="flex-between mb-2">
+                        <span className="badge badge-accent-light font-mono">
+                          {draft.age_category} / {draft.level}
+                        </span>
+                        <span className="font-mono text-muted-light" style={{ fontSize: '0.78rem' }}>
+                          ID #{g.id} ({g.slug})
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <label className="field">
+                          <span className="field-label">Nom du groupe</span>
+                          <input
+                            className="input"
+                            value={draft.name}
+                            onChange={(e) =>
+                              setGroupDrafts((prev) => ({
+                                ...prev,
+                                [g.id]: { ...draft, name: e.target.value },
+                              }))
+                            }
+                          />
+                        </label>
+                        <div className="grid grid-3" style={{ gap: 10 }}>
+                          <label className="field">
+                            <span className="field-label">Âge</span>
+                            <select
+                              className="select"
+                              value={draft.age_category}
+                              onChange={(e) =>
+                                setGroupDrafts((prev) => ({
+                                  ...prev,
+                                  [g.id]: { ...draft, age_category: e.target.value },
+                                }))
+                              }
+                            >
+                              <option value="10-14">10-14</option>
+                              <option value="15+">15+</option>
+                              <option value="all">all</option>
+                            </select>
+                          </label>
+                          <label className="field">
+                            <span className="field-label">Niveau</span>
+                            <select
+                              className="select"
+                              value={draft.level}
+                              onChange={(e) =>
+                                setGroupDrafts((prev) => ({
+                                  ...prev,
+                                  [g.id]: { ...draft, level: e.target.value },
+                                }))
+                              }
+                            >
+                              <option value="debutant">debutant</option>
+                              <option value="avance">avance</option>
+                              <option value="tous">tous</option>
+                            </select>
+                          </label>
+                          <label className="field">
+                            <span className="field-label">Tarif (€)</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              className="input font-mono"
+                              value={draft.priceEuros}
+                              onChange={(e) =>
+                                setGroupDrafts((prev) => ({
+                                  ...prev,
+                                  [g.id]: { ...draft, priceEuros: e.target.value },
+                                }))
+                              }
+                            />
+                          </label>
+                        </div>
+                        <label className="field">
+                          <span className="field-label">Description publique</span>
+                          <textarea
+                            rows={2}
+                            className="textarea"
+                            value={draft.description}
+                            onChange={(e) =>
+                              setGroupDrafts((prev) => ({
+                                ...prev,
+                                [g.id]: { ...draft, description: e.target.value },
+                              }))
+                            }
+                          />
+                        </label>
+                        <div className="flex-between">
+                          <button
+                            type="button"
+                            disabled={savingGroupId === g.id}
+                            onClick={() => handleSaveCourseGroup(g.id)}
+                            className="btn btn-primary btn-sm"
+                          >
+                            <Save size={14} />
+                            <span>{savingGroupId === g.id ? 'Enregistrement...' : 'Enregistrer'}</span>
+                          </button>
+                          {(role === 'super_admin' || role === 'tresoriere') && (
+                            <button
+                              type="button"
+                              disabled={deletingGroupId === g.id}
+                              onClick={() => handleDeleteCourseGroup(g.id)}
+                              className="btn btn-outline-light btn-sm"
+                              style={{ color: 'var(--status-danger)' }}
+                            >
+                              <Trash2 size={14} />
+                              <span>{deletingGroupId === g.id ? 'Suppression...' : 'Supprimer'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {financeSubTab === 'promos' && (
+            <div className="grid split-admin-grid" style={{ gap: 24, alignItems: 'start' }}>
+              <form
+                onSubmit={handleCreatePromo}
+                className="card card-offwhite"
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <h3 className="display-md" style={{ fontSize: '1.1rem' }}>
+                  Nouveau code promo / Pass’Sport
+                </h3>
+                <label className="field">
+                  <span className="field-label">Code</span>
                   <input
                     className="input font-mono"
-                    style={{ maxWidth: 200 }}
-                    value={seasonDraft}
-                    onChange={(e) => setSeasonDraft(e.target.value)}
-                    placeholder="2026-2027"
                     required
+                    placeholder="PASSSPORT2026"
+                    value={promoForm.code}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, code: e.target.value }))}
                   />
-                  <button type="submit" disabled={savingSettings} className="btn btn-dark btn-sm">
-                    <Save size={14} />
-                    <span>{savingSettings ? 'Enregistrement...' : 'Mettre à jour'}</span>
-                  </button>
-                </form>
-              </div>
+                </label>
+                <label className="field">
+                  <span className="field-label">Type d’aide</span>
+                  <select
+                    className="select"
+                    value={promoForm.kind}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, kind: e.target.value }))}
+                  >
+                    <option value="promo">Code Promo</option>
+                    <option value="pass_sport">Pass’Sport</option>
+                    <option value="coup_de_pouce">Coup de Pouce Jeune</option>
+                  </select>
+                </label>
+                <div className="grid grid-2" style={{ gap: 10 }}>
+                  <label className="field">
+                    <span className="field-label">Mode</span>
+                    <select
+                      className="select"
+                      value={promoForm.discount_type}
+                      onChange={(e) =>
+                        setPromoForm((p) => ({ ...p, discount_type: e.target.value }))
+                      }
+                    >
+                      <option value="fixed">Montant (€)</option>
+                      <option value="percent">Pourcentage (%)</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">
+                      {promoForm.discount_type === 'fixed' ? 'Montant (€)' : 'Pourcentage (%)'}
+                    </span>
+                    <input
+                      type="number"
+                      min={promoForm.discount_type === 'fixed' ? 0.5 : 1}
+                      step={promoForm.discount_type === 'fixed' ? '0.5' : '1'}
+                      max={promoForm.discount_type === 'percent' ? 100 : undefined}
+                      className="input font-mono"
+                      required
+                      value={promoForm.discount_value}
+                      onChange={(e) =>
+                        setPromoForm((p) => ({ ...p, discount_value: e.target.value }))
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-2" style={{ gap: 10 }}>
+                  <label className="field">
+                    <span className="field-label">Max global</span>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input font-mono"
+                      placeholder="Illimité"
+                      value={promoForm.max_uses}
+                      onChange={(e) => setPromoForm((p) => ({ ...p, max_uses: e.target.value }))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Max / personne</span>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input font-mono"
+                      placeholder="Illimité"
+                      value={promoForm.max_uses_per_user}
+                      onChange={(e) =>
+                        setPromoForm((p) => ({ ...p, max_uses_per_user: e.target.value }))
+                      }
+                    />
+                  </label>
+                </div>
+                <label className="field">
+                  <span className="field-label">Catégorie d’âge ciblée</span>
+                  <select
+                    className="select"
+                    value={promoForm.applicable_age_category}
+                    onChange={(e) =>
+                      setPromoForm((p) => ({ ...p, applicable_age_category: e.target.value }))
+                    }
+                  >
+                    <option value="">Toutes catégories</option>
+                    <option value="10-14">10-14 ans</option>
+                    <option value="15+">15+ ans</option>
+                  </select>
+                </label>
+                {courseGroups.length > 0 && (
+                  <div className="field">
+                    <span className="field-label">Groupes ciblés (optionnel)</span>
+                    <div
+                      style={{
+                        maxHeight: 110,
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        padding: 8,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 'var(--radius)',
+                        backgroundColor: 'var(--bg-white)',
+                      }}
+                    >
+                      {courseGroups.map((g) => {
+                        const checked = promoForm.applicable_group_ids.includes(g.id);
+                        return (
+                          <label key={g.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPromoForm((p) => ({
+                                  ...p,
+                                  applicable_group_ids: checked
+                                    ? p.applicable_group_ids.filter((id) => id !== g.id)
+                                    : [...p.applicable_group_ids, g.id],
+                                }))
+                              }
+                            />
+                            <span>{g.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {events.length > 0 && (
+                  <div className="field">
+                    <span className="field-label">Événements ciblés (optionnel)</span>
+                    <div
+                      style={{
+                        maxHeight: 110,
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        padding: 8,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 'var(--radius)',
+                        backgroundColor: 'var(--bg-white)',
+                      }}
+                    >
+                      {events.map((ev) => {
+                        const checked = promoForm.applicable_event_ids.includes(ev.id);
+                        return (
+                          <label key={ev.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPromoForm((p) => ({
+                                  ...p,
+                                  applicable_event_ids: checked
+                                    ? p.applicable_event_ids.filter((id) => id !== ev.id)
+                                    : [...p.applicable_event_ids, ev.id],
+                                }))
+                              }
+                            />
+                            <span>{ev.title}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {members.length > 0 && (
+                  <div className="field">
+                    <span className="field-label">Membres ciblés (optionnel)</span>
+                    <div
+                      style={{
+                        maxHeight: 110,
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        padding: 8,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 'var(--radius)',
+                        backgroundColor: 'var(--bg-white)',
+                      }}
+                    >
+                      {members.map((m) => {
+                        const checked = promoForm.applicable_user_ids.includes(m.id);
+                        return (
+                          <label key={m.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPromoForm((p) => ({
+                                  ...p,
+                                  applicable_user_ids: checked
+                                    ? p.applicable_user_ids.filter((id) => id !== m.id)
+                                    : [...p.applicable_user_ids, m.id],
+                                }))
+                              }
+                            />
+                            <span>
+                              {m.first_name} {m.last_name} ({m.email})
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div className="grid grid-2" style={{ gap: 10 }}>
+                  <label className="field">
+                    <span className="field-label">Valide du</span>
+                    <input
+                      type="date"
+                      className="input font-mono"
+                      value={promoForm.valid_from}
+                      onChange={(e) => setPromoForm((p) => ({ ...p, valid_from: e.target.value }))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Expire le</span>
+                    <input
+                      type="date"
+                      className="input font-mono"
+                      value={promoForm.expires_at}
+                      onChange={(e) => setPromoForm((p) => ({ ...p, expires_at: e.target.value }))}
+                    />
+                  </label>
+                </div>
+                <label className="flex-row" style={{ gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={promoForm.active}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, active: e.target.checked }))}
+                  />
+                  <span style={{ fontSize: '0.88rem', fontWeight: 600 }}>Code actif immédiatement</span>
+                </label>
+                <button type="submit" className="btn btn-primary">
+                  <Plus size={15} />
+                  <span>Créer le code</span>
+                </button>
+              </form>
 
-              <div className="card">
-                <h3 className="display-md mb-2" style={{ fontSize: '1.15rem' }}>
-                  Frais Stripe &amp; Export Comptable
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Code</th>
+                      <th>Type</th>
+                      <th>Réduction</th>
+                      <th>Validité</th>
+                      <th>Utilisations</th>
+                      <th>Statut</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {promos.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="text-muted-light" style={{ textAlign: 'center', padding: 20 }}>
+                          Aucun code promo configuré.
+                        </td>
+                      </tr>
+                    ) : (
+                      promos.map((pr) => (
+                        <tr key={pr.id}>
+                          <td className="font-mono">
+                            <strong>{pr.code}</strong>
+                          </td>
+                          <td>{pr.kind}</td>
+                          <td className="font-mono">
+                            {pr.discount_type === 'percent'
+                              ? `${pr.discount_value} %`
+                              : formatEuros(pr.discount_value)}
+                          </td>
+                          <td className="font-mono" style={{ fontSize: '0.78rem' }}>
+                            {pr.valid_from || pr.expires_at
+                              ? `${pr.valid_from ? pr.valid_from.slice(0, 10) : '...'} -> ${
+                                  pr.expires_at ? pr.expires_at.slice(0, 10) : '...'
+                                }`
+                              : 'Permanente'}
+                          </td>
+                          <td className="font-mono">
+                            {pr.uses_count} / {pr.max_uses ?? '∞'}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePromo(pr)}
+                              className={`btn btn-sm ${
+                                pr.active ? 'btn-dark' : 'btn-outline-light'
+                              }`}
+                            >
+                              {pr.active ? 'Actif' : 'Inactif'}
+                            </button>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePromo(pr.id)}
+                              className="btn btn-sm btn-outline-light"
+                              style={{ color: 'var(--status-danger)' }}
+                              title="Supprimer le code promo"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {financeSubTab === 'stripe' && (
+            <div className="grid grid-2" style={{ gap: 20 }}>
+              <div className="card card-offwhite">
+                <h3 className="display-md mb-2" style={{ fontSize: '1.12rem' }}>
+                  Frais Stripe
                 </h3>
                 <p className="text-muted-light" style={{ fontSize: '0.9rem' }}>
                   Statut actuel :{' '}
@@ -2037,17 +2446,32 @@ export default function AdminCockpit() {
                       : 'Absorbés par l’association'}
                   </strong>
                 </p>
-                <div className="flex-row mt-2">
-                  <button type="button" onClick={handleToggleStripeFees} className="btn btn-dark btn-sm">
+                {role === 'super_admin' || role === 'tresoriere' ? (
+                  <button type="button" onClick={handleToggleStripeFees} className="btn btn-dark btn-sm mt-2">
                     {adminSettings.stripe_pass_fees
                       ? 'Absorber les frais Stripe'
                       : 'Répercuter les frais Stripe'}
                   </button>
-                  <a href="/api/admin/finance/export" className="btn btn-outline-light btn-sm">
+                ) : (
+                  <span className="badge badge-neutral-light mt-2">Réservé Super Admin / Trésorière</span>
+                )}
+              </div>
+
+              <div className="card card-offwhite">
+                <h3 className="display-md mb-2" style={{ fontSize: '1.12rem' }}>
+                  Export Comptable CSV
+                </h3>
+                <p className="text-muted-light" style={{ fontSize: '0.9rem' }}>
+                  Télécharge le grand livre des paiements (adhésions, boutique, événements).
+                </p>
+                {role === 'super_admin' || role === 'tresoriere' ? (
+                  <a href="/api/admin/finance/export" className="btn btn-primary btn-sm mt-2">
                     <Download size={14} />
-                    <span>Export CSV Comptable</span>
+                    <span>Exporter le CSV comptable</span>
                   </a>
-                </div>
+                ) : (
+                  <span className="badge badge-neutral-light mt-2">Réservé Super Admin / Trésorière</span>
+                )}
               </div>
             </div>
           )}
@@ -2055,35 +2479,82 @@ export default function AdminCockpit() {
       )}
 
           {/* TAB: MEMBERS & ROLES (Cazalia-inspired Directory + Modal Member Sheet) */}
-          {activeTab === 'members' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-                  <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
-                    <div>
-                      <h2 className="display-md" style={{ fontSize: '1.22rem' }}>
-                        Membres &amp; Rôles ({members.length})
-                      </h2>
-                      <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
-                        Annuaire triable par groupe, âge et rôle. Cliquez sur un membre pour ouvrir sa fiche complète.
-                      </p>
-                    </div>
+          {/* TAB: ADHERENTS & DOSSIERS */}
+          {activeTab === 'members' && (() => {
+            const pendingDocsCount = dossiers.filter((d) => d.status === 'pending_docs').length;
+            const filteredDossiers = dossierFilter
+              ? dossiers.filter((d) => d.status === dossierFilter)
+              : dossiers;
+            const activeDossier =
+              filteredDossiers.find((d) => d.id === selectedDossierId) || filteredDossiers[0] || null;
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+                  <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
                     <button
                       type="button"
-                      className="btn btn-primary"
-                      onClick={() => {
-                        setManualForm({
-                          user_id: members[0] ? String(members[0].id) : '',
-                          group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
-                          promo_code: '',
-                        });
-                        setManualResult(null);
-                        setCopiedCheckout(false);
-                        setManualModalOpen(true);
-                      }}
+                      onClick={() => setMembersSubTab('directory')}
+                      className={`btn btn-sm ${membersSubTab === 'directory' ? 'btn-dark' : 'btn-outline-light'}`}
                     >
-                      <Plus size={15} />
-                      <span>Créer une adhésion manuelle</span>
+                      <Users size={14} />
+                      <span>Annuaire Membres ({members.length})</span>
                     </button>
+                    {['super_admin', 'secretaire'].includes(role) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMembersSubTab('dossiers');
+                          if (dossiers.length === 0) {
+                            loadTabData('members');
+                          }
+                        }}
+                        className={`btn btn-sm ${membersSubTab === 'dossiers' ? 'btn-dark' : 'btn-outline-light'}`}
+                      >
+                        <FileCheck2 size={14} />
+                        <span>File de validation Dossiers</span>
+                        {pendingDocsCount > 0 && (
+                          <span
+                            className="badge badge-warning font-mono"
+                            style={{ marginLeft: 4, padding: '1px 6px', fontSize: '0.72rem' }}
+                          >
+                            {pendingDocsCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
                   </div>
+                </div>
+
+                {membersSubTab === 'directory' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                    <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+                      <div>
+                        <h2 className="display-md" style={{ fontSize: '1.22rem' }}>
+                          Membres &amp; Rôles ({members.length})
+                        </h2>
+                        <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
+                          Annuaire triable par groupe, âge et rôle. Cliquez sur un membre pour ouvrir sa fiche complète.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => {
+                          setManualForm({
+                            user_id: members[0] ? String(members[0].id) : '',
+                            group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
+                            promo_code: '',
+                          });
+                          setManualResult(null);
+                          setCopiedCheckout(false);
+                          setManualModalOpen(true);
+                        }}
+                      >
+                        <Plus size={15} />
+                        <span>Créer une adhésion manuelle</span>
+                      </button>
+                    </div>
 
                   {/* KPIs cliquables */}
                   <div className="grid grid-4" style={{ gap: 12 }}>
@@ -2622,140 +3093,244 @@ export default function AdminCockpit() {
                   </div>
                 </div>
               )}
-            </div>
-          )}
+                  </div>
+                )}
 
-          {/* TAB: DOSSIERS REVIEW */}
-          {activeTab === 'dossiers' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div className="flex-row">
-                {['', 'pending_docs', 'pending_payment', 'active', 'rejected'].map((st) => (
-                  <button
-                    key={st || 'all'}
-                    type="button"
-                    onClick={() => setDossierFilter(st)}
-                    className={`btn btn-sm ${dossierFilter === st ? 'btn-dark' : 'btn-outline-light'}`}
-                  >
-                    {st || 'Tous'}
-                  </button>
-                ))}
-              </div>
-
-              {dossiers.length === 0 ? (
-                <div className="card card-offwhite">Aucun dossier correspondant.</div>
-              ) : (
-                dossiers.map((d) => (
-                  <div key={d.id} className="card card-offwhite">
-                    <div className="flex-between">
-                      <div>
-                        <div className="flex-row">
-                          <span className="badge badge-neutral-light font-mono">Dossier #{d.id}</span>
-                          <span className="badge badge-accent-light font-mono">{d.status}</span>
-                        </div>
-                        <h3 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
-                          {d.minor_first_name
-                            ? `${d.minor_first_name} ${d.minor_last_name} (Mineur de ${d.user_first_name} ${d.user_last_name})`
-                            : `${d.user_first_name} ${d.user_last_name}`}
-                        </h3>
-                        <div className="text-muted-light" style={{ fontSize: '0.88rem' }}>
-                          {d.group_name} • {d.user_email} • Net : {formatEuros(d.final_price_cents)}
-                        </div>
+                {membersSubTab === 'dossiers' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                      <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                        {[
+                          { id: '', label: `Tous (${dossiers.length})` },
+                          { id: 'pending_docs', label: `À valider (${pendingDocsCount})` },
+                          { id: 'pending_payment', label: 'Attente paiement' },
+                          { id: 'active', label: 'Actifs' },
+                          { id: 'rejected', label: 'Refusés' },
+                        ].map((st) => (
+                          <button
+                            key={st.id || 'all'}
+                            type="button"
+                            onClick={() => setDossierFilter(st.id)}
+                            className={`btn btn-sm ${dossierFilter === st.id ? 'btn-dark' : 'btn-outline-light'}`}
+                          >
+                            {st.label}
+                          </button>
+                        ))}
                       </div>
-
-                      <div className="flex-row">
-                        <input
-                          type="text"
-                          className="input"
-                          style={{ width: 210, padding: '7px 10px' }}
-                          placeholder="Motif / note dossier..."
-                          value={reviewNotes[`dos-${d.id}`] || ''}
-                          onChange={(e) =>
-                            setReviewNotes((p) => ({ ...p, [`dos-${d.id}`]: e.target.value }))
-                          }
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleReviewDossier(d.id, 'approved')}
-                          className="btn btn-sm btn-primary"
-                        >
-                          Valider dossier
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewDossier(d.id, 'rejected')}
-                          className="btn btn-sm btn-outline-light"
-                          style={{ color: '#DC2626' }}
-                        >
-                          Refuser
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => loadTabData('members')}
+                        className="btn btn-sm btn-outline-light"
+                      >
+                        <RefreshCw size={13} />
+                        <span>Actualiser</span>
+                      </button>
                     </div>
 
-                    <div className="grid grid-2 mt-3" style={{ gap: 10 }}>
-                      {(d.documents || []).map((doc) => (
-                        <div key={doc.id} className="card card-light" style={{ padding: 12 }}>
-                          <div className="flex-between">
-                            <strong className="font-mono" style={{ fontSize: '0.82rem' }}>
-                              {doc.doc_type}
-                            </strong>
-                            <span
-                              className={`badge ${
-                                doc.status === 'approved'
-                                  ? 'badge-success'
-                                  : doc.status === 'rejected'
-                                  ? 'badge-danger'
-                                  : 'badge-warning'
-                              }`}
+                    {filteredDossiers.length === 0 ? (
+                      <div className="card card-offwhite">Aucun dossier correspondant.</div>
+                    ) : (
+                      <div className="grid split-admin-grid" style={{ gap: 16, alignItems: 'start' }}>
+                        {/* Left column: filterable dossier list */}
+                        <div
+                          className="card card-offwhite"
+                          style={{
+                            padding: 10,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                            maxHeight: '72vh',
+                            overflowY: 'auto',
+                          }}
+                        >
+                          {filteredDossiers.map((d) => {
+                            const isSelected = activeDossier?.id === d.id;
+                            const docsCount = (d.documents || []).length;
+                            const pendingPieces = (d.documents || []).filter((doc) => doc.status === 'pending').length;
+                            return (
+                              <button
+                                key={d.id}
+                                type="button"
+                                onClick={() => setSelectedDossierId(d.id)}
+                                className="card card-light"
+                                style={{
+                                  padding: '10px 12px',
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                  borderColor: isSelected ? 'var(--accent)' : 'var(--border-light)',
+                                  boxShadow: isSelected ? '0 0 0 1px var(--accent)' : 'none',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 4,
+                                }}
+                              >
+                                <div className="flex-between" style={{ gap: 6 }}>
+                                  <span className="font-mono text-muted-light" style={{ fontSize: '0.74rem' }}>
+                                    #{d.id}
+                                  </span>
+                                  <span
+                                    className={`badge font-mono ${
+                                      d.status === 'active'
+                                        ? 'badge-success'
+                                        : d.status === 'rejected'
+                                        ? 'badge-danger'
+                                        : d.status === 'pending_docs'
+                                        ? 'badge-warning'
+                                        : 'badge-accent-light'
+                                    }`}
+                                    style={{ fontSize: '0.7rem' }}
+                                  >
+                                    {d.status}
+                                  </span>
+                                </div>
+                                <strong style={{ fontSize: '0.92rem' }}>
+                                  {d.minor_first_name
+                                    ? `${d.minor_first_name} ${d.minor_last_name} (Mineur)`
+                                    : `${d.user_first_name} ${d.user_last_name}`}
+                                </strong>
+                                <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                                  {d.group_name} • {formatEuros(d.final_price_cents)}
+                                </div>
+                                <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                                  {docsCount} pièce(s){pendingPieces > 0 ? ` • ${pendingPieces} en attente` : ''}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Right column: selected dossier control panel */}
+                        {activeDossier && (
+                          <div
+                            className="card card-offwhite"
+                            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+                          >
+                            <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                              <div>
+                                <div className="flex-row" style={{ gap: 6 }}>
+                                  <span className="badge badge-neutral-light font-mono">Dossier #{activeDossier.id}</span>
+                                  <span className="badge badge-accent-light font-mono">{activeDossier.status}</span>
+                                </div>
+                                <h3 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
+                                  {activeDossier.minor_first_name
+                                    ? `${activeDossier.minor_first_name} ${activeDossier.minor_last_name} (Mineur de ${activeDossier.user_first_name} ${activeDossier.user_last_name})`
+                                    : `${activeDossier.user_first_name} ${activeDossier.user_last_name}`}
+                                </h3>
+                                <div className="text-muted-light" style={{ fontSize: '0.86rem' }}>
+                                  {activeDossier.group_name} • {activeDossier.user_email} • Net :{' '}
+                                  {formatEuros(activeDossier.final_price_cents)}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div
+                              className="card card-light"
+                              style={{ padding: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}
                             >
-                              {doc.status}
-                            </span>
-                          </div>
-                          <div className="flex-between mt-2">
-                            <a
-                              href={doc.file_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn btn-sm btn-outline-light"
-                            >
-                              <ExternalLink size={13} />
-                              <span>{doc.original_name}</span>
-                            </a>
-                            <div className="flex-row" style={{ gap: 6 }}>
+                              <input
+                                type="text"
+                                className="input"
+                                style={{ flex: 1, minWidth: 200, padding: '7px 10px' }}
+                                placeholder="Motif / note dossier..."
+                                value={reviewNotes[`dos-${activeDossier.id}`] || ''}
+                                onChange={(e) =>
+                                  setReviewNotes((p) => ({ ...p, [`dos-${activeDossier.id}`]: e.target.value }))
+                                }
+                              />
                               <button
                                 type="button"
-                                onClick={() => handleReviewDoc(d.id, doc.id, 'approved')}
-                                className="btn btn-sm btn-dark"
+                                onClick={() => handleReviewDossier(activeDossier.id, 'approved')}
+                                className="btn btn-sm btn-primary"
                               >
-                                OK
+                                <CheckCircle2 size={14} />
+                                <span>Valider dossier</span>
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleReviewDoc(d.id, doc.id, 'rejected')}
+                                onClick={() => handleReviewDossier(activeDossier.id, 'rejected')}
                                 className="btn btn-sm btn-outline-light"
                                 style={{ color: '#DC2626' }}
                               >
-                                Refus
+                                <X size={14} />
+                                <span>Refuser</span>
                               </button>
                             </div>
+
+                            <div className="grid grid-2" style={{ gap: 10 }}>
+                              {(activeDossier.documents || []).length === 0 ? (
+                                <div className="text-muted-light" style={{ fontSize: '0.86rem' }}>
+                                  Aucune pièce déposée sur ce dossier.
+                                </div>
+                              ) : (
+                                (activeDossier.documents || []).map((doc) => (
+                                  <div key={doc.id} className="card card-light" style={{ padding: 12 }}>
+                                    <div className="flex-between">
+                                      <strong className="font-mono" style={{ fontSize: '0.82rem' }}>
+                                        {doc.doc_type}
+                                      </strong>
+                                      <span
+                                        className={`badge ${
+                                          doc.status === 'approved'
+                                            ? 'badge-success'
+                                            : doc.status === 'rejected'
+                                            ? 'badge-danger'
+                                            : 'badge-warning'
+                                        }`}
+                                      >
+                                        {doc.status}
+                                      </span>
+                                    </div>
+                                    <div className="flex-between mt-2" style={{ gap: 6, flexWrap: 'wrap' }}>
+                                      <a
+                                        href={doc.file_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="btn btn-sm btn-outline-light"
+                                      >
+                                        <ExternalLink size={13} />
+                                        <span>{doc.original_name}</span>
+                                      </a>
+                                      <div className="flex-row" style={{ gap: 6 }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleReviewDoc(activeDossier.id, doc.id, 'approved')}
+                                          className="btn btn-sm btn-dark"
+                                        >
+                                          OK
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleReviewDoc(activeDossier.id, doc.id, 'rejected')}
+                                          className="btn btn-sm btn-outline-light"
+                                          style={{ color: '#DC2626' }}
+                                        >
+                                          Refus
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <input
+                                      type="text"
+                                      className="input mt-2"
+                                      style={{ padding: '6px 10px', fontSize: '0.82rem' }}
+                                      placeholder="Note sur cette pièce (optionnel)..."
+                                      value={reviewNotes[`doc-${doc.id}`] ?? doc.review_note ?? ''}
+                                      onChange={(e) =>
+                                        setReviewNotes((p) => ({ ...p, [`doc-${doc.id}`]: e.target.value }))
+                                      }
+                                    />
+                                  </div>
+                                ))
+                              )}
+                            </div>
                           </div>
-                          <input
-                            type="text"
-                            className="input mt-2"
-                            style={{ padding: '6px 10px', fontSize: '0.82rem' }}
-                            placeholder="Note sur cette pièce (optionnel)..."
-                            value={reviewNotes[`doc-${doc.id}`] ?? doc.review_note ?? ''}
-                            onChange={(e) =>
-                              setReviewNotes((p) => ({ ...p, [`doc-${doc.id}`]: e.target.value }))
-                            }
-                          />
-                        </div>
-                      ))}
-                    </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                ))
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            );
+          })()}
 
           {/* TAB: CALENDRIER & ÉVÉNEMENTS */}
           {activeTab === 'calendar' && (
@@ -3276,664 +3851,445 @@ export default function AdminCockpit() {
           )}
 
           {/* TAB: SHOP & ORDERS */}
-          {activeTab === 'shop' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-              <div className="grid split-admin-grid" style={{ gap: 24, alignItems: 'start' }}>
-                <form
-                  onSubmit={handleCreateProduct}
-                  className="card card-offwhite"
-                  style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-                >
-                  <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
-                    Ajouter un produit
-                  </h2>
-                  <label className="field">
-                    <span className="field-label">Nom du produit</span>
-                    <input
-                      className="input"
-                      required
-                      value={productForm.name}
-                      onChange={(e) => setProductForm((p) => ({ ...p, name: e.target.value }))}
-                    />
-                  </label>
-                  <div className="grid grid-2" style={{ gap: 10 }}>
-                    <label className="field">
-                      <span className="field-label">Catégorie</span>
-                      <select
-                        className="select"
-                        value={productForm.category}
-                        onChange={(e) => setProductForm((p) => ({ ...p, category: e.target.value }))}
-                      >
-                        <option value="textile">Textile</option>
-                        <option value="accessoire">Accessoire</option>
-                      </select>
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Prix (€)</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.5"
-                        className="input"
-                        required
-                        value={productForm.price_eur}
-                        onChange={(e) => setProductForm((p) => ({ ...p, price_eur: e.target.value }))}
-                      />
-                    </label>
+          {activeTab === 'shop' && (() => {
+            const toPrepareCount = orders.filter((o) => o.status === 'paid').length;
+            const readyPickupCount = orders.filter((o) => o.status === 'ready_pickup').length;
+            const filteredOrders =
+              orderStatusFilter === 'all'
+                ? orders
+                : orders.filter((o) => o.status === orderStatusFilter);
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+                  <div>
+                    <h2 className="display-md" style={{ fontSize: '1.22rem' }}>
+                      Boutique &amp; Commandes
+                    </h2>
+                    <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
+                      Suivi des commandes adhérents et gestion du catalogue / stocks.
+                    </p>
                   </div>
-                  <div className="grid grid-2" style={{ gap: 10 }}>
-                    <label className="field">
-                      <span className="field-label">Variante initiale</span>
-                      <input
-                        className="input"
-                        required
-                        value={productForm.variant_label}
-                        onChange={(e) =>
-                          setProductForm((p) => ({ ...p, variant_label: e.target.value }))
-                        }
-                      />
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Stock</span>
-                      <input
-                        type="number"
-                        min={0}
-                        className="input"
-                        required
-                        value={productForm.variant_stock}
-                        onChange={(e) =>
-                          setProductForm((p) => ({ ...p, variant_stock: e.target.value }))
-                        }
-                      />
-                    </label>
+                  <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => setShopSubTab('orders')}
+                      className={`btn btn-sm ${shopSubTab === 'orders' ? 'btn-dark' : 'btn-outline-light'}`}
+                    >
+                      Commandes à traiter ({toPrepareCount + readyPickupCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShopSubTab('catalog')}
+                      className={`btn btn-sm ${shopSubTab === 'catalog' ? 'btn-dark' : 'btn-outline-light'}`}
+                    >
+                      Catalogue &amp; Stocks ({products.length})
+                    </button>
                   </div>
-                  <div className="field">
-                    <span className="field-label">Photo témoin (URL ou Upload)</span>
-                    <div className="flex-row" style={{ gap: 8 }}>
-                      <input
-                        className="input font-mono"
-                        placeholder="/api/public/media/... ou /assets/..."
-                        value={productForm.image_url}
-                        onChange={(e) =>
-                          setProductForm((p) => ({ ...p, image_url: e.target.value }))
-                        }
-                      />
-                      <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                        <Upload size={14} />
-                        <span>{uploadingMedia ? '...' : 'Upload'}</span>
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          style={{ display: 'none' }}
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            const url = await uploadMediaFile(file);
-                            if (url) setProductForm((p) => ({ ...p, image_url: url }));
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
-                    </div>
-                    {productForm.image_url && (
-                      <div
-                        className="mt-1"
+                </div>
+
+                {shopSubTab === 'orders' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    {/* 3 KPIs banner */}
+                    <div className="grid grid-3" style={{ gap: 12 }}>
+                      <button
+                        type="button"
+                        onClick={() => setOrderStatusFilter('paid')}
+                        className="card card-offwhite"
                         style={{
-                          height: 84,
-                          borderRadius: 'var(--radius)',
-                          overflow: 'hidden',
-                          border: '1px solid var(--border-light)',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          borderColor: orderStatusFilter === 'paid' ? 'var(--accent)' : undefined,
                         }}
                       >
-                        <img
-                          src={productForm.image_url}
-                          alt="Aperçu produit"
-                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <button type="submit" className="btn btn-primary">
-                    <Plus size={15} />
-                    <span>Créer le produit</span>
-                  </button>
-                </form>
-
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Commande</th>
-                        <th>Membre</th>
-                        <th>Total</th>
-                        <th>Statut retrait</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {orders.map((ord) => (
-                        <tr key={ord.id}>
-                          <td className="font-mono">#{ord.id}</td>
-                          <td>
-                            {ord.user_first_name} {ord.user_last_name}
-                          </td>
-                          <td className="font-mono">{formatEuros(ord.final_cents)}</td>
-                          <td>
-                            <select
-                              className="select"
-                              style={{ padding: '6px 10px' }}
-                              value={ord.status}
-                              onChange={(e) => handleOrderStatus(ord.id, e.target.value)}
-                            >
-                              <option value="pending_payment">pending_payment</option>
-                              <option value="paid">paid</option>
-                              <option value="ready_pickup">ready_pickup</option>
-                              <option value="picked_up">picked_up</option>
-                              <option value="cancelled">cancelled</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="card card-offwhite">
-                <h3 className="display-md mb-2" style={{ fontSize: '1.1rem' }}>
-                  Stocks Catalogue ({products.length} produits)
-                </h3>
-                <div className="grid grid-3">
-                  {products.map((p) => (
-                    <div key={p.id} className="card card-light" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                        {p.image_url ? (
-                          <img
-                            src={p.image_url}
-                            alt={p.name}
-                            style={{
-                              width: 52,
-                              height: 52,
-                              objectFit: 'cover',
-                              borderRadius: 'var(--radius)',
-                              border: '1px solid var(--border-light)',
-                              flexShrink: 0,
-                            }}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              width: 52,
-                              height: 52,
-                              borderRadius: 'var(--radius)',
-                              border: '1px solid var(--border-light)',
-                              backgroundColor: 'var(--bg-offwhite)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <ShoppingBag size={18} className="text-muted-light" />
-                          </div>
-                        )}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div className="flex-between" style={{ gap: 6 }}>
-                            <strong style={{ fontSize: '0.95rem' }}>{p.name}</strong>
-                            <span className="font-mono" style={{ fontWeight: 700 }}>{formatEuros(p.price_cents)}</span>
-                          </div>
-                          <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                            {p.category} {Number(p.active) === 0 ? '• Inactif' : ''}
-                          </div>
+                        <div className="text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                          À préparer
                         </div>
-                      </div>
-                      <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                        {(p.variants || []).map((v) => (
-                          <span
-                            key={v.id}
-                            className={`badge font-mono ${
-                              v.stock <= 5 ? 'badge-warning' : 'badge-neutral-light'
-                            }`}
-                          >
-                            {v.label}: {v.stock}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="flex-row" style={{ gap: 8, marginTop: 'auto', paddingTop: 4 }}>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-light"
-                          onClick={() => openEditProductModal(p)}
-                        >
-                          <Pencil size={13} />
-                          <span>Modifier</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-light"
-                          style={{ color: 'var(--danger)' }}
-                          disabled={deletingProductId === p.id}
-                          onClick={() => handleDeleteProduct(p.id, p.name)}
-                        >
-                          <Trash2 size={13} />
-                          <span>{deletingProductId === p.id ? '...' : 'Supprimer'}</span>
-                        </button>
-                      </div>
+                        <div className="display-md" style={{ fontSize: '1.45rem', marginTop: 2 }}>
+                          {toPrepareCount}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOrderStatusFilter('ready_pickup')}
+                        className="card card-offwhite"
+                        style={{
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          borderColor: orderStatusFilter === 'ready_pickup' ? 'var(--accent)' : undefined,
+                        }}
+                      >
+                        <div className="text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                          Prêtes au retrait
+                        </div>
+                        <div className="display-md" style={{ fontSize: '1.45rem', marginTop: 2 }}>
+                          {readyPickupCount}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOrderStatusFilter('all')}
+                        className="card card-offwhite"
+                        style={{
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          borderColor: orderStatusFilter === 'all' ? 'var(--accent)' : undefined,
+                        }}
+                      >
+                        <div className="text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                          Total commandes
+                        </div>
+                        <div className="display-md" style={{ fontSize: '1.45rem', marginTop: 2 }}>
+                          {orders.length}
+                        </div>
+                      </button>
                     </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
 
-          {/* TAB: PROMOS & PASS'SPORT */}
-          {activeTab === 'promos' && (
-            <div className="grid split-admin-grid" style={{ gap: 24, alignItems: 'start' }}>
-              <form
-                onSubmit={handleCreatePromo}
-                className="card card-offwhite"
-                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-              >
-                <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
-                  Nouveau code promo
-                </h2>
-                <label className="field">
-                  <span className="field-label">Code</span>
-                  <input
-                    className="input font-mono"
-                    required
-                    placeholder="PASSSPORT2026"
-                    value={promoForm.code}
-                    onChange={(e) => setPromoForm((p) => ({ ...p, code: e.target.value }))}
-                  />
-                </label>
-                <label className="field">
-                  <span className="field-label">Type d’aide</span>
-                  <select
-                    className="select"
-                    value={promoForm.kind}
-                    onChange={(e) => setPromoForm((p) => ({ ...p, kind: e.target.value }))}
-                  >
-                    <option value="promo">Code Promo</option>
-                    <option value="pass_sport">Pass’Sport</option>
-                    <option value="coup_de_pouce">Coup de Pouce Jeune</option>
-                  </select>
-                </label>
-                <div className="grid grid-2" style={{ gap: 10 }}>
-                  <label className="field">
-                    <span className="field-label">Mode</span>
-                    <select
-                      className="select"
-                      value={promoForm.discount_type}
-                      onChange={(e) =>
-                        setPromoForm((p) => ({ ...p, discount_type: e.target.value }))
-                      }
-                    >
-                      <option value="fixed">Montant (€)</option>
-                      <option value="percent">Pourcentage (%)</option>
-                    </select>
-                  </label>
-                  <label className="field">
-                    <span className="field-label">
-                      {promoForm.discount_type === 'fixed' ? 'Montant (€)' : 'Pourcentage (%)'}
-                    </span>
-                    <input
-                      type="number"
-                      min={promoForm.discount_type === 'fixed' ? 0.5 : 1}
-                      step={promoForm.discount_type === 'fixed' ? '0.5' : '1'}
-                      max={promoForm.discount_type === 'percent' ? 100 : undefined}
-                      className="input font-mono"
-                      required
-                      value={promoForm.discount_value}
-                      onChange={(e) =>
-                        setPromoForm((p) => ({ ...p, discount_value: e.target.value }))
-                      }
-                    />
-                  </label>
-                </div>
-                <div className="grid grid-2" style={{ gap: 10 }}>
-                  <label className="field">
-                    <span className="field-label">Max global</span>
-                    <input
-                      type="number"
-                      min={1}
-                      className="input font-mono"
-                      placeholder="Illimité"
-                      value={promoForm.max_uses}
-                      onChange={(e) => setPromoForm((p) => ({ ...p, max_uses: e.target.value }))}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Max / personne</span>
-                    <input
-                      type="number"
-                      min={1}
-                      className="input font-mono"
-                      placeholder="Illimité"
-                      value={promoForm.max_uses_per_user}
-                      onChange={(e) =>
-                        setPromoForm((p) => ({ ...p, max_uses_per_user: e.target.value }))
-                      }
-                    />
-                  </label>
-                </div>
-                <label className="field">
-                  <span className="field-label">Catégorie d’âge ciblée</span>
-                  <select
-                    className="select"
-                    value={promoForm.applicable_age_category}
-                    onChange={(e) =>
-                      setPromoForm((p) => ({ ...p, applicable_age_category: e.target.value }))
-                    }
-                  >
-                    <option value="">Toutes catégories</option>
-                    <option value="10-14">10-14 ans</option>
-                    <option value="15+">15+ ans</option>
-                  </select>
-                </label>
-                {courseGroups.length > 0 && (
-                  <div className="field">
-                    <span className="field-label">Groupes ciblés (optionnel)</span>
-                    <div
-                      style={{
-                        maxHeight: 110,
-                        overflowY: 'auto',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                        padding: 8,
-                        border: '1px solid var(--border-light)',
-                        borderRadius: 'var(--radius)',
-                        backgroundColor: 'var(--bg-white)',
-                      }}
-                    >
-                      {courseGroups.map((g) => {
-                        const checked = promoForm.applicable_group_ids.includes(g.id);
-                        return (
-                          <label key={g.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setPromoForm((p) => ({
-                                  ...p,
-                                  applicable_group_ids: checked
-                                    ? p.applicable_group_ids.filter((id) => id !== g.id)
-                                    : [...p.applicable_group_ids, g.id],
-                                }))
-                              }
-                            />
-                            <span>{g.name}</span>
-                          </label>
-                        );
-                      })}
+                    {/* Status filters */}
+                    <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      {[
+                        { id: 'all', label: 'Toutes' },
+                        { id: 'paid', label: 'À préparer (paid)' },
+                        { id: 'ready_pickup', label: 'Prêtes au retrait' },
+                        { id: 'pending_payment', label: 'Attente paiement' },
+                        { id: 'picked_up', label: 'Retirées' },
+                        { id: 'cancelled', label: 'Annulées' },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setOrderStatusFilter(f.id)}
+                          className={`btn btn-sm ${
+                            orderStatusFilter === f.id ? 'btn-dark' : 'btn-outline-light'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
                     </div>
-                  </div>
-                )}
-                {events.length > 0 && (
-                  <div className="field">
-                    <span className="field-label">Événements ciblés (optionnel)</span>
-                    <div
-                      style={{
-                        maxHeight: 110,
-                        overflowY: 'auto',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                        padding: 8,
-                        border: '1px solid var(--border-light)',
-                        borderRadius: 'var(--radius)',
-                        backgroundColor: 'var(--bg-white)',
-                      }}
-                    >
-                      {events.map((ev) => {
-                        const checked = promoForm.applicable_event_ids.includes(ev.id);
-                        return (
-                          <label key={ev.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setPromoForm((p) => ({
-                                  ...p,
-                                  applicable_event_ids: checked
-                                    ? p.applicable_event_ids.filter((id) => id !== ev.id)
-                                    : [...p.applicable_event_ids, ev.id],
-                                }))
-                              }
-                            />
-                            <span>{ev.title}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                {members.length > 0 && (
-                  <div className="field">
-                    <span className="field-label">Membres ciblés (optionnel)</span>
-                    <div
-                      style={{
-                        maxHeight: 110,
-                        overflowY: 'auto',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                        padding: 8,
-                        border: '1px solid var(--border-light)',
-                        borderRadius: 'var(--radius)',
-                        backgroundColor: 'var(--bg-white)',
-                      }}
-                    >
-                      {members.map((m) => {
-                        const checked = promoForm.applicable_user_ids.includes(m.id);
-                        return (
-                          <label key={m.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setPromoForm((p) => ({
-                                  ...p,
-                                  applicable_user_ids: checked
-                                    ? p.applicable_user_ids.filter((id) => id !== m.id)
-                                    : [...p.applicable_user_ids, m.id],
-                                }))
-                              }
-                            />
-                            <span>
-                              {m.first_name} {m.last_name} ({m.email})
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                <div className="grid grid-2" style={{ gap: 10 }}>
-                  <label className="field">
-                    <span className="field-label">Valide du</span>
-                    <input
-                      type="date"
-                      className="input font-mono"
-                      value={promoForm.valid_from}
-                      onChange={(e) => setPromoForm((p) => ({ ...p, valid_from: e.target.value }))}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Expire le</span>
-                    <input
-                      type="date"
-                      className="input font-mono"
-                      value={promoForm.expires_at}
-                      onChange={(e) => setPromoForm((p) => ({ ...p, expires_at: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <label className="flex-row" style={{ gap: 8, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={promoForm.active}
-                    onChange={(e) => setPromoForm((p) => ({ ...p, active: e.target.checked }))}
-                  />
-                  <span style={{ fontSize: '0.88rem', fontWeight: 600 }}>Code actif immédiatement</span>
-                </label>
-                <button type="submit" className="btn btn-primary">
-                  <Plus size={15} />
-                  <span>Créer le code</span>
-                </button>
-              </form>
 
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Code</th>
-                      <th>Type</th>
-                      <th>Réduction</th>
-                      <th>Validité</th>
-                      <th>Utilisations</th>
-                      <th>Statut</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {promos.map((pr) => (
-                      <tr key={pr.id}>
-                        <td className="font-mono">
-                          <strong>{pr.code}</strong>
-                        </td>
-                        <td>{pr.kind}</td>
-                        <td className="font-mono">
-                          {pr.discount_type === 'percent'
-                            ? `${pr.discount_value} %`
-                            : formatEuros(pr.discount_value)}
-                        </td>
-                        <td className="font-mono" style={{ fontSize: '0.78rem' }}>
-                          {pr.valid_from || pr.expires_at
-                            ? `${pr.valid_from ? pr.valid_from.slice(0, 10) : '...'} -> ${
-                                pr.expires_at ? pr.expires_at.slice(0, 10) : '...'
-                              }`
-                            : 'Permanente'}
-                        </td>
-                        <td className="font-mono">
-                          {pr.uses_count} / {pr.max_uses ?? '∞'}
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            onClick={() => handleTogglePromo(pr)}
-                            className={`btn btn-sm ${
-                              pr.active ? 'btn-dark' : 'btn-outline-light'
-                            }`}
-                          >
-                            {pr.active ? 'Actif' : 'Inactif'}
-                          </button>
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            onClick={() => handleDeletePromo(pr.id)}
-                            className="btn btn-sm btn-outline-light"
-                            style={{ color: 'var(--status-danger)' }}
-                            title="Supprimer le code promo"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    {/* Compact orders table */}
+                    <div className="table-wrap">
+                      <table className="table">
+                        <thead>
+                          <tr>
+                            <th>Commande</th>
+                            <th>Membre</th>
+                            <th>Total</th>
+                            <th>Statut</th>
+                            <th>Actions directes</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredOrders.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} className="text-muted-light" style={{ textAlign: 'center', padding: 20 }}>
+                                Aucune commande pour ce filtre.
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredOrders.map((ord) => (
+                              <tr key={ord.id}>
+                                <td className="font-mono">#{ord.id}</td>
+                                <td>
+                                  {ord.user_first_name} {ord.user_last_name}
+                                </td>
+                                <td className="font-mono">{formatEuros(ord.final_cents)}</td>
+                                <td>
+                                  <span
+                                    className={`badge font-mono ${
+                                      ord.status === 'picked_up'
+                                        ? 'badge-success'
+                                        : ord.status === 'paid' || ord.status === 'ready_pickup'
+                                        ? 'badge-warning'
+                                        : ord.status === 'cancelled'
+                                        ? 'badge-danger'
+                                        : 'badge-neutral-light'
+                                    }`}
+                                  >
+                                    {ord.status}
+                                  </span>
+                                </td>
+                                <td>
+                                  <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                                    {ord.status === 'paid' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOrderStatus(ord.id, 'ready_pickup')}
+                                        className="btn btn-sm btn-primary"
+                                      >
+                                        Prête au retrait
+                                      </button>
+                                    )}
+                                    {ord.status === 'ready_pickup' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOrderStatus(ord.id, 'picked_up')}
+                                        className="btn btn-sm btn-dark"
+                                      >
+                                        Marquer retirée
+                                      </button>
+                                    )}
+                                    <select
+                                      className="select"
+                                      style={{ padding: '4px 8px', width: 'auto' }}
+                                      value={ord.status}
+                                      onChange={(e) => handleOrderStatus(ord.id, e.target.value)}
+                                    >
+                                      <option value="pending_payment">pending_payment</option>
+                                      <option value="paid">paid</option>
+                                      <option value="ready_pickup">ready_pickup</option>
+                                      <option value="picked_up">picked_up</option>
+                                      <option value="cancelled">cancelled</option>
+                                    </select>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {shopSubTab === 'catalog' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                      <div className="text-muted-light" style={{ fontSize: '0.86rem' }}>
+                        {products.length} produit(s) au catalogue • Alerte stock bas &lt; 3
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setCreateProductModalOpen(true)}
+                      >
+                        <Plus size={14} />
+                        <span>+ Nouveau produit</span>
+                      </button>
+                    </div>
+
+                    <div className="table-wrap">
+                      <table className="table">
+                        <thead>
+                          <tr>
+                            <th>Produit</th>
+                            <th>Catégorie</th>
+                            <th>Prix</th>
+                            <th>Variantes &amp; Stocks</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {products.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} className="text-muted-light" style={{ textAlign: 'center', padding: 20 }}>
+                                Aucun produit dans le catalogue.
+                              </td>
+                            </tr>
+                          ) : (
+                            products.map((p) => {
+                              const hasLowStock = (p.variants || []).some((v) => Number(v.stock) < 3);
+                              return (
+                                <tr key={p.id}>
+                                  <td>
+                                    <div className="flex-row" style={{ gap: 10 }}>
+                                      {p.image_url ? (
+                                        <img
+                                          src={p.image_url}
+                                          alt={p.name}
+                                          style={{
+                                            width: 40,
+                                            height: 40,
+                                            objectFit: 'cover',
+                                            borderRadius: 'var(--radius)',
+                                            border: '1px solid var(--border-light)',
+                                            flexShrink: 0,
+                                          }}
+                                        />
+                                      ) : (
+                                        <div
+                                          style={{
+                                            width: 40,
+                                            height: 40,
+                                            borderRadius: 'var(--radius)',
+                                            border: '1px solid var(--border-light)',
+                                            backgroundColor: 'var(--bg-offwhite)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            flexShrink: 0,
+                                          }}
+                                        >
+                                          <ShoppingBag size={16} className="text-muted-light" />
+                                        </div>
+                                      )}
+                                      <div>
+                                        <strong>{p.name}</strong>
+                                        {Number(p.active) === 0 && (
+                                          <span className="badge badge-neutral-light font-mono" style={{ marginLeft: 6, fontSize: '0.7rem' }}>
+                                            Inactif
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="font-mono">{p.category}</td>
+                                  <td className="font-mono" style={{ fontWeight: 700 }}>
+                                    {formatEuros(p.price_cents)}
+                                  </td>
+                                  <td>
+                                    <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                                      {(p.variants || []).map((v) => {
+                                        const isLow = Number(v.stock) < 3;
+                                        return (
+                                          <span
+                                            key={v.id}
+                                            className={`badge font-mono ${
+                                              isLow ? 'badge-danger' : 'badge-neutral-light'
+                                            }`}
+                                          >
+                                            {v.label}: {v.stock}
+                                          </span>
+                                        );
+                                      })}
+                                      {hasLowStock && (
+                                        <span className="badge badge-warning font-mono" style={{ fontSize: '0.7rem' }}>
+                                          Stock bas
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <div className="flex-row" style={{ gap: 6 }}>
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-light"
+                                        onClick={() => openEditProductModal(p)}
+                                      >
+                                        <Pencil size={13} />
+                                        <span>Modifier</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-light"
+                                        style={{ color: 'var(--danger)' }}
+                                        disabled={deletingProductId === p.id}
+                                        onClick={() => handleDeleteProduct(p.id, p.name)}
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* TAB: BREVO & RGPD */}
           {activeTab === 'brevo' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-              <div className="grid grid-2">
+            <div className="grid grid-2" style={{ gap: 24, alignItems: 'start' }}>
+              {/* Left column: Brevo Sync & Email Logs */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div className="card card-offwhite">
                   <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
-                    Synchronisation Contacts Brevo
+                    Synchronisation Brevo &amp; Logs e-mails
                   </h2>
                   <p className="text-muted-light mt-1" style={{ fontSize: '0.9rem' }}>
                     Synchronise les membres et adhérents actifs vers vos listes Brevo (ou en mode
                     dry-run si aucune clé API n’est configurée).
                   </p>
-                  <button type="button" onClick={handleBrevoSync} className="btn btn-primary mt-2">
+                  <button type="button" onClick={handleBrevoSync} className="btn btn-primary btn-sm mt-2">
                     <RefreshCw size={15} />
                     <span>Synchroniser vers Brevo</span>
                   </button>
                 </div>
 
-                <div className="card card-dark">
-                  <div className="flex-row">
-                    <ShieldAlert size={18} className="text-accent" />
-                    <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
-                      Purge RGPD des Pièces Sensibles
-                    </h2>
-                  </div>
-                  <p className="text-muted-dark mt-1" style={{ fontSize: '0.88rem' }}>
-                    Supprime définitivement les certificats médicaux et photos d’identité en fin de
-                    saison (base + fichiers sur disque).
-                  </p>
-                  <div className="flex-row mt-2">
-                    <input
-                      className="input"
-                      style={{ maxWidth: 180 }}
-                      placeholder="Saison (optionnel)"
-                      value={rgpdSeason}
-                      onChange={(e) => setRgpdSeason(e.target.value)}
-                    />
-                    {role === 'super_admin' ? (
-                      <button
-                        type="button"
-                        onClick={handleRgpdPurge}
-                        className="btn btn-primary btn-sm"
-                      >
-                        <Trash2 size={14} />
-                        <span>Purger ({rgpdTypes.join(', ')})</span>
-                      </button>
-                    ) : (
-                      <span className="badge badge-neutral-dark">Réservé Super Admin</span>
-                    )}
-                  </div>
+                <div className="table-wrap" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Destinataire</th>
+                        <th>Sujet</th>
+                        <th>Template</th>
+                        <th>Statut</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {emailLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="text-muted-light" style={{ textAlign: 'center', padding: 18 }}>
+                            Aucun log d’e-mail récent.
+                          </td>
+                        </tr>
+                      ) : (
+                        emailLogs.map((log) => (
+                          <tr key={log.id}>
+                            <td className="font-mono" style={{ fontSize: '0.78rem' }}>
+                              {log.created_at}
+                            </td>
+                            <td>{log.recipient}</td>
+                            <td>{log.subject}</td>
+                            <td className="font-mono">{log.template_code}</td>
+                            <td>
+                              <span
+                                className={`badge ${
+                                  log.status === 'sent' ? 'badge-success' : 'badge-neutral-light'
+                                }`}
+                              >
+                                {log.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Destinataire</th>
-                      <th>Sujet</th>
-                      <th>Template</th>
-                      <th>Statut</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {emailLogs.map((log) => (
-                      <tr key={log.id}>
-                        <td className="font-mono" style={{ fontSize: '0.8rem' }}>
-                          {log.created_at}
-                        </td>
-                        <td>{log.recipient}</td>
-                        <td>{log.subject}</td>
-                        <td className="font-mono">{log.template_code}</td>
-                        <td>
-                          <span
-                            className={`badge ${
-                              log.status === 'sent' ? 'badge-success' : 'badge-neutral-light'
-                            }`}
-                          >
-                            {log.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              {/* Right column: RGPD Compliance & End-of-season Purge */}
+              <div className="card card-dark">
+                <div className="flex-row">
+                  <ShieldAlert size={18} className="text-accent" />
+                  <h2 className="display-md" style={{ fontSize: '1.15rem' }}>
+                    Conformité RGPD &amp; Purge fin de saison
+                  </h2>
+                </div>
+                <p className="text-muted-dark mt-1" style={{ fontSize: '0.88rem' }}>
+                  Supprime définitivement les certificats médicaux et photos d’identité en fin de
+                  saison (base + fichiers sur disque).
+                </p>
+                <div className="flex-row mt-3" style={{ flexWrap: 'wrap', gap: 10 }}>
+                  <input
+                    className="input"
+                    style={{ maxWidth: 180 }}
+                    placeholder="Saison (optionnel)"
+                    value={rgpdSeason}
+                    onChange={(e) => setRgpdSeason(e.target.value)}
+                  />
+                  {role === 'super_admin' ? (
+                    <button
+                      type="button"
+                      onClick={handleRgpdPurge}
+                      className="btn btn-primary btn-sm"
+                    >
+                      <Trash2 size={14} />
+                      <span>Purger ({rgpdTypes.join(', ')})</span>
+                    </button>
+                  ) : (
+                    <span className="badge badge-neutral-dark">Réservé Super Admin</span>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -3942,25 +4298,51 @@ export default function AdminCockpit() {
       {activeTab === 'content' && (
         <form
           onSubmit={handleSaveSiteContent}
-          style={{ display: 'flex', flexDirection: 'column', gap: 24 }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 20 }}
         >
-          <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <div
+            className="flex-between card card-offwhite"
+            style={{
+              flexWrap: 'wrap',
+              gap: 12,
+              position: 'sticky',
+              top: 12,
+              zIndex: 20,
+              padding: '14px 18px',
+            }}
+          >
             <div>
               <h2 className="display-md" style={{ fontSize: '1.2rem' }}>
                 Contenu &amp; Photos de la Vitrine
               </h2>
-              <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
+              <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.84rem' }}>
                 Modifiez les textes d’accroche, le carrousel Hero et les photos des sections publiques.
               </p>
             </div>
             <button type="submit" className="btn btn-primary" disabled={savingContent}>
               <Save size={15} />
-              <span>{savingContent ? 'Enregistrement...' : 'Enregistrer les modifications'}</span>
+              <span>{savingContent ? 'Enregistrement...' : 'Enregistrer tout'}</span>
             </button>
           </div>
 
-          <div className="grid grid-2" style={{ gap: 24, alignItems: 'start' }}>
-            {/* Textes Hero */}
+          <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {[
+              { id: 'hero', label: 'Textes Hero' },
+              { id: 'carousel', label: `Carrousel (${siteContentDraft.hero_slides.length})` },
+              { id: 'photos', label: "Photos d'activités" },
+            ].map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setContentSubTab(st.id)}
+                className={`btn btn-sm ${contentSubTab === st.id ? 'btn-dark' : 'btn-outline-light'}`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+
+          {contentSubTab === 'hero' && (
             <div className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <h3 className="display-md" style={{ fontSize: '1.08rem' }}>
                 Textes Hero
@@ -3999,9 +4381,52 @@ export default function AdminCockpit() {
                   }
                 />
               </label>
-            </div>
 
-            {/* Carrousel Hero */}
+              <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: 14, marginTop: 4 }}>
+                <div className="field-label" style={{ marginBottom: 10 }}>
+                  Chiffres clés en bas du bandeau Hero (4 blocs)
+                </div>
+                <div className="grid grid-2" style={{ gap: 12 }}>
+                  {(siteContentDraft.hero_stats || []).map((stat, idx) => (
+                    <div key={idx} className="card card-light" style={{ padding: 12, display: 'grid', gap: 8 }}>
+                      <label className="field">
+                        <span className="field-label">Bloc {idx + 1} — Valeur</span>
+                        <input
+                          className="input font-mono"
+                          value={stat.value}
+                          onChange={(e) =>
+                            setSiteContentDraft((p) => ({
+                              ...p,
+                              hero_stats: p.hero_stats.map((item, i) =>
+                                i === idx ? { ...item, value: e.target.value } : item
+                              ),
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Bloc {idx + 1} — Libellé</span>
+                        <input
+                          className="input"
+                          value={stat.label}
+                          onChange={(e) =>
+                            setSiteContentDraft((p) => ({
+                              ...p,
+                              hero_stats: p.hero_stats.map((item, i) =>
+                                i === idx ? { ...item, label: e.target.value } : item
+                              ),
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {contentSubTab === 'carousel' && (
             <div className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="flex-between">
                 <h3 className="display-md" style={{ fontSize: '1.08rem' }}>
@@ -4126,72 +4551,73 @@ export default function AdminCockpit() {
                 )}
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Section Photos */}
-          <div className="card card-offwhite">
-            <h3 className="display-md mb-2" style={{ fontSize: '1.08rem' }}>
-              Photos des Sections
-            </h3>
-            <div className="grid grid-2" style={{ gap: 16 }}>
-              {[
-                { key: 'cours_img', label: 'Cours Hebdomadaires (cours_img)' },
-                { key: 'initiation_img', label: 'Stages & Initiations (initiation_img)' },
-                { key: 'demo_img', label: 'Démonstrations (demo_img)' },
-                { key: 'histoire_img', label: 'Histoire du Parkour (histoire_img)' },
-              ].map((item) => (
-                <div
-                  key={item.key}
-                  className="card card-light"
-                  style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
-                >
-                  <div className="flex-between">
-                    <span className="field-label">{item.label}</span>
-                    <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
-                      <Upload size={13} />
-                      <span>Upload</span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        style={{ display: 'none' }}
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const url = await uploadMediaFile(file);
-                          if (url) setSiteContentDraft((p) => ({ ...p, [item.key]: url }));
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <input
-                    className="input font-mono"
-                    value={siteContentDraft[item.key] || ''}
-                    onChange={(e) =>
-                      setSiteContentDraft((p) => ({ ...p, [item.key]: e.target.value }))
-                    }
-                    placeholder="/assets/official/..."
-                  />
-                  {siteContentDraft[item.key] && (
-                    <div
-                      style={{
-                        height: 110,
-                        borderRadius: 'var(--radius)',
-                        overflow: 'hidden',
-                        border: '1px solid var(--border-light)',
-                      }}
-                    >
-                      <img
-                        src={siteContentDraft[item.key]}
-                        alt={item.label}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                      />
+          {contentSubTab === 'photos' && (
+            <div className="card card-offwhite">
+              <h3 className="display-md mb-2" style={{ fontSize: '1.08rem' }}>
+                Photos d&apos;activités &amp; Sections
+              </h3>
+              <div className="grid grid-2" style={{ gap: 16 }}>
+                {[
+                  { key: 'cours_img', label: 'Cours Hebdomadaires (cours_img)' },
+                  { key: 'initiation_img', label: 'Stages & Initiations (initiation_img)' },
+                  { key: 'demo_img', label: 'Démonstrations (demo_img)' },
+                  { key: 'histoire_img', label: 'Histoire du Parkour (histoire_img)' },
+                ].map((item) => (
+                  <div
+                    key={item.key}
+                    className="card card-light"
+                    style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+                  >
+                    <div className="flex-between">
+                      <span className="field-label">{item.label}</span>
+                      <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
+                        <Upload size={13} />
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          style={{ display: 'none' }}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const url = await uploadMediaFile(file);
+                            if (url) setSiteContentDraft((p) => ({ ...p, [item.key]: url }));
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
                     </div>
-                  )}
-                </div>
-              ))}
+                    <input
+                      className="input font-mono"
+                      value={siteContentDraft[item.key] || ''}
+                      onChange={(e) =>
+                        setSiteContentDraft((p) => ({ ...p, [item.key]: e.target.value }))
+                      }
+                      placeholder="/assets/official/..."
+                    />
+                    {siteContentDraft[item.key] && (
+                      <div
+                        style={{
+                          height: 110,
+                          borderRadius: 'var(--radius)',
+                          overflow: 'hidden',
+                          border: '1px solid var(--border-light)',
+                        }}
+                      >
+                        <img
+                          src={siteContentDraft[item.key]}
+                          alt={item.label}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </form>
       )}
 
@@ -4889,6 +5315,153 @@ export default function AdminCockpit() {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Create Product Modal */}
+      {createProductModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card" style={{ maxWidth: 520 }}>
+            <div className="modal-card__head">
+              <div>
+                <span className="badge badge-accent-light">Boutique</span>
+                <h2 className="display-md mt-1" style={{ fontSize: '1.15rem' }}>
+                  Nouveau produit
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-light"
+                onClick={() => setCreateProductModalOpen(false)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <form
+              onSubmit={handleCreateProduct}
+              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+            >
+              <label className="field">
+                <span className="field-label">Nom du produit</span>
+                <input
+                  className="input"
+                  required
+                  value={productForm.name}
+                  onChange={(e) => setProductForm((p) => ({ ...p, name: e.target.value }))}
+                />
+              </label>
+              <div className="grid grid-2" style={{ gap: 10 }}>
+                <label className="field">
+                  <span className="field-label">Catégorie</span>
+                  <select
+                    className="select"
+                    value={productForm.category}
+                    onChange={(e) => setProductForm((p) => ({ ...p, category: e.target.value }))}
+                  >
+                    <option value="textile">Textile</option>
+                    <option value="accessoire">Accessoire</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="field-label">Prix (€)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    className="input"
+                    required
+                    value={productForm.price_eur}
+                    onChange={(e) => setProductForm((p) => ({ ...p, price_eur: e.target.value }))}
+                  />
+                </label>
+              </div>
+              <div className="grid grid-2" style={{ gap: 10 }}>
+                <label className="field">
+                  <span className="field-label">Variante initiale</span>
+                  <input
+                    className="input"
+                    required
+                    value={productForm.variant_label}
+                    onChange={(e) =>
+                      setProductForm((p) => ({ ...p, variant_label: e.target.value }))
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Stock</span>
+                  <input
+                    type="number"
+                    min={0}
+                    className="input"
+                    required
+                    value={productForm.variant_stock}
+                    onChange={(e) =>
+                      setProductForm((p) => ({ ...p, variant_stock: e.target.value }))
+                    }
+                  />
+                </label>
+              </div>
+              <div className="field">
+                <span className="field-label">Photo témoin (URL ou Upload)</span>
+                <div className="flex-row" style={{ gap: 8 }}>
+                  <input
+                    className="input font-mono"
+                    placeholder="/api/public/media/... ou /assets/..."
+                    value={productForm.image_url}
+                    onChange={(e) =>
+                      setProductForm((p) => ({ ...p, image_url: e.target.value }))
+                    }
+                  />
+                  <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                    <Upload size={14} />
+                    <span>{uploadingMedia ? '...' : 'Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const url = await uploadMediaFile(file);
+                        if (url) setProductForm((p) => ({ ...p, image_url: url }));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                {productForm.image_url && (
+                  <div
+                    className="mt-1"
+                    style={{
+                      height: 84,
+                      borderRadius: 'var(--radius)',
+                      overflow: 'hidden',
+                      border: '1px solid var(--border-light)',
+                    }}
+                  >
+                    <img
+                      src={productForm.image_url}
+                      alt="Aperçu produit"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="flex-row" style={{ justifyContent: 'flex-end', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline-light"
+                  onClick={() => setCreateProductModalOpen(false)}
+                >
+                  Annuler
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  <Plus size={15} />
+                  <span>Créer le produit</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

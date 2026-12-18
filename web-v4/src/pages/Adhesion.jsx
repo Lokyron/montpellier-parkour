@@ -1,0 +1,1425 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  CheckCircle2,
+  Tag,
+  AlertCircle,
+  ArrowRight,
+  UserCheck,
+  Users,
+  Upload,
+  FileText,
+  Download,
+  Camera,
+  HeartPulse,
+  ShieldCheck,
+  LogIn,
+  AlertTriangle,
+  ShoppingBag,
+} from 'lucide-react';
+import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { COURSE_GROUPS, INCLUDED_KIT } from '../data/ampData';
+
+const HEALTH_QUESTIONS = [
+  'Un membre de votre famille est-il décédé subitement d’une cause cardiaque ou inexpliquée ?',
+  'Avez-vous ressenti une douleur dans la poitrine, des palpitations ou un essoufflement inhabituel à l’effort ?',
+  'Avez-vous déjà eu un malaise, une perte de connaissance ou une chute liée à un vertige ?',
+  'Avez-vous un traitement médical régulier pour une pathologie chronique (asthme, diabète, épilepsie...) ?',
+  'Avez-vous subi une opération chirurgicale au cours des 12 derniers mois ?',
+  'Souffrez-vous d’une douleur articulaire, ligamentaire ou musculaire persistante (chevilles, genoux, dos, poignets) ?',
+  'Votre médecin vous a-t-il déjà déconseillé ou restreint la pratique d’une activité sportive ?',
+  'Ressentez-vous une fatigue inhabituelle, une baisse de forme prolongée ou des troubles du sommeil ?',
+  'Avez-vous besoin d’un avis médical complémentaire avant de pratiquer les sauts et réceptions du Parkour ?',
+];
+
+function computeAgeFromBirthDate(birthDateStr) {
+  if (!birthDateStr) return null;
+  const dob = new Date(birthDateStr);
+  if (Number.isNaN(dob.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+    age -= 1;
+  }
+  return age;
+}
+
+export default function Adhesion() {
+  const [searchParams] = useSearchParams();
+  const { isAuthenticated, user, register } = useAuth();
+  const { addMembershipItem, openDrawer } = useCart();
+
+  const explicitGroupParam = searchParams.get('group');
+  const hasExplicitGroup = Boolean(explicitGroupParam);
+  const initialGroupParam = explicitGroupParam || COURSE_GROUPS[0].id;
+  const initialCategory = initialGroupParam.startsWith('10-14') ? 'enfant' : 'adulte';
+
+  const [ageTrack, setAgeTrack] = useState(initialCategory); // 'enfant' (10-14) | 'adulte' (+15)
+  const [selectedGroupId, setSelectedGroupId] = useState(initialGroupParam);
+  const [adultMajority, setAdultMajority] = useState('majeur'); // 'mineur_15_17' | 'majeur'
+
+  const [participantFirstName, setParticipantFirstName] = useState('');
+  const [participantLastName, setParticipantLastName] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [guardianFirstName, setGuardianFirstName] = useState('');
+  const [guardianLastName, setGuardianLastName] = useState('');
+
+  // Mandatory Account Gate (Theme 4 rule)
+  const [gateFirstName, setGateFirstName] = useState('');
+  const [gateLastName, setGateLastName] = useState('');
+  const [gateEmail, setGateEmail] = useState('');
+  const [gatePhone, setGatePhone] = useState('');
+  const [gatePassword, setGatePassword] = useState('');
+  const [gateError, setGateError] = useState('');
+  const [gateLoading, setGateLoading] = useState(false);
+
+  // Promo / Pass'Sport
+  const [promoCode, setPromoCode] = useState('');
+  const [promoResult, setPromoResult] = useState(null);
+  const [promoError, setPromoError] = useState('');
+  const [validatingPromo, setValidatingPromo] = useState(false);
+
+  // Required & optional adhesion fields
+  const [droitImageChoice, setDroitImageChoice] = useState('accept'); // 'accept' | 'refuse'
+  const [healthAnswers, setHealthAnswers] = useState(() =>
+    HEALTH_QUESTIONS.map(() => 'non')
+  );
+  const [files, setFiles] = useState({
+    reglement: null,
+    rc: null,
+    photo: null,
+    medical: null,
+  });
+
+  const [dbGroups, setDbGroups] = useState([]);
+  const [activeCampaign, setActiveCampaign] = useState(null);
+  const [gender, setGender] = useState('');
+  const [calculatorOptions, setCalculatorOptions] = useState([
+    { id: 'tshirt-amp', label: 'T-shirt officiel AMP', price_cents: 2000, has_sizes: true, active: true },
+  ]);
+  const [selectedOptionIds, setSelectedOptionIds] = useState(() => {
+    const raw = searchParams.get('options');
+    if (raw) return raw.split(',').filter(Boolean);
+    return searchParams.get('tshirt') === '1' ? ['tshirt-amp'] : [];
+  });
+  const [tshirtSize, setTshirtSize] = useState('M');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [dossierCreated, setDossierCreated] = useState(null);
+  const [uploadedSummary, setUploadedSummary] = useState([]);
+
+  useEffect(() => {
+    api
+      .get('/api/public/overview')
+      .then((res) => {
+        if (Array.isArray(res?.course_groups)) {
+          setDbGroups(res.course_groups);
+        }
+        if (Array.isArray(res?.settings?.calculator_config?.options)) {
+          setCalculatorOptions(res.settings.calculator_config.options);
+        }
+        if (res?.active_campaign) {
+          setActiveCampaign(res.active_campaign);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const isMinorParticipant =
+    ageTrack === 'enfant' || (ageTrack === 'adulte' && adultMajority === 'mineur_15_17');
+  const isAdult18Plus = ageTrack === 'adulte' && adultMajority === 'majeur';
+
+  useEffect(() => {
+    if (user && isAdult18Plus) {
+      setParticipantFirstName((prev) => prev || user.firstName || user.first_name || '');
+      setParticipantLastName((prev) => prev || user.lastName || user.last_name || '');
+    }
+  }, [user, isAdult18Plus]);
+
+  // Sync majority automatically if birthDate is filled on adult track
+  useEffect(() => {
+    if (ageTrack !== 'adulte' || !birthDate) return;
+    const age = computeAgeFromBirthDate(birthDate);
+    if (age !== null) {
+      setAdultMajority(age >= 18 ? 'majeur' : 'mineur_15_17');
+    }
+  }, [ageTrack, birthDate]);
+
+  const availableGroups = useMemo(() => {
+    return COURSE_GROUPS.filter((g) =>
+      ageTrack === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory === '+15 ans'
+    );
+  }, [ageTrack]);
+
+  const selectedGroup =
+    availableGroups.find((g) => g.id === selectedGroupId) || availableGroups[0];
+
+  const handleTrackChange = (track) => {
+    setAgeTrack(track);
+    setPromoResult(null);
+    const firstForTrack = COURSE_GROUPS.find((g) =>
+      track === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory === '+15 ans'
+    );
+    if (firstForTrack) setSelectedGroupId(firstForTrack.id);
+  };
+
+  const activeOptions = calculatorOptions.filter((o) => o.active !== false);
+  const chosenOptions = activeOptions.filter((o) => selectedOptionIds.includes(o.id));
+  const toggleOption = (optId) => {
+    setSelectedOptionIds((prev) =>
+      prev.includes(optId) ? prev.filter((id) => id !== optId) : [...prev, optId]
+    );
+  };
+  const groupPrice = selectedGroup.priceEur;
+  const optionsPrice = chosenOptions.reduce((sum, o) => sum + (Number(o.price_cents) || 0) / 100, 0);
+  const basePrice = groupPrice + optionsPrice;
+  const discountEur = promoResult?.discountEur ?? 0;
+  const finalPrice = Math.max(0, basePrice - discountEur);
+  const hasHealthYes = healthAnswers.some((ans) => ans === 'oui');
+
+  const handleFileChange = (key, fileObj) => {
+    setFiles((prev) => ({ ...prev, [key]: fileObj || null }));
+  };
+
+  const handleHealthAnswer = (idx, value) => {
+    setHealthAnswers((prev) => prev.map((item, i) => (i === idx ? value : item)));
+  };
+
+  const handleDownloadHealthForm = () => {
+    const content = [
+      'ASSOCIATION MONTPELLIER PARKOUR (AMP) - QUESTIONNAIRE DE SANTE',
+      '================================================================',
+      '',
+      'Ce questionnaire est confidentiel. En cas de reponse OUI a au moins une question,',
+      'un avis medical est recommande.',
+      '',
+      ...HEALTH_QUESTIONS.map((q, i) => `${i + 1}. ${q}  [ ] OUI   [ ] NON`),
+      '',
+      'Date : ____ / ____ / ________',
+      'Signature (ou representant legal) :',
+    ].join('\n');
+
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'AMP-Questionnaire-de-Sante.txt';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleValidatePromo = async () => {
+    const code = promoCode.trim().toUpperCase();
+    if (!code) return;
+    setValidatingPromo(true);
+    setPromoError('');
+    setPromoResult(null);
+
+    try {
+      const res = await api.post('/api/promos/validate', {
+        code,
+        base_price_cents: Math.round(basePrice * 100),
+      });
+      const discountCents = res.discount_cents ?? 0;
+      const applied = res.applied_promos?.[0] || res.applied_codes?.[0];
+      setPromoResult({
+        code,
+        kind: applied?.kind || 'promo',
+        label: res.label || code,
+        discountEur:
+          res.discountEur ?? res.discount_eur ?? Number((discountCents / 100).toFixed(2)),
+      });
+    } catch (err) {
+      setPromoError(err.message || 'Code invalide ou expiré.');
+    } finally {
+      setValidatingPromo(false);
+    }
+  };
+
+  const handleGateRegister = async (e) => {
+    e.preventDefault();
+    setGateError('');
+    if (!gateFirstName.trim() || !gateLastName.trim() || !gateEmail.trim() || gatePassword.length < 8) {
+      setGateError('Veuillez renseigner votre nom, prénom, e-mail et un mot de passe (8 caractères min.).');
+      return;
+    }
+    setGateLoading(true);
+    try {
+      await register({
+        email: gateEmail.trim(),
+        password: gatePassword,
+        first_name: gateFirstName.trim(),
+        last_name: gateLastName.trim(),
+        phone: gatePhone.trim() || undefined,
+      });
+    } catch (err) {
+      setGateError(err?.message || 'Impossible de créer le compte.');
+    } finally {
+      setGateLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSubmitError('');
+
+    if (!isAuthenticated) {
+      if (!accountEmail.trim() || accountPassword.length < 8) {
+        setSubmitError(
+          'Veuillez renseigner votre e-mail et un mot de passe (8 caractères min.) pour créer votre accès membre en même temps que votre adhésion.'
+        );
+        return;
+      }
+      if (isMinorParticipant && (!guardianFirstName.trim() || !guardianLastName.trim())) {
+        setSubmitError(
+          'Pour un pratiquant mineur, veuillez renseigner le prénom et le nom du parent / tuteur légal.'
+        );
+        return;
+      }
+    }
+
+    if (!files.reglement) {
+      setSubmitError('Veuillez joindre le règlement intérieur paraphé et signé.');
+      return;
+    }
+    if (!files.rc) {
+      setSubmitError('Veuillez joindre votre attestation de responsabilité civile.');
+      return;
+    }
+    if (!files.photo) {
+      setSubmitError('Veuillez joindre une photo récente pour la reconnaissance interne.');
+      return;
+    }
+    if (isAdult18Plus && !files.medical) {
+      setSubmitError(
+        'Pour les pratiquants majeurs (18 ans et plus), le certificat médical comportant la mention "apte à la pratique du parkour" est obligatoire.'
+      );
+      return;
+    }
+    if (hasHealthYes && !files.medical) {
+      setSubmitError(
+        'Suite à votre réponse "Oui" au questionnaire de santé, un véritable certificat médical comportant la mention "apte à la pratique du parkour" est obligatoire.'
+      );
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      if (!isAuthenticated) {
+        await register({
+          email: accountEmail.trim(),
+          password: accountPassword,
+          first_name: isMinorParticipant
+            ? guardianFirstName.trim()
+            : participantFirstName.trim(),
+          last_name: isMinorParticipant
+            ? guardianLastName.trim()
+            : participantLastName.trim(),
+        });
+      }
+
+      const matchedDbGroup =
+        dbGroups.find((g) => g.slug === selectedGroup.id) ||
+        dbGroups.find(
+          (g) =>
+            g.age_category === selectedGroup.ageCategory &&
+            g.level.toLowerCase() === selectedGroup.level.toLowerCase()
+        ) ||
+        dbGroups[0];
+
+      let minorId = null;
+      if (isMinorParticipant) {
+        const minorRes = await api.post('/api/minors', {
+          first_name: participantFirstName.trim(),
+          last_name: participantLastName.trim(),
+          birth_date: birthDate,
+        });
+        minorId = minorRes?.minor?.id ?? null;
+      }
+
+      const appliedCode = promoResult?.code;
+      const isPassSport =
+        promoResult?.kind === 'pass_sport' || promoResult?.kind === 'coup_de_pouce';
+
+      const res = await api.post('/api/memberships/apply', {
+        group_id: matchedDbGroup ? matchedDbGroup.id : selectedGroup.id,
+        minor_id: minorId,
+        gender: gender || undefined,
+        promo_code: appliedCode && !isPassSport ? appliedCode : undefined,
+        pass_sport_code: appliedCode && isPassSport ? appliedCode : undefined,
+        droit_image_consent: droitImageChoice === 'accept',
+        health_questionnaire_answers: healthAnswers,
+        selected_option_ids: selectedOptionIds,
+        include_tshirt: selectedOptionIds.includes('tshirt-amp'),
+        tshirt_size: chosenOptions.some((o) => o.has_sizes) ? tshirtSize : undefined,
+      });
+
+      const membershipId = res?.membership?.id || res?.dossier?.id;
+      const uploadedList = [];
+
+      if (membershipId) {
+        const docsToUpload = [
+          { type: 'reglement', file: files.reglement, label: 'Règlement intérieur paraphé et signé' },
+          { type: 'rc', file: files.rc, label: 'Attestation de responsabilité civile' },
+          { type: 'photo', file: files.photo, label: 'Photo de reconnaissance interne' },
+        ];
+        if (files.medical) {
+          docsToUpload.push({
+            type: 'medical',
+            file: files.medical,
+            label: 'Certificat médical (apte au parkour)',
+          });
+        }
+
+        for (const item of docsToUpload) {
+          const formData = new FormData();
+          formData.append('membership_id', String(membershipId));
+          formData.append('doc_type', item.type);
+          formData.append('file', item.file);
+          await api.upload('/api/documents/upload', formData);
+          uploadedList.push(item.label);
+        }
+      }
+
+      if (membershipId) {
+        const finalCents =
+          res?.pricing?.final_price_cents ??
+          res?.membership?.final_price_cents ??
+          Math.round(finalPrice * 100);
+        const participantFullName =
+          `${participantFirstName} ${participantLastName}`.trim() ||
+          `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''}`.trim() ||
+          'Adhérent AMP';
+
+        addMembershipItem({
+          membershipId,
+          groupName: selectedGroup.title,
+          participantName: participantFullName,
+          finalPriceCents: finalCents,
+          promoCode: appliedCode || null,
+        });
+      }
+
+      setUploadedSummary(uploadedList);
+      setDossierCreated(res?.dossier || res?.membership || { id: membershipId || 'AMP-2026' });
+    } catch (err) {
+      if (err.status === 401) {
+        setSubmitError(
+          'Vous devez être connecté à votre compte AMP (parent ou pratiquant) pour enregistrer le dossier.'
+        );
+      } else {
+        setSubmitError(err.message || 'Erreur lors de la création du dossier.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <section className="page-hero">
+        <div className="container">
+          <div className="eyebrow">Inscription Saison - Dossier Unifié</div>
+          <h1 className="display-xl mt-2">Adhésion AMP</h1>
+          <p className="page-hero__lead">
+            Choisissez votre groupe (Enfant 10-14 ans ou Adulte +15 ans), complétez le
+            questionnaire de santé, déposez vos pièces justificatives et appliquez votre code
+            Pass’Sport ou Coup de Pouce Jeune.
+          </p>
+        </div>
+      </section>
+
+      <section className="section band-light">
+        <div className="container">
+          {activeCampaign && !activeCampaign.is_open_now && (
+            <div className="alert alert-warning mb-3">
+              <AlertCircle size={18} style={{ flexShrink: 0 }} />
+              <span>
+                <strong>Inscriptions fermées pour la {activeCampaign.label} :</strong>{' '}
+                {activeCampaign.opens_at
+                  ? `période d’ouverture prévue du ${activeCampaign.opens_at} au ${activeCampaign.closes_at || '—'}.`
+                  : 'les adhésions ne sont pas ouvertes actuellement.'}
+              </span>
+            </div>
+          )}
+
+          {!isAuthenticated && !dossierCreated ? (
+            <div className="grid split-aside-grid" style={{ gap: 28, alignItems: 'start' }}>
+              <div className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <div className="eyebrow eyebrow--light">Étape 1 obligatoire</div>
+                    <h2 className="display-md mt-1">Créez votre compte avant de démarrer</h2>
+                  </div>
+                  <Link
+                    to="/connexion"
+                    state={{ from: `/adhesion?group=${selectedGroup.id}` }}
+                    className="btn btn-sm btn-outline-light"
+                  >
+                    <LogIn size={14} />
+                    <span>Déjà un compte ? Me connecter</span>
+                  </Link>
+                </div>
+
+                <div className="alert alert-info">
+                  <ShieldCheck size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
+                  <span>
+                    <strong>Pourquoi créer un compte d’abord ?</strong> Votre dossier est sauvegardé
+                    automatiquement : si vous devez chercher une pièce justificative plus tard, vous
+                    reprenez là où vous vous êtes arrêté et l’équipe AMP peut vous accompagner.
+                  </span>
+                </div>
+
+                {gateError && (
+                  <div className="alert alert-danger">
+                    <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                    <span>{gateError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleGateRegister} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div className="grid grid-2" style={{ gap: 12 }}>
+                    <label className="field">
+                      <span className="field-label">Prénom (parent ou pratiquant majeur)</span>
+                      <input
+                        className="input"
+                        required
+                        value={gateFirstName}
+                        onChange={(e) => setGateFirstName(e.target.value)}
+                        placeholder="Lucas"
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Nom</span>
+                      <input
+                        className="input"
+                        required
+                        value={gateLastName}
+                        onChange={(e) => setGateLastName(e.target.value)}
+                        placeholder="Martin"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-2" style={{ gap: 12 }}>
+                    <label className="field">
+                      <span className="field-label">Adresse e-mail</span>
+                      <input
+                        type="email"
+                        className="input"
+                        required
+                        value={gateEmail}
+                        onChange={(e) => setGateEmail(e.target.value)}
+                        placeholder="vous@exemple.fr"
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Téléphone (optionnel)</span>
+                      <input
+                        type="tel"
+                        className="input"
+                        value={gatePhone}
+                        onChange={(e) => setGatePhone(e.target.value)}
+                        placeholder="06 12 34 56 78"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="field">
+                    <span className="field-label">Mot de passe (8 caractères min.)</span>
+                    <input
+                      type="password"
+                      className="input"
+                      required
+                      minLength={8}
+                      value={gatePassword}
+                      onChange={(e) => setGatePassword(e.target.value)}
+                      placeholder="Créer un mot de passe"
+                    />
+                  </label>
+
+                  <button type="submit" disabled={gateLoading} className="btn btn-primary btn-lg">
+                    <span>{gateLoading ? 'Création du compte...' : 'Créer mon compte et continuer l’inscription'}</span>
+                    <ArrowRight size={16} />
+                  </button>
+                </form>
+              </div>
+
+              <aside className="card card-warm accent-bar-top" style={{ position: 'sticky', top: 96 }}>
+                {hasExplicitGroup ? (
+                  <>
+                    <div className="eyebrow eyebrow--light">Votre sélection</div>
+                    <h3 className="display-md mt-1">{selectedGroup.title}</h3>
+                    <div className="font-mono text-accent-light mt-1" style={{ fontSize: '1.15rem', fontWeight: 700 }}>
+                      {basePrice} € / an
+                    </div>
+                    <p className="text-muted-light mt-2" style={{ fontSize: '0.88rem' }}>
+                      {selectedGroup.summary}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="eyebrow eyebrow--light">Parcours d&apos;inscription</div>
+                    <h3 className="display-md mt-1">3 étapes simples</h3>
+                    <ol style={{ margin: '12px 0 0 18px', display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.88rem', color: 'var(--text-on-light-muted)' }}>
+                      <li><strong>Créez votre compte</strong> pour sauvegarder votre avancée.</li>
+                      <li><strong>Choisissez votre groupe</strong> (10–14 ans ou +15 ans) à l&apos;étape suivante.</li>
+                      <li><strong>Déposez vos pièces</strong> et appliquez vos aides (Pass&apos;Sport / Coup de Pouce).</li>
+                    </ol>
+                  </>
+                )}
+                <div className="mt-3" style={{ paddingTop: 14, borderTop: '1px solid var(--border-warm)' }}>
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.75rem', marginBottom: 8 }}>
+                    INCLUS DANS L’ADHÉSION
+                  </div>
+                  <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem' }}>
+                    {INCLUDED_KIT.map((k) => (
+                      <li key={k} style={{ display: 'flex', gap: 8 }}>
+                        <CheckCircle2 size={15} className="text-accent-light" style={{ flexShrink: 0, marginTop: 2 }} />
+                        <span className="text-muted-light">{k}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </aside>
+            </div>
+          ) : dossierCreated ? (
+            <div className="card card-offwhite" style={{ maxWidth: 700, margin: '0 auto' }}>
+              <div className="alert alert-success">
+                <CheckCircle2 size={20} style={{ flexShrink: 0 }} />
+                <div>
+                  <strong>Dossier d’adhésion enregistré !</strong> Votre demande pour{' '}
+                  <strong>{selectedGroup.title}</strong> a bien été transmise à l’équipe AMP.
+                </div>
+              </div>
+
+              <div className="mt-3" style={{ fontSize: '0.92rem' }}>
+                <div>
+                  <strong>Droit à l’image :</strong>{' '}
+                  {droitImageChoice === 'accept' ? 'Accepté' : 'Refusé (sans impact sur l’inscription)'}
+                </div>
+                {uploadedSummary.length > 0 && (
+                  <div className="mt-2">
+                    <strong>Pièces transmises ({uploadedSummary.length}) :</strong>
+                    <ul style={{ margin: '6px 0 0 18px' }}>
+                      {uploadedSummary.map((doc) => (
+                        <li key={doc}>{doc}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-row mt-3">
+                <button type="button" onClick={openDrawer} className="btn btn-primary">
+                  <ShoppingBag size={16} />
+                  <span>Payer maintenant ({finalPrice} €)</span>
+                </button>
+                <Link to="/espace-membre" className="btn btn-outline-light">
+                  <span>Suivre mon dossier dans l’Espace Membre</span>
+                  <ArrowRight size={16} />
+                </Link>
+                <Link to="/documents-et-rgpd" className="btn btn-outline-light">
+                  <span>Documents officiels</span>
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div
+              className="grid split-aside-grid"
+              style={{
+                gap: 28,
+                alignItems: 'start',
+              }}
+            >
+              <form
+                onSubmit={handleSubmit}
+                className="card card-offwhite"
+                style={{ display: 'flex', flexDirection: 'column', gap: 28 }}
+              >
+                {/* Step 1: Dynamic Group Category */}
+                <div>
+                  <div className="eyebrow eyebrow--light">Étape 1</div>
+                  <h2 className="display-md mt-1">Catégorie de groupe</h2>
+                  <div className="grid grid-2 mt-2" style={{ gap: 12 }}>
+                    <button
+                      type="button"
+                      onClick={() => handleTrackChange('enfant')}
+                      className={`card ${ageTrack === 'enfant' ? 'card-offwhite' : 'card-light'}`}
+                      style={{
+                        textAlign: 'left',
+                        padding: 16,
+                        borderColor: ageTrack === 'enfant' ? 'var(--accent)' : undefined,
+                        boxShadow: ageTrack === 'enfant' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                      }}
+                    >
+                      <Users size={18} className="text-accent-light" />
+                      <div className="font-display mt-1" style={{ textTransform: 'uppercase' }}>
+                        Groupe Enfant (10-14 ans)
+                      </div>
+                      <div style={{ fontSize: '0.84rem', opacity: 0.8 }}>
+                        Collégiens et jeunes pratiquants - 180 € / an
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleTrackChange('adulte')}
+                      className={`card ${ageTrack === 'adulte' ? 'card-offwhite' : 'card-light'}`}
+                      style={{
+                        textAlign: 'left',
+                        padding: 16,
+                        borderColor: ageTrack === 'adulte' ? 'var(--accent)' : undefined,
+                        boxShadow: ageTrack === 'adulte' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                      }}
+                    >
+                      <UserCheck size={18} className="text-accent-light" />
+                      <div className="font-display mt-1" style={{ textTransform: 'uppercase' }}>
+                        Groupe Adulte (+15 ans)
+                      </div>
+                      <div style={{ fontSize: '0.84rem', opacity: 0.8 }}>
+                        Lycéens (15-17 ans) &amp; Majeurs (+18 ans) - 160 € à 180 € / an
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Level selection for chosen track */}
+                  <div className="grid grid-2 mt-2" style={{ gap: 12 }}>
+                    {availableGroups.map((g) => {
+                      const active = g.id === selectedGroup.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedGroupId(g.id);
+                            setPromoResult(null);
+                          }}
+                          className={`card ${active ? 'card-offwhite' : 'card-light'}`}
+                          style={{
+                            textAlign: 'left',
+                            padding: 16,
+                            borderColor: active ? 'var(--accent)' : undefined,
+                            boxShadow: active ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                          }}
+                        >
+                          <div className="flex-between">
+                            <span className="font-mono" style={{ fontSize: '0.78rem' }}>
+                              {g.ageCategory}
+                            </span>
+                            <strong className="font-mono text-accent-light">{g.priceEur} €</strong>
+                          </div>
+                          <div className="font-display mt-1" style={{ fontSize: '1.05rem' }}>
+                            Niveau {g.level}
+                          </div>
+                          <div style={{ fontSize: '0.8rem', opacity: 0.8, marginTop: 4 }}>
+                            {g.sessions.map((s) => `${s.day} ${s.time.split(' ')[0]}`).join(' • ')}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Step 2: Participant Identity & Majority condition */}
+                <div>
+                  <div className="eyebrow eyebrow--light">Étape 2</div>
+                  <h2 className="display-md mt-1">Identité &amp; Âge du pratiquant</h2>
+
+                  {ageTrack === 'adulte' && (
+                    <div
+                      className="card card-light mt-2"
+                      style={{ padding: 14, borderColor: 'var(--accent)' }}
+                    >
+                      <div className="field-label" style={{ marginBottom: 8 }}>
+                        Situation de majorité (Groupe +15 ans)
+                      </div>
+                      <div className="grid grid-2" style={{ gap: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => setAdultMajority('mineur_15_17')}
+                          className={`btn btn-sm ${
+                            adultMajority === 'mineur_15_17' ? 'btn-primary' : 'btn-outline-light'
+                          }`}
+                        >
+                          15-17 ans (mineur)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAdultMajority('majeur')}
+                          className={`btn btn-sm ${
+                            adultMajority === 'majeur' ? 'btn-primary' : 'btn-outline-light'
+                          }`}
+                        >
+                          18 ans et plus (majeur)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-2 mt-2" style={{ gap: 12 }}>
+                    <label className="field">
+                      <span className="field-label">Prénom du pratiquant</span>
+                      <input
+                        className="input"
+                        required
+                        value={participantFirstName}
+                        onChange={(e) => setParticipantFirstName(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Nom du pratiquant</span>
+                      <input
+                        className="input"
+                        required
+                        value={participantLastName}
+                        onChange={(e) => setParticipantLastName(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-2 mt-2" style={{ gap: 12 }}>
+                    <label className="field">
+                      <span className="field-label">Date de naissance</span>
+                      <input
+                        type="date"
+                        className="input"
+                        required
+                        value={birthDate}
+                        onChange={(e) => setBirthDate(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Genre</span>
+                      <select
+                        className="select"
+                        required
+                        value={gender}
+                        onChange={(e) => setGender(e.target.value)}
+                      >
+                        <option value="">Sélectionner...</option>
+                        <option value="homme">Homme</option>
+                        <option value="femme">Femme</option>
+                        <option value="autre">Autre</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {!isAuthenticated && (
+                    <div
+                      className="card card-light mt-2"
+                      style={{ padding: 14, display: 'grid', gap: 12 }}
+                    >
+                      <div className="field-label" style={{ marginBottom: 0 }}>
+                        Coordonnées pour votre futur Espace Membre
+                      </div>
+                      {isMinorParticipant && (
+                        <div className="grid grid-2" style={{ gap: 12 }}>
+                          <label className="field">
+                            <span className="field-label">Prénom du parent / tuteur</span>
+                            <input
+                              className="input"
+                              required
+                              value={guardianFirstName}
+                              onChange={(e) => setGuardianFirstName(e.target.value)}
+                              placeholder="Prénom du responsable légal"
+                            />
+                          </label>
+                          <label className="field">
+                            <span className="field-label">Nom du parent / tuteur</span>
+                            <input
+                              className="input"
+                              required
+                              value={guardianLastName}
+                              onChange={(e) => setGuardianLastName(e.target.value)}
+                              placeholder="Nom du responsable légal"
+                            />
+                          </label>
+                        </div>
+                      )}
+                      <div className="grid grid-2" style={{ gap: 12 }}>
+                        <label className="field">
+                          <span className="field-label">Adresse e-mail</span>
+                          <input
+                            type="email"
+                            className="input"
+                            required
+                            value={accountEmail}
+                            onChange={(e) => setAccountEmail(e.target.value)}
+                            placeholder="vous@exemple.fr"
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Mot de passe (8 car. min.)</span>
+                          <input
+                            type="password"
+                            className="input"
+                            required
+                            minLength={8}
+                            value={accountPassword}
+                            onChange={(e) => setAccountPassword(e.target.value)}
+                            placeholder="Créer un mot de passe"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Step 3: Droit à l'image */}
+                <div>
+                  <div className="eyebrow eyebrow--light">Étape 3</div>
+                  <h2 className="display-md mt-1">Droit à l’image</h2>
+                  <p className="text-muted-light mt-1" style={{ fontSize: '0.88rem' }}>
+                    L’association peut réaliser des photos et vidéos lors des séances ou événements
+                    pour sa communication (site web, réseaux). Le refus du droit à l’image est libre
+                    et ne bloque en aucun cas votre inscription.
+                  </p>
+                  <div className="grid grid-2 mt-2" style={{ gap: 10 }}>
+                    <label
+                      className={`card ${droitImageChoice === 'accept' ? 'card-offwhite' : 'card-light'}`}
+                      style={{
+                        padding: 14,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        borderColor: droitImageChoice === 'accept' ? 'var(--accent)' : undefined,
+                        boxShadow: droitImageChoice === 'accept' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="droit_image"
+                        value="accept"
+                        checked={droitImageChoice === 'accept'}
+                        onChange={() => setDroitImageChoice('accept')}
+                      />
+                      <span>J’accepte le droit à l’image</span>
+                    </label>
+                    <label
+                      className={`card ${droitImageChoice === 'refuse' ? 'card-offwhite' : 'card-light'}`}
+                      style={{
+                        padding: 14,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        borderColor: droitImageChoice === 'refuse' ? 'var(--accent)' : undefined,
+                        boxShadow: droitImageChoice === 'refuse' ? '0 0 0 2px var(--accent-tint-light)' : undefined,
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="droit_image"
+                        value="refuse"
+                        checked={droitImageChoice === 'refuse'}
+                        onChange={() => setDroitImageChoice('refuse')}
+                      />
+                      <span>Je refuse le droit à l’image</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Step 4: Questionnaire de santé (Download + 9 Questions) */}
+                <div>
+                  <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <div className="eyebrow eyebrow--light">Étape 4</div>
+                      <h2 className="display-md mt-1">Questionnaire de santé (9 questions)</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDownloadHealthForm}
+                      className="btn btn-sm btn-outline-light"
+                    >
+                      <Download size={14} />
+                      <span>Télécharger le fichier officiel</span>
+                    </button>
+                  </div>
+
+                  <div
+                    className="mt-2"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                      backgroundColor: 'var(--bg-white)',
+                      border: '1px solid var(--border-light)',
+                      borderRadius: 'var(--radius)',
+                      padding: 14,
+                    }}
+                  >
+                    {HEALTH_QUESTIONS.map((q, idx) => (
+                      <div
+                        key={idx}
+                        className="flex-between"
+                        style={{
+                          gap: 12,
+                          paddingBottom: idx < HEALTH_QUESTIONS.length - 1 ? 10 : 0,
+                          borderBottom:
+                            idx < HEALTH_QUESTIONS.length - 1
+                              ? '1px solid var(--border-light)'
+                              : 'none',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.86rem', flex: '1 1 280px' }}>
+                          <strong className="font-mono text-accent-light">{idx + 1}.</strong> {q}
+                        </span>
+                        <div className="flex-row" style={{ gap: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => handleHealthAnswer(idx, 'oui')}
+                            className={`btn btn-sm ${
+                              healthAnswers[idx] === 'oui' ? 'btn-primary' : 'btn-outline-light'
+                            }`}
+                          >
+                            Oui
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleHealthAnswer(idx, 'non')}
+                            className={`btn btn-sm ${
+                              healthAnswers[idx] === 'non' ? 'btn-dark' : 'btn-outline-light'
+                            }`}
+                          >
+                            Non
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {hasHealthYes && (
+                    <div className="alert alert-warning mt-2" style={{ borderWidth: 2 }}>
+                      <AlertTriangle size={20} style={{ flexShrink: 0, marginTop: 2 }} />
+                      <div style={{ fontSize: '0.88rem' }}>
+                        <strong>Attention - Avis médical obligatoire :</strong> vous avez répondu
+                        « Oui » à au moins une question de santé. Un avis médical est requis et vous
+                        devez obligatoirement déposer ci-dessous un{' '}
+                        <strong>
+                          véritable certificat médical comportant la mention « apte à la pratique du
+                          parkour »
+                        </strong>{' '}
+                        (quel que soit votre âge ou votre groupe).
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Step 5: Pièces justificatives (Uploads) */}
+                <div>
+                  <div className="eyebrow eyebrow--light">Étape 5</div>
+                  <h2 className="display-md mt-1">Pièces justificatives à déposer</h2>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}>
+                    {/* 1. Règlement intérieur */}
+                    <div className="card card-light" style={{ padding: 14 }}>
+                      <div className="flex-between" style={{ gap: 8 }}>
+                        <div className="flex-row">
+                          <FileText size={16} className="text-accent-light" />
+                          <strong>1. Règlement intérieur paraphé et signé *</strong>
+                        </div>
+                        <span className="badge badge-neutral-light">PDF / Image</span>
+                      </div>
+                      <p className="text-muted-light mt-1" style={{ fontSize: '0.82rem', margin: '4px 0 10px' }}>
+                        Note importante : le règlement intérieur doit être paraphé sur chaque page
+                        et signé avant d’être déposé.
+                      </p>
+                      <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
+                        <Upload size={14} />
+                        <span>
+                          {files.reglement ? files.reglement.name : 'Choisir le fichier'}
+                        </span>
+                        <input
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp"
+                          style={{ display: 'none' }}
+                          onChange={(e) => handleFileChange('reglement', e.target.files?.[0])}
+                        />
+                      </label>
+                    </div>
+
+                    {/* 2. Attestation RC */}
+                    <div className="card card-light" style={{ padding: 14 }}>
+                      <div className="flex-between" style={{ gap: 8 }}>
+                        <div className="flex-row">
+                          <ShieldCheck size={16} className="text-accent-light" />
+                          <strong>2. Attestation de responsabilité civile *</strong>
+                        </div>
+                        <span className="badge badge-neutral-light">PDF / Image</span>
+                      </div>
+                      <p className="text-muted-light mt-1" style={{ fontSize: '0.82rem', margin: '4px 0 10px' }}>
+                        Attestation d’assurance responsabilité civile en cours de validité couvrant
+                        le pratiquant.
+                      </p>
+                      <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
+                        <Upload size={14} />
+                        <span>{files.rc ? files.rc.name : 'Choisir le fichier'}</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp"
+                          style={{ display: 'none' }}
+                          onChange={(e) => handleFileChange('rc', e.target.files?.[0])}
+                        />
+                      </label>
+                    </div>
+
+                    {/* 3. Photo d'identité (reconnaissance interne) */}
+                    <div className="card card-light" style={{ padding: 14 }}>
+                      <div className="flex-between" style={{ gap: 8 }}>
+                        <div className="flex-row">
+                          <Camera size={16} className="text-accent-light" />
+                          <strong>3. Photo d’identité (reconnaissance interne) *</strong>
+                        </div>
+                        <span className="badge badge-neutral-light">JPG / PNG / WEBP</span>
+                      </div>
+                      <p className="text-muted-light mt-1" style={{ fontSize: '0.82rem', margin: '4px 0 10px' }}>
+                        Il ne s’agit pas d’une photo d’identité officielle d’état civil, mais
+                        simplement d’une photo récente et reconnaissable pour l’identification
+                        interne au club.
+                      </p>
+                      <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
+                        <Upload size={14} />
+                        <span>{files.photo ? files.photo.name : 'Choisir une photo'}</span>
+                        <input
+                          type="file"
+                          accept=".jpg,.jpeg,.png,.webp"
+                          style={{ display: 'none' }}
+                          onChange={(e) => handleFileChange('photo', e.target.files?.[0])}
+                        />
+                      </label>
+                    </div>
+
+                    {/* 4. Certificat médical (obligatoire si Groupe Adulte +15 et majeur 18+ OU réponse Oui santé) */}
+                    {(isAdult18Plus || hasHealthYes) && (
+                      <div
+                        className="card card-light"
+                        style={{ padding: 14, borderColor: 'var(--accent)', borderWidth: 2 }}
+                      >
+                        <div className="flex-between" style={{ gap: 8 }}>
+                          <div className="flex-row">
+                            <HeartPulse size={16} className="text-accent-light" />
+                            <strong>
+                              4. Véritable certificat médical « apte à la pratique du parkour » *
+                            </strong>
+                          </div>
+                          <span className="badge badge-accent-light">
+                            {hasHealthYes ? 'Obligatoire (Réponse Oui santé)' : 'Obligatoire (18+)'}
+                          </span>
+                        </div>
+                        <p className="text-muted-light mt-1" style={{ fontSize: '0.82rem', margin: '4px 0 10px' }}>
+                          {hasHealthYes
+                            ? 'Suite à votre réponse « Oui » au questionnaire de santé, un véritable certificat médical comportant explicitement la mention « apte à la pratique du parkour » est obligatoire pour valider votre dossier.'
+                            : 'Condition spécifique Groupe Adulte (+15 ans) pour les pratiquants majeurs (18 ans et plus) : le certificat doit comporter explicitement la mention « apte à la pratique du parkour ».'}
+                        </p>
+                        <label className="btn btn-sm btn-primary" style={{ cursor: 'pointer' }}>
+                          <Upload size={14} />
+                          <span>
+                            {files.medical ? files.medical.name : 'Déposer le certificat médical'}
+                          </span>
+                          <input
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png,.webp"
+                            style={{ display: 'none' }}
+                            onChange={(e) => handleFileChange('medical', e.target.files?.[0])}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Step 6: Pass'Sport / Promo */}
+                <div>
+                  <div className="eyebrow eyebrow--light">Étape 6 (Optionnel)</div>
+                  <h2 className="display-md mt-1">Pass’Sport / Coup de Pouce / Promo</h2>
+                  <p className="text-muted-light mt-1" style={{ fontSize: '0.84rem' }}>
+                    Pas encore votre code ? Vérifiez votre éligibilité et faites la demande officielle :{' '}
+                    <a
+                      href="https://pass.sports.gouv.fr"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-accent-light"
+                      style={{ textDecoration: 'underline', fontWeight: 600 }}
+                    >
+                      Pass’Sport (État) ↗
+                    </a>{' '}
+                    ·{' '}
+                    <a
+                      href="https://www.montpellier.fr"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-accent-light"
+                      style={{ textDecoration: 'underline', fontWeight: 600 }}
+                    >
+                      Coup de Pouce Jeune (Montpellier) ↗
+                    </a>
+                  </p>
+                  <div className="flex-row mt-2" style={{ alignItems: 'stretch' }}>
+                    <input
+                      className="input font-mono"
+                      style={{ flex: 1 }}
+                      placeholder="Ex: PASSPORT-50 ou COUPDEPOUCE"
+                      value={promoCode}
+                      onChange={(e) => setPromoCode(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleValidatePromo}
+                      disabled={validatingPromo || !promoCode.trim()}
+                      className="btn btn-outline-light"
+                    >
+                      <Tag size={15} />
+                      <span>{validatingPromo ? 'Vérification...' : 'Appliquer'}</span>
+                    </button>
+                  </div>
+                  {promoResult && (
+                    <div className="alert alert-success mt-2">
+                      <CheckCircle2 size={16} />
+                      <span>
+                        Code <strong>{promoResult.code}</strong> appliqué : -{promoResult.discountEur} €
+                      </span>
+                    </div>
+                  )}
+                  {promoError && (
+                    <div className="alert alert-danger mt-2">
+                      <AlertCircle size={16} />
+                      <span>{promoError}</span>
+                    </div>
+                  )}
+                </div>
+
+                {submitError && (
+                  <div className="alert alert-danger">
+                    <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                    <div>{submitError}</div>
+                  </div>
+                )}
+
+                {/* Options paramétrables (T-shirt et autres options Admin) */}
+                {activeOptions.length > 0 && (
+                  <div>
+                    <div className="eyebrow eyebrow--light">Options complémentaires</div>
+                    <h2 className="display-md mt-1">Équipement &amp; options (facultatif)</h2>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                      {activeOptions.map((opt) => {
+                        const checked = selectedOptionIds.includes(opt.id);
+                        const optEur = (Number(opt.price_cents) || 0) / 100;
+                        return (
+                          <div key={opt.id} className="card card-light" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, cursor: 'pointer' }}>
+                              <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleOption(opt.id)}
+                                />
+                                <span>
+                                  <strong>{opt.label}</strong>
+                                  <span className="text-muted-light" style={{ display: 'block', fontSize: '0.82rem' }}>
+                                    Option non incluse par défaut dans l’adhésion.
+                                  </span>
+                                </span>
+                              </span>
+                              <span className="font-mono text-accent-light" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                +{optEur} €
+                              </span>
+                            </label>
+
+                            {checked && opt.has_sizes && (
+                              <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid var(--border-light)' }}>
+                                <span className="font-mono text-muted-light" style={{ fontSize: '0.78rem', marginRight: 4 }}>
+                                  TAILLE :
+                                </span>
+                                {['XS', 'S', 'M', 'L', 'XL'].map((sz) => (
+                                  <button
+                                    key={sz}
+                                    type="button"
+                                    onClick={() => setTshirtSize(sz)}
+                                    className={`btn btn-sm ${tshirtSize === sz ? 'btn-dark' : 'btn-outline-light'}`}
+                                  >
+                                    {sz}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {discountEur > 0 && (
+                  <div className="alert alert-info">
+                    <ShieldCheck size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
+                    <div>
+                      <strong>Empreinte bancaire uniquement (7 jours max.) :</strong> le montant
+                      total (<strong>{basePrice} €</strong>) n&apos;est qu&apos;une empreinte
+                      bancaire temporaire. Le montant réduit après aides (<strong>{finalPrice} €</strong>)
+                      sera validé et prélevé uniquement une fois que l&apos;équipe de l&apos;association
+                      aura vérifié votre code et votre dossier (délai maximum de <strong>7 jours</strong>).
+                    </div>
+                  </div>
+                )}
+
+                <button type="submit" disabled={submitting} className="btn btn-primary btn-lg">
+                  {submitting
+                    ? 'Enregistrement et envoi des pièces...'
+                    : discountEur > 0
+                    ? `Valider mon dossier (Empreinte ${basePrice} € → Net ${finalPrice} €)`
+                    : `Valider mon dossier (${finalPrice} €)`}
+                </button>
+              </form>
+
+              {/* Summary Sidebar */}
+              <aside
+                className="card card-warm accent-bar-top"
+                style={{
+                  position: 'sticky',
+                  top: 84,
+                  maxHeight: 'calc(100vh - 104px)',
+                  overflowY: 'auto',
+                  padding: '18px 20px',
+                }}
+              >
+                <div className="eyebrow">Récapitulatif</div>
+                <h2 className="display-md mt-1" style={{ fontSize: '1.15rem' }}>{selectedGroup.title}</h2>
+                <div className="mt-2" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="flex-between" style={{ fontSize: '0.92rem' }}>
+                    <span className="text-muted-light">Cotisation annuelle</span>
+                    <span className="font-mono">{groupPrice} €</span>
+                  </div>
+                  {chosenOptions.map((opt) => (
+                    <div key={opt.id} className="flex-between" style={{ fontSize: '0.9rem' }}>
+                      <span className="text-muted-light">
+                        {opt.label}{opt.has_sizes ? ` (${tshirtSize})` : ''}
+                      </span>
+                      <span className="font-mono">+{(Number(opt.price_cents) || 0) / 100} €</span>
+                    </div>
+                  ))}
+
+                  {/* Options paramétrables (T-shirt et autres options Admin) */}
+                  {activeOptions.length > 0 && (
+                    <div style={{ marginTop: 4 }}>
+                      <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', marginBottom: 6 }}>
+                        OPTIONS COMPLÉMENTAIRES (FACULTATIF)
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {activeOptions.map((opt) => {
+                          const checked = selectedOptionIds.includes(opt.id);
+                          const optEur = (Number(opt.price_cents) || 0) / 100;
+                          return (
+                            <div key={opt.id} className="card card-light" style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer', fontSize: '0.88rem' }}>
+                                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleOption(opt.id)}
+                                  />
+                                  <strong>{opt.label}</strong>
+                                </span>
+                                <span className="font-mono text-accent-light" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                  +{optEur} €
+                                </span>
+                              </label>
+
+                              {checked && opt.has_sizes && (
+                                <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid var(--border-light)' }}>
+                                  <span className="font-mono text-muted-light" style={{ fontSize: '0.74rem', marginRight: 2 }}>
+                                    TAILLE :
+                                  </span>
+                                  {['XS', 'S', 'M', 'L', 'XL'].map((sz) => (
+                                    <button
+                                      key={sz}
+                                      type="button"
+                                      onClick={() => setTshirtSize(sz)}
+                                      className={`btn btn-sm ${tshirtSize === sz ? 'btn-dark' : 'btn-outline-light'}`}
+                                      style={{ padding: '2px 8px', fontSize: '0.75rem' }}
+                                    >
+                                      {sz}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {discountEur > 0 && (
+                    <div className="flex-between text-accent-light" style={{ fontSize: '0.9rem' }}>
+                      <span>Réduction ({promoResult.code})</span>
+                      <span className="font-mono">-{discountEur} €</span>
+                    </div>
+                  )}
+                  <div
+                    className="flex-between"
+                    style={{
+                      paddingTop: 10,
+                      borderTop: '1px solid var(--border-warm)',
+                      fontSize: '1.1rem',
+                    }}
+                  >
+                    <strong>{discountEur > 0 ? 'Montant validé après vérif.' : 'Total net à régler'}</strong>
+                    <strong className="font-mono text-accent-light">{finalPrice} €</strong>
+                  </div>
+
+                  {discountEur > 0 && (
+                    <p className="text-muted-light" style={{ fontSize: '0.76rem', margin: 0 }}>
+                      Empreinte bancaire initiale de {basePrice} € (non débitée), validation finale
+                      sous 7 jours max.
+                    </p>
+                  )}
+                </div>
+
+                <div
+                  className="mt-2"
+                  style={{ paddingTop: 12, borderTop: '1px solid var(--border-warm)' }}
+                >
+                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', marginBottom: 6 }}>
+                    INCLUS DANS L’ADHÉSION
+                  </div>
+                  <ul
+                    style={{
+                      listStyle: 'none',
+                      padding: 0,
+                      margin: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 5,
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    {INCLUDED_KIT.map((k) => (
+                      <li key={k} style={{ display: 'flex', gap: 6 }}>
+                        <CheckCircle2
+                          size={14}
+                          className="text-accent-light"
+                          style={{ flexShrink: 0, marginTop: 2 }}
+                        />
+                        <span className="text-muted-light">{k}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </aside>
+            </div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}

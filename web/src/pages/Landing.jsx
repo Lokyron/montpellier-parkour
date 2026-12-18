@@ -269,38 +269,24 @@ export default function Landing() {
               marginTop: 48,
             }}
           >
-            <div>
-              <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
-                2009
+            {(Array.isArray(siteContent.hero_stats) && siteContent.hero_stats.length > 0
+              ? siteContent.hero_stats
+              : [
+                  { value: '2009', label: 'Création de l’association à Montpellier' },
+                  { value: '100 %', label: 'Équipe dirigeante et encadrants bénévoles' },
+                  { value: 'FPK', label: 'Affiliée Fédération de Parkour' },
+                  { value: 'Dès 160 €', label: 'Saison complète licence + assurance + t-shirt (selon groupe)' },
+                ]
+            ).map((stat, idx) => (
+              <div key={idx}>
+                <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
+                  {stat.value}
+                </div>
+                <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
+                  {stat.label}
+                </div>
               </div>
-              <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
-                Création de l’association à Montpellier
-              </div>
-            </div>
-            <div>
-              <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
-                100 %
-              </div>
-              <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
-                Équipe dirigeante et encadrants bénévoles
-              </div>
-            </div>
-            <div>
-              <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
-                FPK
-              </div>
-              <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
-                Affiliée Fédération de Parkour
-              </div>
-            </div>
-            <div>
-              <div className="font-mono text-accent" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
-                160 €
-              </div>
-              <div className="text-muted-dark" style={{ fontSize: '0.88rem' }}>
-                Saison complète licence + assurance + t-shirt
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       </section>

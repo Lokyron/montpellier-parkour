@@ -31,6 +31,7 @@ webhooksRouter.post(
         type,
         entityId,
         sessionId,
+        paymentIntentId: session.payment_intent || null,
       });
 
       return res.json({ received: true, result });

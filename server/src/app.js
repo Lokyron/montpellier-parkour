@@ -22,6 +22,7 @@ import promosRouter from './routes/promos.js';
 import { webhooksRouter, paymentsRouter } from './routes/webhooks.js';
 import adminRouter from './routes/admin.js';
 import chatRouter from './routes/chat.js';
+import spotsRouter from './routes/spots.js';
 
 /**
  * Create and configure the Express application instance.
@@ -93,6 +94,7 @@ export function createApp() {
   app.use('/api/payments', paymentsRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/chat', chatRouter);
+  app.use('/api/spots', spotsRouter);
 
   // Explicit 404 JSON for unmatched API routes
   app.use('/api', notFoundHandler);

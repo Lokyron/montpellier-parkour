@@ -1,0 +1,908 @@
+{
+  "spots": [
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Celleneuve - Pôle emploi",
+      "desc": "Beaucoup de muret bas, très bon spot pour tout niveau",
+      "coords": [
+        43.61696,
+        3.825752
+      ],
+      "id": "spots-0"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Celleneuve-Spot2 (fontaine)",
+      "desc": "",
+      "coords": [
+        43.613976,
+        3.824304
+      ],
+      "id": "spots-1"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Mas Drevon-barres",
+      "desc": "",
+      "coords": [
+        43.595759,
+        3.868021
+      ],
+      "id": "spots-2"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Entrée de parking",
+      "desc": "",
+      "coords": [
+        43.596696,
+        3.865288
+      ],
+      "id": "spots-3"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Mas drevon-école",
+      "desc": "",
+      "coords": [
+        43.595324,
+        3.863297
+      ],
+      "id": "spots-4"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Antigone-Barres",
+      "desc": "Spot à barrières · une barrière est cassée au niveau des attaches. · grands passe muraille, passements divers",
+      "coords": [
+        43.609824,
+        3.888997
+      ],
+      "id": "spots-5"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Antigone-entrée de parking",
+      "desc": "",
+      "coords": [
+        43.609437,
+        3.888692
+      ],
+      "id": "spots-6"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Maison de la poésie",
+      "desc": "",
+      "coords": [
+        43.609317,
+        3.895308
+      ],
+      "id": "spots-7"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Corum-ruines",
+      "desc": "",
+      "coords": [
+        43.613733,
+        3.881192
+      ],
+      "id": "spots-8"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Beaux-arts",
+      "desc": "",
+      "coords": [
+        43.616768,
+        3.882233
+      ],
+      "id": "spots-9"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Bras rose-domino's",
+      "desc": "Grand saut de bras · Mur accroche beaucoup",
+      "coords": [
+        43.61591,
+        3.877378
+      ],
+      "id": "spots-10"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Peyrou-tribunal",
+      "desc": "Spot de détente et de saut de bras, pour débutants avancés.",
+      "coords": [
+        43.610309,
+        3.868963
+      ],
+      "id": "spots-11"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Mairie (Hôtel de Ville) arrirère",
+      "desc": "Spots mentale avec des détentes au dessus du vide",
+      "coords": [
+        43.597928,
+        3.897263
+      ],
+      "id": "spots-12"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Nouvelle fac de médecine",
+      "desc": "Accès: arrêt de tram Occitanie (L1) · Éviter en semaine vigile vous vire · Tables fragiles",
+      "coords": [
+        43.633482,
+        3.847881
+      ],
+      "id": "spots-13"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Parc ancienne fac médecine",
+      "desc": "",
+      "coords": [
+        43.613466,
+        3.874416
+      ],
+      "id": "spots-14"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Ancienne fac de médecine",
+      "desc": "Petit press engagé, saut de bras, passe-muraille et saut de fond",
+      "coords": [
+        43.612759,
+        3.874082
+      ],
+      "id": "spots-15"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Astruc",
+      "desc": "",
+      "coords": [
+        43.610318,
+        3.854285
+      ],
+      "id": "spots-16"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Fac de STAPS",
+      "desc": "Murets, tables en pierres. · Petit spot pour chats prec' engagés, retour et travail des prec' basiques. · Fac donc attention avec les profs en semaine",
+      "coords": [
+        43.641033,
+        3.852123
+      ],
+      "id": "spots-17"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Ipesud-prépa",
+      "desc": "Petits murets pour prec', chat-prec'. Idéal débutants et avancés.",
+      "coords": [
+        43.63738,
+        3.845089
+      ],
+      "id": "spots-18"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Les Hauts De Saint Priest-1",
+      "desc": "Petit spot barrières",
+      "coords": [
+        43.634792,
+        3.84403
+      ],
+      "id": "spots-19"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Les Hauts De Saint Priest-2",
+      "desc": "",
+      "coords": [
+        43.633736,
+        3.844924
+      ],
+      "id": "spots-20"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Antigone - Toit",
+      "desc": "Prec', gravier, grand sauts pallier du bas pour traceurs très bon niveau.",
+      "coords": [
+        43.610027,
+        3.888445
+      ],
+      "id": "spots-21"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Odysseum - Rue Tintoret",
+      "desc": "Entrée de résidence, murs différentes hauteurs. · Murs accrochent beaucoup / barres solides · Idéal tout niveau · Drops barre, chat, passe muraille, bras, retour",
+      "coords": [
+        43.605226,
+        3.910767
+      ],
+      "id": "spots-22"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Odysseum - Résidence",
+      "desc": "Attention résidence privé donc pas faire trop de vagues",
+      "coords": [
+        43.606242,
+        3.91141
+      ],
+      "id": "spots-23"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Odysseum - Funérarium",
+      "desc": "Le spot est en travaux, une partie a été détruite. On ne sait pas encore ce qu’il va devenir. · Gros spot la maîtrise de quelques bases est nécessaire. · Pompes funèbres donc respect et pas de musique",
+      "coords": [
+        43.615002,
+        3.936005
+      ],
+      "id": "spots-24"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Port marianne",
+      "desc": "Travaux finis ! · Bon spot freerun et flow ! Idéal pour travailler les stride en montée",
+      "coords": [
+        43.595607,
+        3.902556
+      ],
+      "id": "spots-25"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Cité U Boutonnet",
+      "desc": "Des spots partout · ATTENTION !! Cité U donc privé",
+      "coords": [
+        43.624717,
+        3.870259
+      ],
+      "id": "spots-26"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Parking CROUS",
+      "desc": "",
+      "coords": [
+        43.623012,
+        3.869634
+      ],
+      "id": "spots-27"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Rooftop boutonnet - Dojo",
+      "desc": "Accès au toit · Passe muraille, drops, plio, bras...",
+      "coords": [
+        43.622448,
+        3.871957
+      ],
+      "id": "spots-28"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Spot rose",
+      "desc": "Cages d'escaliers, plusieurs choses · Idéal débutants/intermédiaire · École en semaine",
+      "coords": [
+        43.624043,
+        3.87348
+      ],
+      "id": "spots-29"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Artero Paola",
+      "desc": "Spot mental Intermédiaire",
+      "coords": [
+        43.627022,
+        3.887859
+      ],
+      "id": "spots-30"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Fontaine Rosa Parks",
+      "desc": "Spot un peu technique · Niveau intermédiaire",
+      "coords": [
+        43.628148,
+        3.881158
+      ],
+      "id": "spots-31"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Fac des sciences",
+      "desc": "Fac donc risque d'expulsion · Évitez les weekend",
+      "coords": [
+        43.632434,
+        3.862064
+      ],
+      "id": "spots-32"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Fac Paul Valéry Parc",
+      "desc": "Ensemble de murets: passement détentes et flow",
+      "coords": [
+        43.63245,
+        3.869037
+      ],
+      "id": "spots-33"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Pitot - Amphi",
+      "desc": "Beaucoup de choses à faire. Attention ! Quelques problèmes avec la copropriété : il ne faut pas y aller à plus de 10 et éviter de faire du bruit. Également, ne pas faire de passe-muraille ni de bras. · Les structures et le toit sont très mal tolérés - risque élevé d’intervention de la police.",
+      "coords": [
+        43.61256,
+        3.870258
+      ],
+      "id": "spots-34"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Pitot - Parking",
+      "desc": "Plus safe niveau copropriété · Un peu mental · Bras, plio en hauteur, retour, passe muraille, défis marrants",
+      "coords": [
+        43.612569,
+        3.870988
+      ],
+      "id": "spots-35"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Paillade - passerelle",
+      "desc": "Rampe barrières, prec' muret face au vide ou inversement, percu, drop. · Un peu mental, niveau avancés/confirmés",
+      "coords": [
+        43.623523,
+        3.816661
+      ],
+      "id": "spots-36"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Paillade - Fosse",
+      "desc": "Spot très riche avec détente, prec', bras, chat, percu. · Niveau avancés · Attention souvent des wesh pour embêter, éviter d'y aller solo surtout si t'es un petit baptou ^^",
+      "coords": [
+        43.624078,
+        3.816885
+      ],
+      "id": "spots-37"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Paillade - Fontaine",
+      "desc": "Des petits trucs tout niveau, possibilité de faire de accros aussi, et du flow. · Un bon chat prec' à côté",
+      "coords": [
+        43.624862,
+        3.81632
+      ],
+      "id": "spots-38"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Paillade - Jardins",
+      "desc": "Face au poste de police (pas de soucis en revanche ils disent rien) · herbe pour accros, sauts de chat un peu partout, petit saut de fond, grand détente.",
+      "coords": [
+        43.626035,
+        3.816618
+      ],
+      "id": "spots-39"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Paillade - Labyrinthe barrières",
+      "desc": "Beaucoup de barrières très basses avec de grands murs. · Possibiités de flow, travail prec'-barre, prec' mentaux grands et sauts de bras, drop-prec' · Tout niveaux",
+      "coords": [
+        43.626897,
+        3.816555
+      ],
+      "id": "spots-40"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Halles de la Paillade",
+      "desc": "Du flow, des barrières un peu plus haut pour des chats, Des plots pour petits strides",
+      "coords": [
+        43.627852,
+        3.817276
+      ],
+      "id": "spots-41"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Tonnelles",
+      "desc": "Passage PMR avec barrière, détente au dessus de l'escalier, chat prec' barres",
+      "coords": [
+        43.613434,
+        3.839339
+      ],
+      "id": "spots-42"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Hôtel du département",
+      "desc": "Sans eau, petit spot avec quelques mouvs à faire · Dans l’hôtel du département il y a un spot fontaine sympa",
+      "coords": [
+        43.6242,
+        3.836748
+      ],
+      "id": "spots-43"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Spot de la forêt caché",
+      "desc": "Ruines dans un bois",
+      "coords": [
+        43.608064,
+        3.90815
+      ],
+      "id": "spots-44"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Parc Montcalm",
+      "desc": "Zone jeux en bois avec une grosse structure de rondins + jeu d'équilibre sympa",
+      "coords": [
+        43.596029,
+        3.861721
+      ],
+      "id": "spots-45"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Hôtel de région",
+      "desc": "",
+      "coords": [
+        43.607277,
+        3.897838
+      ],
+      "id": "spots-46"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Maison pour tous George Sand",
+      "desc": "De tout, tout niveau ATTENTION il y a eu du vandalisme il faut faire attention de ne pas dégrader le spot",
+      "coords": [
+        43.618886,
+        3.89392
+      ],
+      "id": "spots-47"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Maison pour tous Voltaire",
+      "desc": "Petits murets avec passements · A l'extérieur du parc (parking) barrières pour drop ou saut de bras + en haut un petit spot avec des bancs",
+      "coords": [
+        43.604192,
+        3.889138
+      ],
+      "id": "spots-48"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Fac de droit",
+      "desc": "Murets passage PMR, passements, prec', bras, chat",
+      "coords": [
+        43.614513,
+        3.876404
+      ],
+      "id": "spots-49"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Conseil du département - Amphithéâtre",
+      "desc": "Enchainement de marche de différentes hauteur",
+      "coords": [
+        43.623374,
+        3.83941
+      ],
+      "id": "spots-50"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Lidl - Escaliers et accès PMR",
+      "desc": "Ensemble de petites marche pour des precs contre bas et detentes contre haut",
+      "coords": [
+        43.602617,
+        3.890275
+      ],
+      "id": "spots-51"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Thêatre Agora - Murs",
+      "desc": "Passe muraille de différentes hauteurs, excellent grip sur le mur",
+      "coords": [
+        43.614293,
+        3.877472
+      ],
+      "id": "spots-52"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Place de Théssalie - Accès PMR",
+      "desc": "Accès PMR avec des barres pour des precs ...",
+      "coords": [
+        43.608085,
+        3.891064
+      ],
+      "id": "spots-53"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Esplanade de l'Europe",
+      "desc": "Gros passe muraille Attention un résidante râle souvent mais pas méchante",
+      "coords": [
+        43.607731,
+        3.894511
+      ],
+      "id": "spots-54"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Maire (Hôtel de ville)",
+      "desc": "Aération avec des precs sympa et enchainements",
+      "coords": [
+        43.598536,
+        3.896201
+      ],
+      "id": "spots-55"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Port Marianne - Parc",
+      "desc": "Petit parc en copeau de bois, idéale pour un training type \"ChaseTag\"",
+      "coords": [
+        43.601457,
+        3.903473
+      ],
+      "id": "spots-56"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Halles de la Paillade",
+      "desc": "Petite place avec des precs, détentes, flow...",
+      "coords": [
+        43.628514,
+        3.818163
+      ],
+      "id": "spots-57"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Château d'eau - Astruc",
+      "desc": "",
+      "coords": [
+        43.610791,
+        3.857704
+      ],
+      "id": "spots-58"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Fac Paul Valery Atrium",
+      "desc": "Détente et prec",
+      "coords": [
+        43.631309,
+        3.870131
+      ],
+      "id": "spots-59"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Point 63",
+      "desc": "Spot avec un peu de hauteur, un bon spot pour tous les niveaux",
+      "coords": [
+        43.643158,
+        3.836073
+      ],
+      "id": "spots-60"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Spot saint jean de védas",
+      "desc": "C’est le plus gros spot, adapté à tous les niveaux. On peut tout y faire. Attention cependant aux joueurs de pétanque : certains ne nous apprécient pas trop.",
+      "coords": [
+        43.577352,
+        3.824757
+      ],
+      "id": "spots-61"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Arbre de l'esplanade",
+      "desc": "Petit arbre sympathique pour travailler la mobilité dans les arbres, le côté primal, les press et les balancers.",
+      "coords": [
+        43.611562,
+        3.882039
+      ],
+      "id": "spots-62"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Galerie du triangle",
+      "desc": "Spot avec chats press, strides, press et sauts de détente. Pour pratiquants avancés et plus",
+      "coords": [
+        43.608712,
+        3.883054
+      ],
+      "id": "spots-63"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Point 67",
+      "desc": "Petit spot tout niveau",
+      "coords": [
+        43.609149,
+        3.883417
+      ],
+      "id": "spots-64"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "École Mitterrand",
+      "desc": "Détente,percu stride et press : idéal pour se mettre à l’aise avec ces notions. Spot pour débutants et plus",
+      "coords": [
+        43.630096,
+        3.831307
+      ],
+      "id": "spots-65"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Toit école Yourcenar",
+      "desc": "Press, saut de fond, percu, strides. Niveau avancé et plus",
+      "coords": [
+        43.633941,
+        3.831041
+      ],
+      "id": "spots-66"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Domaine d'o",
+      "desc": "Spot nature à gauche et saut de press à droite. Attention : ils n’aiment pas trop qu’on reste devant le château pour des raisons de sécurité.",
+      "coords": [
+        43.632746,
+        3.838697
+      ],
+      "id": "spots-67"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Rond Point du château d'o",
+      "desc": "Spot accès plutôt freerun, mais avec également des press, des sauts de bras, des wallruns… bref, il y en a pour tous les goûts !\"",
+      "coords": [
+        43.631218,
+        3.842154
+      ],
+      "id": "spots-68"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Point 72",
+      "desc": "Attention : ne pas venir à plusieurs. Une fois sur deux, on nous demande de partir. Niveau avancé et plus.",
+      "coords": [
+        43.63652,
+        3.843403
+      ],
+      "id": "spots-69"
+    },
+    {
+      "category": "spots",
+      "folder": "",
+      "name": "Place Max- Rouquette",
+      "desc": "Des percu et des détentes, des descentes en fluide depuis la haut du peyrou",
+      "coords": [
+        43.61197,
+        3.868122
+      ],
+      "id": "spots-70"
+    }
+  ],
+  "voyages": [
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Athens",
+      "desc": "",
+      "coords": [
+        37.98381,
+        23.727539
+      ],
+      "id": "voyages-0"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Marrakesh",
+      "desc": "",
+      "coords": [
+        31.629472,
+        -7.981084
+      ],
+      "id": "voyages-1"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Agadir",
+      "desc": "",
+      "coords": [
+        30.427755,
+        -9.598107
+      ],
+      "id": "voyages-2"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Barcelona",
+      "desc": "",
+      "coords": [
+        41.385064,
+        2.173404
+      ],
+      "id": "voyages-3"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Lisbon",
+      "desc": "",
+      "coords": [
+        38.722252,
+        -9.139337
+      ],
+      "id": "voyages-4"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Bucarest",
+      "desc": "",
+      "coords": [
+        44.426767,
+        26.102538
+      ],
+      "id": "voyages-5"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Lausanne",
+      "desc": "",
+      "coords": [
+        46.519653,
+        6.632273
+      ],
+      "id": "voyages-6"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Toulouse",
+      "desc": "",
+      "coords": [
+        43.604846,
+        1.442848
+      ],
+      "id": "voyages-7"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Marseille",
+      "desc": "",
+      "coords": [
+        43.302574,
+        5.369074
+      ],
+      "id": "voyages-8"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Madrid",
+      "desc": "",
+      "coords": [
+        40.416728,
+        -3.703291
+      ],
+      "id": "voyages-9"
+    },
+    {
+      "category": "voyages",
+      "folder": "",
+      "name": "Évry",
+      "desc": "",
+      "coords": [
+        48.629828,
+        2.441782
+      ],
+      "id": "voyages-10"
+    }
+  ]
+}

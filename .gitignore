@@ -2,9 +2,11 @@
 node_modules/
 **/node_modules/
 web/dist/
+web-v4/dist/
 
 # Base de données locale & fichiers téléversés
 server/data/
+server/src/data/
 *.db
 *.db-shm
 *.db-wal

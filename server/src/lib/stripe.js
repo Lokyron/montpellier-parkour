@@ -28,6 +28,7 @@ export async function createCheckoutSession({
   amountCents,
   customerEmail,
   metadata = {},
+  captureMethod = 'automatic',
   successPath = '/espace-membre?payment=success',
   cancelPath = '/espace-membre?payment=cancelled',
 }) {
@@ -51,6 +52,18 @@ export async function createCheckoutSession({
     mode: 'payment',
     payment_method_types: ['card'],
     customer_email: customerEmail || undefined,
+    ...(captureMethod === 'manual'
+      ? {
+          payment_intent_data: {
+            capture_method: 'manual',
+            metadata: {
+              type,
+              entity_id: String(entityId),
+              ...metadata,
+            },
+          },
+        }
+      : {}),
     line_items: [
       {
         price_data: {
@@ -119,9 +132,45 @@ export function parseWebhookEvent(rawBody, signatureHeader) {
 }
 
 /**
+ * Capture (or cancel) a manual-capture Stripe PaymentIntent hold for a membership.
+ */
+export async function captureMembershipHold({ paymentIntentId, amountToCaptureCents }) {
+  const stripe = getStripeClient();
+  const safeAmount = Math.max(0, Math.round(Number(amountToCaptureCents) || 0));
+
+  if (!stripe || !paymentIntentId || String(paymentIntentId).startsWith('pi_demo_')) {
+    return {
+      mode: 'demo',
+      simulated: true,
+      capturedCents: safeAmount,
+    };
+  }
+
+  if (safeAmount <= 0) {
+    const cancelled = await stripe.paymentIntents.cancel(paymentIntentId);
+    return {
+      mode: 'stripe',
+      simulated: false,
+      capturedCents: 0,
+      status: cancelled.status,
+    };
+  }
+
+  const captured = await stripe.paymentIntents.capture(paymentIntentId, {
+    amount_to_capture: safeAmount,
+  });
+  return {
+    mode: 'stripe',
+    simulated: false,
+    capturedCents: captured.amount_received ?? safeAmount,
+    status: captured.status,
+  };
+}
+
+/**
  * Idempotently fulfill a completed payment (membership, shop order, or event ticket).
  */
-export async function fulfillCheckoutSession({ type, entityId, sessionId }) {
+export async function fulfillCheckoutSession({ type, entityId, sessionId, paymentIntentId = null }) {
   const db = getDb();
   let emailJob = null;
   let result = null;
@@ -135,8 +184,25 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId }) {
       if (!membership) {
         throw new AppError(404, 'Adhésion introuvable pour ce paiement.');
       }
-      if (membership.status === 'active') {
+      if (membership.status === 'active' || membership.capture_status === 'authorized') {
         result = { alreadyProcessed: true, type, membership };
+        return;
+      }
+
+      if (membership.capture_status === 'pending_auth') {
+        const piId = paymentIntentId || `pi_demo_${membership.id}_${Date.now().toString(36)}`;
+        db.prepare(
+          `UPDATE memberships
+           SET capture_status = 'authorized',
+               hold_expires_at = datetime('now', '+7 days'),
+               stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?),
+               stripe_session_id = COALESCE(stripe_session_id, ?),
+               status = CASE WHEN status = 'pending_payment' OR status = 'draft' THEN 'pending_docs' ELSE status END
+           WHERE id = ?`
+        ).run(piId, sessionId || null, membership.id);
+
+        const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membership.id);
+        result = { alreadyProcessed: false, type, membership: updated, holdAuthorized: true };
         return;
       }
 

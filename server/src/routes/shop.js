@@ -8,6 +8,22 @@ import { sendTransactionalEmail } from '../lib/brevo.js';
 
 const router = Router();
 
+function parseProductGallery(p) {
+  let list = [];
+  if (p?.gallery_json) {
+    try {
+      const parsed = JSON.parse(p.gallery_json);
+      if (Array.isArray(parsed)) {
+        list = parsed.map((u) => String(u || '').trim()).filter(Boolean);
+      }
+    } catch {}
+  }
+  if (p?.image_url && !list.includes(p.image_url)) {
+    list.unshift(p.image_url);
+  }
+  return list;
+}
+
 router.get('/products', (_req, res) => {
   const db = getDb();
   const products = db.prepare('SELECT * FROM products WHERE active = 1 ORDER BY id ASC').all();
@@ -22,6 +38,7 @@ router.get('/products', (_req, res) => {
   res.json({
     products: products.map((p) => ({
       ...p,
+      gallery: parseProductGallery(p),
       variants: map.get(p.id) || [],
     })),
   });

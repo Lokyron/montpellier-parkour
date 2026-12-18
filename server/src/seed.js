@@ -36,15 +36,49 @@ export function seedDatabase() {
     insertSetting.run('current_season', '2026-2027');
     insertSetting.run('site_content', JSON.stringify(DEFAULT_SITE_CONTENT));
 
-    // 2. Demo accounts (password: Parkour2026!)
+    // 1b. Default active membership campaign
+    const existingCampaign = db
+      .prepare('SELECT id FROM membership_campaigns WHERE season = ?')
+      .get('2026-2027');
+    if (!existingCampaign) {
+      db.prepare(
+        `INSERT INTO membership_campaigns (season, label, opens_at, closes_at, status, is_active)
+         VALUES (?, ?, ?, ?, 'open', 1)`
+      ).run('2026-2027', 'Saison 2026-2027', '2026-06-01', '2027-06-30');
+    }
+    db.prepare(
+      `UPDATE memberships
+       SET campaign_id = (SELECT id FROM membership_campaigns WHERE membership_campaigns.season = memberships.season LIMIT 1)
+       WHERE campaign_id IS NULL`
+    ).run();
+
+    // Remove legacy demo / test member accounts if present (cascades to their minors/memberships)
+    db.prepare(
+      "DELETE FROM users WHERE email IN ('membre.demo@montpellier-parkour.fr', 'coach.admin@montpellier-parkour.fr', 'membre@montpellier-parkour.com')"
+    ).run();
+
+    // Migrate legacy placeholder admin email to Théo's real email if not yet migrated
+    const hasRealTheo = db.prepare('SELECT id FROM users WHERE email = ?').get('theo.caffin@gmail.com');
+    if (!hasRealTheo) {
+      db.prepare('UPDATE users SET email = ? WHERE email = ?').run(
+        'theo.caffin@gmail.com',
+        'admin@montpellier-parkour.com'
+      );
+    }
+
+    // 2. Team & initial accounts (password: Parkour2026!)
     const passwordHash = bcrypt.hashSync('Parkour2026!', 10);
     const demoUsers = [
       {
-        email: 'admin@montpellier-parkour.com',
+        email: 'theo.caffin@gmail.com',
         first_name: 'Théo',
         last_name: 'Caffin',
         phone: '0612345601',
         role: 'super_admin',
+        avatar_url: '/assets/official/team-theo.jpg',
+        team_title: 'Président & Encadrant',
+        parkour_since: 'Pratique le parkour depuis 2012 (14 ans)',
+        team_bio: 'Président de l’AMP et encadrant sur les groupes +15 ans. Passionné par les grands tracés urbains, la transmission et le développement de la communauté montpelliéraine.',
       },
       {
         email: 'secretaire@montpellier-parkour.com',
@@ -52,6 +86,10 @@ export function seedDatabase() {
         last_name: 'Laurent',
         phone: '0612345602',
         role: 'secretaire',
+        avatar_url: '/assets/official/team-manon.jpg',
+        team_title: 'Secrétaire',
+        parkour_since: 'Pratique le parkour depuis 2018 (8 ans)',
+        team_bio: 'Secrétaire de l’association : suivi des licences FPK, inscriptions, relation avec les familles et organisation des événements associatifs.',
       },
       {
         email: 'tresoriere@montpellier-parkour.com',
@@ -59,6 +97,10 @@ export function seedDatabase() {
         last_name: 'Moreau',
         phone: '0612345603',
         role: 'tresoriere',
+        avatar_url: '/assets/official/team-floriane.jpg',
+        team_title: 'Trésorière',
+        parkour_since: 'Pratique le parkour depuis 2017 (9 ans)',
+        team_bio: 'Trésorière de l’AMP. Gère le budget, les subventions, le suivi Pass’Sport / Coup de Pouce Jeune et les projets de déplacements.',
       },
       {
         email: 'coach@montpellier-parkour.com',
@@ -66,50 +108,84 @@ export function seedDatabase() {
         last_name: 'Benali',
         phone: '0612345604',
         role: 'encadrant',
+        avatar_url: '/assets/official/team-mehdi.jpg',
+        team_title: 'Responsable encadrants / Coach',
+        parkour_since: 'Pratique le parkour depuis 2014 (12 ans)',
+        team_bio: 'Coordinateur pédagogique et coach principal. Veille à la sécurité, à la progression technique et à la formation continue des encadrants bénévoles.',
       },
       {
-        email: 'membre@montpellier-parkour.com',
-        first_name: 'Lucas',
-        last_name: 'Martin',
-        phone: '0612345605',
-        role: 'membre',
+        email: 'maix@montpellier-parkour.com',
+        first_name: 'Maix',
+        last_name: 'AMP',
+        phone: '0612345606',
+        role: 'encadrant',
+        avatar_url: '/assets/official/team-maix.jpg',
+        team_title: 'Encadrant',
+        parkour_since: 'Pratique le parkour depuis 2016 (10 ans)',
+        team_bio: 'Encadrant terrain sur les sessions extérieures. Spécialiste des sauts de précision, de l’équilibre et de la lecture d’obstacles en milieu urbain.',
+      },
+      {
+        email: 'evane@montpellier-parkour.com',
+        first_name: 'Evane',
+        last_name: 'AMP',
+        phone: '0612345607',
+        role: 'encadrant',
+        avatar_url: '/assets/official/team-evane.jpg',
+        team_title: 'Encadrante',
+        parkour_since: 'Pratique le parkour depuis 2019 (7 ans)',
+        team_bio: 'Encadrante auprès des jeunes et des débutants. Met l’accent sur la fluidité, la confiance en soi et l’entraide au sein du groupe.',
+      },
+      {
+        email: 'louis@montpellier-parkour.com',
+        first_name: 'Louis',
+        last_name: 'AMP',
+        phone: '0612345608',
+        role: 'encadrant',
+        avatar_url: '/assets/official/team-louis.jpg',
+        team_title: 'Encadrant',
+        parkour_since: 'Pratique le parkour depuis 2017 (9 ans)',
+        team_bio: 'Encadrant passionné par le franchissement rapide, la préparation physique fonctionnelle et les réceptions maîtrisées.',
+      },
+      {
+        email: 'simon@montpellier-parkour.com',
+        first_name: 'Simon',
+        last_name: 'AMP',
+        phone: '0612345609',
+        role: 'encadrant',
+        avatar_url: '/assets/official/team-simon.jpg',
+        team_title: 'Encadrant',
+        parkour_since: 'Pratique le parkour depuis 2018 (8 ans)',
+        team_bio: 'Encadrant sur les créneaux indoor et extérieur, avec une approche ludique axée sur la créativité et le dépassement de soi.',
       },
     ];
 
     const insertUser = db.prepare(
-      `INSERT OR IGNORE INTO users (email, password_hash, first_name, last_name, phone, role)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO users (email, password_hash, first_name, last_name, phone, role, avatar_url, team_title)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const u of demoUsers) {
-      insertUser.run(u.email, passwordHash, u.first_name, u.last_name, u.phone, u.role);
+      insertUser.run(u.email, passwordHash, u.first_name, u.last_name, u.phone, u.role, u.avatar_url || null, u.team_title || null);
     }
-    const upsertDemoUser = db.prepare(
-      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(email) DO UPDATE SET
-         password_hash = excluded.password_hash,
-         first_name = excluded.first_name,
-         last_name = excluded.last_name,
-         phone = COALESCE(users.phone, excluded.phone),
-         role = excluded.role`
+    // Backfill avatar_url / team_title / parkour_since / team_bio only if NULL on existing seeded accounts
+    const backfillTeamMeta = db.prepare(
+      `UPDATE users
+       SET avatar_url = COALESCE(avatar_url, ?),
+           team_title = COALESCE(team_title, ?),
+           parkour_since = COALESCE(parkour_since, ?),
+           team_bio = COALESCE(team_bio, ?)
+       WHERE email = ?`
     );
-    upsertDemoUser.run(
-      'membre.demo@montpellier-parkour.fr',
-      bcrypt.hashSync('MembreDemo2026!', 10),
-      'Camille',
-      'Dupont',
-      '0612345610',
-      'membre'
-    );
-    upsertDemoUser.run(
-      'coach.admin@montpellier-parkour.fr',
-      bcrypt.hashSync('CoachAdmin2026!', 10),
-      'Théo',
-      'Coach Admin',
-      '0612345611',
-      'super_admin'
-    );
-
+    for (const u of demoUsers) {
+      if (u.avatar_url || u.team_title || u.parkour_since || u.team_bio) {
+        backfillTeamMeta.run(
+          u.avatar_url || null,
+          u.team_title || null,
+          u.parkour_since || null,
+          u.team_bio || null,
+          u.email
+        );
+      }
+    }
     // 3. Course groups (real AMP catalog from BRIEF.md)
     const groups = [
       {
@@ -568,59 +644,6 @@ export function seedDatabase() {
     );
     for (const pr of promos) {
       insertPromo.run(pr.code, pr.kind, pr.discount_type, pr.discount_value, pr.max_uses);
-    }
-
-    // 8. Demo minor & active adult membership for Lucas Martin (membre@montpellier-parkour.com)
-    if (membre) {
-      const existingMinors = db
-        .prepare('SELECT COUNT(*) as c FROM minors WHERE parent_user_id = ?')
-        .get(membre.id).c;
-      if (existingMinors === 0) {
-        const minorRes = db
-          .prepare(
-            `INSERT INTO minors (parent_user_id, first_name, last_name, birth_date)
-             VALUES (?, ?, ?, ?)`
-          )
-          .run(membre.id, 'Léo', 'Martin', '2014-05-12');
-
-        // Active adult membership for Lucas in 15-debutant
-        db.prepare(
-          `INSERT INTO memberships
-             (user_id, minor_id, group_id, season, status, base_price_cents, discount_cents, stripe_fee_cents, final_price_cents, image_rights_accepted, is_adult_practitioner, paid_at)
-           VALUES (?, NULL, ?, '2026-2027', 'active', 16000, 0, 0, 16000, 1, 1, datetime('now'))`
-        ).run(membre.id, groupBySlug['15-debutant']);
-
-        // Pending dossier for minor Léo in 10-14-debutant
-        db.prepare(
-          `INSERT INTO memberships
-             (user_id, minor_id, group_id, season, status, base_price_cents, discount_cents, stripe_fee_cents, final_price_cents, pass_sport_code, image_rights_accepted, is_adult_practitioner)
-           VALUES (?, ?, ?, '2026-2027', 'pending_docs', 18000, 5000, 0, 13000, 'PASSSPORT50', 1, 0)`
-        ).run(membre.id, minorRes.lastInsertRowid, groupBySlug['10-14-debutant']);
-      }
-    }
-
-    // 9. Sample active membership for Camille Dupont (membre.demo@montpellier-parkour.fr)
-    const membreDemo = db
-      .prepare('SELECT id FROM users WHERE email = ?')
-      .get('membre.demo@montpellier-parkour.fr');
-    if (membreDemo && groupBySlug['15-debutant']) {
-      const existingDemoMemberships = db
-        .prepare('SELECT COUNT(*) as c FROM memberships WHERE user_id = ?')
-        .get(membreDemo.id).c;
-      if (existingDemoMemberships === 0) {
-        db.prepare(
-          `INSERT INTO memberships
-             (user_id, minor_id, group_id, season, status,
-              base_price_cents, discount_cents, stripe_fee_cents, final_price_cents,
-              image_rights_accepted, is_adult_practitioner, birth_date, health_questionnaire_json,
-              paid_at)
-           VALUES (?, NULL, ?, '2026-2027', 'active', 16000, 0, 0, 16000, 1, 1, '1999-05-14', ?, datetime('now'))`
-        ).run(
-          membreDemo.id,
-          groupBySlug['15-debutant'],
-          JSON.stringify({ all_negative: true, answers: {} })
-        );
-      }
     }
   });
 

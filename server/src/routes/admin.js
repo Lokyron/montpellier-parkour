@@ -8,7 +8,7 @@ import { getDb, getSetting, setSetting } from '../db.js';
 import { authenticate, requireRole, ROLES, sanitizeUser } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
-import { createCheckoutSession } from '../lib/stripe.js';
+import { captureMembershipHold, createCheckoutSession } from '../lib/stripe.js';
 import {
   calculateMembershipPricing,
   normalizeOptionalIdArrayJson,
@@ -282,6 +282,7 @@ router.get(
       .prepare(
         `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role,
                 u.assigned_group_id, u.is_group_admin,
+                u.avatar_url, u.team_title, u.team_pole, u.team_bio, u.parkour_since, u.show_in_team,
                 ag.name AS assigned_group_name,
                 u.totp_enabled, u.brevo_synced_at, u.created_at,
                 (SELECT COUNT(*) FROM minors mi WHERE mi.parent_user_id = u.id) AS minors_count,
@@ -305,6 +306,7 @@ router.get(
           ...u,
           totp_enabled: Boolean(u.totp_enabled),
           is_group_admin: Boolean(u.is_group_admin),
+          show_in_team: u.show_in_team === undefined ? true : Boolean(u.show_in_team),
           primary_group_id: u.assigned_group_id || activeOrLatestMs?.group_id || null,
           primary_group_name: u.assigned_group_name || activeOrLatestMs?.group_name || null,
           birth_date: birthDate,
@@ -349,15 +351,63 @@ router.put(
           : 0
         : user.is_group_admin ?? 0;
 
+    const teamTitle =
+      req.body?.team_title !== undefined
+        ? req.body.team_title
+          ? String(req.body.team_title).trim()
+          : null
+        : user.team_title ?? null;
+
+    const teamPole =
+      req.body?.team_pole !== undefined
+        ? req.body.team_pole
+          ? String(req.body.team_pole).trim()
+          : null
+        : user.team_pole ?? null;
+
+    const teamBio =
+      req.body?.team_bio !== undefined
+        ? req.body.team_bio
+          ? String(req.body.team_bio).trim()
+          : null
+        : user.team_bio ?? null;
+
+    const parkourSince =
+      req.body?.parkour_since !== undefined
+        ? req.body.parkour_since
+          ? String(req.body.parkour_since).trim()
+          : null
+        : user.parkour_since ?? null;
+
+    const showInTeam =
+      req.body?.show_in_team !== undefined
+        ? req.body.show_in_team
+          ? 1
+          : 0
+        : user.show_in_team ?? 1;
+
     if (!firstName || !lastName) {
       throw new AppError(400, 'Prénom et nom sont obligatoires.');
     }
 
     db.prepare(
       `UPDATE users
-       SET first_name = ?, last_name = ?, phone = ?, assigned_group_id = ?, is_group_admin = ?
+       SET first_name = ?, last_name = ?, phone = ?, assigned_group_id = ?, is_group_admin = ?,
+           team_title = ?, team_pole = ?, team_bio = ?, parkour_since = ?, show_in_team = ?
        WHERE id = ?`
-    ).run(firstName, lastName, phone, assignedGroupId, assignedGroupId ? isGroupAdmin : 0, targetId);
+    ).run(
+      firstName,
+      lastName,
+      phone,
+      assignedGroupId,
+      assignedGroupId ? isGroupAdmin : 0,
+      teamTitle,
+      teamPole,
+      teamBio,
+      parkourSince,
+      showInTeam,
+      targetId
+    );
 
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
     res.json({ member: sanitizeUser(updated) });
@@ -394,6 +444,205 @@ router.put(
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
 
     res.json({ member: sanitizeUser(updated) });
+  })
+);
+
+router.delete(
+  '/members/:id',
+  requireRole('super_admin'),
+  asyncHandler(async (req, res) => {
+    const targetId = Number(req.params.id);
+    if (targetId === req.user.id) {
+      throw new AppError(400, 'Vous ne pouvez pas supprimer votre propre compte.');
+    }
+
+    const db = getDb();
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    if (!user) {
+      throw new AppError(404, 'Utilisateur introuvable.');
+    }
+
+    if (user.role === 'super_admin') {
+      const superAdmins = db
+        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin'")
+        .get().c;
+      if (superAdmins <= 1) {
+        throw new AppError(409, 'Impossible de supprimer le dernier Super Admin.');
+      }
+    }
+
+    db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
+    res.json({ ok: true, deleted_id: targetId });
+  })
+);
+
+function getCampaignStats(db, campaign) {
+  const rows = db
+    .prepare(
+      `SELECT m.*, cg.name AS group_name,
+              COALESCE(m.gender, mi.gender, u.gender) AS resolved_gender
+       FROM memberships m
+       LEFT JOIN course_groups cg ON cg.id = m.group_id
+       LEFT JOIN minors mi ON mi.id = m.minor_id
+       LEFT JOIN users u ON u.id = m.user_id
+       WHERE m.campaign_id = ? OR (m.campaign_id IS NULL AND m.season = ?)`
+    )
+    .all(campaign.id, campaign.season);
+
+  let activeCount = 0;
+  let pendingCount = 0;
+  let rejectedCount = 0;
+  let collectedCents = 0;
+  let aidCents = 0;
+  const genderCounts = { homme: 0, femme: 0, autre: 0, non_renseigne: 0 };
+  const byGroupMap = new Map();
+
+  for (const r of rows) {
+    if (r.status === 'active') {
+      activeCount += 1;
+      collectedCents += Number(r.final_price_cents || 0);
+      aidCents += Number(r.discount_cents || 0);
+    } else if (r.status === 'rejected') {
+      rejectedCount += 1;
+    } else {
+      pendingCount += 1;
+    }
+
+    const g = r.resolved_gender;
+    if (g === 'homme') genderCounts.homme += 1;
+    else if (g === 'femme') genderCounts.femme += 1;
+    else if (g === 'autre') genderCounts.autre += 1;
+    else genderCounts.non_renseigne += 1;
+
+    const gName = r.group_name || 'Autre';
+    if (!byGroupMap.has(gName)) byGroupMap.set(gName, { group_name: gName, total: 0, active: 0 });
+    const entry = byGroupMap.get(gName);
+    entry.total += 1;
+    if (r.status === 'active') entry.active += 1;
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const afterOpen = !campaign.opens_at || todayIso >= campaign.opens_at;
+  const beforeClose = !campaign.closes_at || todayIso <= campaign.closes_at;
+
+  return {
+    ...campaign,
+    is_active: Boolean(campaign.is_active),
+    is_open_now: campaign.status === 'open' && afterOpen && beforeClose,
+    stats: {
+      total_count: rows.length,
+      active_count: activeCount,
+      pending_count: pendingCount,
+      rejected_count: rejectedCount,
+      collected_cents: collectedCents,
+      aid_cents: aidCents,
+      gender_counts: genderCounts,
+      by_group: Array.from(byGroupMap.values()),
+    },
+  };
+}
+
+router.get(
+  '/campaigns',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  (_req, res) => {
+    const db = getDb();
+    const campaigns = db
+      .prepare('SELECT * FROM membership_campaigns ORDER BY is_active DESC, season DESC, id DESC')
+      .all();
+    res.json({ campaigns: campaigns.map((c) => getCampaignStats(db, c)) });
+  }
+);
+
+router.post(
+  '/campaigns',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const season = String(req.body?.season || '').trim();
+    const label = String(req.body?.label || (season ? `Saison ${season}` : '')).trim();
+    const opensAt = req.body?.opens_at ? String(req.body.opens_at).trim() : null;
+    const closesAt = req.body?.closes_at ? String(req.body.closes_at).trim() : null;
+    const status = ['draft', 'open', 'closed'].includes(req.body?.status) ? req.body.status : 'draft';
+    const isActive = Boolean(req.body?.is_active);
+
+    if (!season) {
+      throw new AppError(400, 'La saison scolaire est obligatoire (ex: 2027-2028).');
+    }
+
+    const db = getDb();
+    if (db.prepare('SELECT id FROM membership_campaigns WHERE season = ?').get(season)) {
+      throw new AppError(409, `Une campagne existe déjà pour la saison ${season}.`);
+    }
+
+    const tx = db.transaction(() => {
+      if (isActive) {
+        db.prepare('UPDATE membership_campaigns SET is_active = 0').run();
+        db.prepare(
+          "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('current_season', ?)"
+        ).run(season);
+      }
+      const info = db
+        .prepare(
+          `INSERT INTO membership_campaigns (season, label, opens_at, closes_at, status, is_active)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(season, label, opensAt, closesAt, status, isActive ? 1 : 0);
+      return info.lastInsertRowid;
+    });
+
+    const newId = tx();
+    const created = db.prepare('SELECT * FROM membership_campaigns WHERE id = ?').get(newId);
+    res.status(201).json({ campaign: getCampaignStats(db, created) });
+  })
+);
+
+router.put(
+  '/campaigns/:id',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM membership_campaigns WHERE id = ?').get(id);
+    if (!existing) {
+      throw new AppError(404, 'Campagne introuvable.');
+    }
+
+    const label = req.body?.label !== undefined ? String(req.body.label).trim() : existing.label;
+    const opensAt =
+      req.body?.opens_at !== undefined
+        ? req.body.opens_at
+          ? String(req.body.opens_at).trim()
+          : null
+        : existing.opens_at;
+    const closesAt =
+      req.body?.closes_at !== undefined
+        ? req.body.closes_at
+          ? String(req.body.closes_at).trim()
+          : null
+        : existing.closes_at;
+    const status =
+      req.body?.status !== undefined && ['draft', 'open', 'closed'].includes(req.body.status)
+        ? req.body.status
+        : existing.status;
+    const isActive =
+      req.body?.is_active !== undefined ? Boolean(req.body.is_active) : Boolean(existing.is_active);
+
+    db.transaction(() => {
+      if (isActive) {
+        db.prepare('UPDATE membership_campaigns SET is_active = 0').run();
+        db.prepare(
+          "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('current_season', ?)"
+        ).run(existing.season);
+      }
+      db.prepare(
+        `UPDATE membership_campaigns
+         SET label = ?, opens_at = ?, closes_at = ?, status = ?, is_active = ?
+         WHERE id = ?`
+      ).run(label, opensAt, closesAt, status, isActive ? 1 : 0, id);
+    })();
+
+    const updated = db.prepare('SELECT * FROM membership_campaigns WHERE id = ?').get(id);
+    res.json({ campaign: getCampaignStats(db, updated) });
   })
 );
 
@@ -557,6 +806,92 @@ router.put(
         ...formatMembershipRow(updatedMembership),
         documents: updatedDocs.map((d) => ({ ...d, file_url: `/api/documents/${d.id}/file` })),
       },
+    });
+  })
+);
+
+router.post(
+  '/memberships/:id/capture',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const membershipId = Number(req.params.id);
+    const action = String(req.body?.action || 'capture_reduced').trim();
+    if (!['capture_reduced', 'capture_full', 'cancel'].includes(action)) {
+      throw new AppError(400, 'Action de capture invalide.');
+    }
+
+    const db = getDb();
+    const membership = db
+      .prepare(
+        `SELECT m.*, u.email, u.first_name, cg.name AS group_name
+         FROM memberships m
+         JOIN users u ON u.id = m.user_id
+         JOIN course_groups cg ON cg.id = m.group_id
+         WHERE m.id = ?`
+      )
+      .get(membershipId);
+
+    if (!membership) {
+      throw new AppError(404, 'Adhésion introuvable.');
+    }
+    if (membership.capture_status !== 'authorized') {
+      throw new AppError(400, 'Aucune empreinte bancaire active en attente de capture sur ce dossier.');
+    }
+
+    const amountToCapture =
+      action === 'cancel'
+        ? 0
+        : action === 'capture_full'
+        ? Number(membership.hold_amount_cents || membership.base_price_cents || 0)
+        : Number(membership.final_price_cents || 0);
+
+    const captureRes = await captureMembershipHold({
+      paymentIntentId: membership.stripe_payment_intent_id,
+      amountToCaptureCents: amountToCapture,
+    });
+
+    if (action === 'cancel') {
+      db.prepare(
+        `UPDATE memberships
+         SET capture_status = 'cancelled', status = 'rejected'
+         WHERE id = ?`
+      ).run(membershipId);
+    } else if (action === 'capture_full') {
+      db.prepare(
+        `UPDATE memberships
+         SET capture_status = 'captured',
+             discount_cents = 0,
+             final_price_cents = ?,
+             status = 'active',
+             paid_at = COALESCE(paid_at, datetime('now'))
+         WHERE id = ?`
+      ).run(amountToCapture, membershipId);
+    } else {
+      db.prepare(
+        `UPDATE memberships
+         SET capture_status = 'captured',
+             status = 'active',
+             paid_at = COALESCE(paid_at, datetime('now'))
+         WHERE id = ?`
+      ).run(membershipId);
+    }
+
+    const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membershipId);
+
+    await sendTransactionalEmail({
+      to: membership.email,
+      subject: `Validation de votre paiement AMP - ${membership.group_name}`,
+      templateCode: 'membership_capture',
+      html:
+        action === 'cancel'
+          ? `<p>Bonjour ${membership.first_name},</p><p>L’empreinte bancaire pour votre dossier <strong>${membership.group_name}</strong> a été annulée sans débit.</p>`
+          : `<p>Bonjour ${membership.first_name},</p><p>Votre dossier <strong>${membership.group_name}</strong> a été validé. Le montant final prélevé sur votre empreinte bancaire est de <strong>${(amountToCapture / 100).toFixed(2)} €</strong>.</p>`,
+    });
+
+    res.json({
+      ok: true,
+      capture: captureRes,
+      membership: formatMembershipRow(updated),
     });
   })
 );
@@ -1287,13 +1622,22 @@ router.post(
     }
 
     let createdProduct = null;
+    const galleryInput = Array.isArray(req.body?.gallery)
+      ? req.body.gallery.map((u) => String(u || '').trim()).filter(Boolean)
+      : [];
+    const resolvedImageUrl = imageUrl || galleryInput[0] || null;
+    if (resolvedImageUrl && !galleryInput.includes(resolvedImageUrl)) {
+      galleryInput.unshift(resolvedImageUrl);
+    }
+    const galleryJson = galleryInput.length > 0 ? JSON.stringify(galleryInput) : null;
+
     const tx = db.transaction(() => {
       const prodInfo = db
         .prepare(
-          `INSERT INTO products (slug, name, category, description, price_cents, image_url, active)
-           VALUES (?, ?, ?, ?, ?, ?, 1)`
+          `INSERT INTO products (slug, name, category, description, price_cents, image_url, gallery_json, active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
         )
-        .run(slug, name, category, description, Math.round(priceCents), imageUrl);
+        .run(slug, name, category, description, Math.round(priceCents), resolvedImageUrl, galleryJson);
 
       const productId = prodInfo.lastInsertRowid;
       const insertVar = db.prepare(
@@ -1350,12 +1694,23 @@ router.put(
             ? String(req.body.image_url).trim() || null
             : null
           : existing.image_url;
+      let galleryJson = existing.gallery_json ?? null;
+      let effectiveImageUrl = imageUrl;
+      if (Array.isArray(req.body?.gallery)) {
+        const cleanGallery = req.body.gallery.map((u) => String(u || '').trim()).filter(Boolean);
+        if (!effectiveImageUrl && cleanGallery.length > 0) {
+          effectiveImageUrl = cleanGallery[0];
+        } else if (effectiveImageUrl && !cleanGallery.includes(effectiveImageUrl) && req.body?.image_url !== null) {
+          cleanGallery.unshift(effectiveImageUrl);
+        }
+        galleryJson = cleanGallery.length > 0 ? JSON.stringify(cleanGallery) : null;
+      }
       const active =
         req.body?.active !== undefined ? (req.body.active ? 1 : 0) : existing.active;
 
       db.prepare(
-        'UPDATE products SET name = ?, description = ?, price_cents = ?, image_url = ?, active = ? WHERE id = ?'
-      ).run(name, description, priceCents, imageUrl, active, productId);
+        'UPDATE products SET name = ?, description = ?, price_cents = ?, image_url = ?, gallery_json = ?, active = ? WHERE id = ?'
+      ).run(name, description, priceCents, effectiveImageUrl, galleryJson, active, productId);
 
       if (Array.isArray(req.body?.variants)) {
         for (const v of req.body.variants) {
@@ -1738,6 +2093,22 @@ router.get(
       settings: {
         stripe_pass_fees: getSetting('stripe_pass_fees', '0') === '1',
         current_season: getSetting('current_season', '2026-2027'),
+        tshirt_option_price_cents: Number(getSetting('tshirt_option_price_cents', '2000')),
+        aid_reference_season: getSetting('aid_reference_season', '2026-2027'),
+        pass_sport_amount_cents: Number(getSetting('pass_sport_amount_cents', '5000')),
+        coup_de_pouce_amount_cents: Number(getSetting('coup_de_pouce_amount_cents', '5000')),
+        calculator_options: (() => {
+          const raw = getSetting('calculator_options_json', '');
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) return parsed;
+            } catch {}
+          }
+          return [
+            { id: 'tshirt-amp', label: 'T-shirt officiel AMP', price_cents: Number(getSetting('tshirt_option_price_cents', '2000')), has_sizes: true, active: true },
+          ];
+        })(),
       },
     });
   }
@@ -1757,11 +2128,56 @@ router.put(
     if (req.body?.current_season) {
       setSetting('current_season', String(req.body.current_season).trim());
     }
+    if (req.body?.tshirt_option_price_cents !== undefined) {
+      const cents = Math.max(0, Math.round(Number(req.body.tshirt_option_price_cents) || 0));
+      setSetting('tshirt_option_price_cents', String(cents));
+    }
+    if (req.body?.aid_reference_season) {
+      setSetting('aid_reference_season', String(req.body.aid_reference_season).trim());
+    }
+    if (req.body?.pass_sport_amount_cents !== undefined) {
+      setSetting('pass_sport_amount_cents', String(Math.max(0, Math.round(Number(req.body.pass_sport_amount_cents) || 0))));
+    }
+    if (req.body?.coup_de_pouce_amount_cents !== undefined) {
+      setSetting('coup_de_pouce_amount_cents', String(Math.max(0, Math.round(Number(req.body.coup_de_pouce_amount_cents) || 0))));
+    }
+    if (Array.isArray(req.body?.calculator_options)) {
+      const cleanOpts = req.body.calculator_options
+        .map((o, idx) => ({
+          id: String(o.id || `opt-${Date.now()}-${idx}`).trim(),
+          label: String(o.label || 'Option').trim(),
+          price_cents: Math.max(0, Math.round(Number(o.price_cents) || 0)),
+          has_sizes: Boolean(o.has_sizes),
+          active: o.active !== false,
+        }))
+        .filter((o) => o.label.length > 0);
+      setSetting('calculator_options_json', JSON.stringify(cleanOpts));
+      const tshirtOpt = cleanOpts.find((o) => o.id === 'tshirt-amp');
+      if (tshirtOpt) {
+        setSetting('tshirt_option_price_cents', String(tshirtOpt.price_cents));
+      }
+    }
 
     res.json({
       settings: {
         stripe_pass_fees: getSetting('stripe_pass_fees', '0') === '1',
         current_season: getSetting('current_season', '2026-2027'),
+        tshirt_option_price_cents: Number(getSetting('tshirt_option_price_cents', '2000')),
+        aid_reference_season: getSetting('aid_reference_season', '2026-2027'),
+        pass_sport_amount_cents: Number(getSetting('pass_sport_amount_cents', '5000')),
+        coup_de_pouce_amount_cents: Number(getSetting('coup_de_pouce_amount_cents', '5000')),
+        calculator_options: (() => {
+          const raw = getSetting('calculator_options_json', '');
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) return parsed;
+            } catch {}
+          }
+          return [
+            { id: 'tshirt-amp', label: 'T-shirt officiel AMP', price_cents: Number(getSetting('tshirt_option_price_cents', '2000')), has_sizes: true, active: true },
+          ];
+        })(),
       },
     });
   }
