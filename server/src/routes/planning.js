@@ -8,7 +8,7 @@ const router = Router();
 
 router.get(
   '/sessions',
-  optionalAuth,
+  authenticate,
   asyncHandler(async (req, res) => {
     const db = getDb();
     const { group_id, from, to, upcoming } = req.query;
@@ -31,7 +31,7 @@ router.get(
              FROM memberships m
              LEFT JOIN minors mi ON mi.id = m.minor_id
              WHERE (m.user_id = ? OR mi.parent_user_id = ?)
-               AND m.status IN ('active', 'pending_docs', 'pending_payment')`
+               AND m.status = 'active'`
           )
           .all(req.user.id, req.user.id)
           .map((r) => r.group_id)

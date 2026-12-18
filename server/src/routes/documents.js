@@ -171,13 +171,16 @@ router.get(
 
     const uploadsRoot = path.resolve(getConfig().uploadsDir);
     const resolvedPath = path.resolve(uploadsRoot, path.basename(doc.file_path));
-    if (!resolvedPath.startsWith(uploadsRoot + path.sep) || !fs.existsSync(resolvedPath)) {
+    if (!resolvedPath.startsWith(uploadsRoot + path.sep) || !fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
       throw new AppError(404, 'Fichier introuvable sur le disque.');
     }
 
+    const isPdf = path.extname(resolvedPath).toLowerCase() === '.pdf' || String(doc.mime_type || '').toLowerCase() === 'application/pdf';
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader(
       'Content-Disposition',
-      `inline; filename="${encodeURIComponent(doc.original_name)}"`
+      `${isPdf ? 'attachment' : 'inline'}; filename="${encodeURIComponent(doc.original_name)}"`
     );
     res.sendFile(resolvedPath);
   })

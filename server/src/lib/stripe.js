@@ -115,8 +115,8 @@ export function parseWebhookEvent(rawBody, signatureHeader) {
     }
   }
 
-  if (stripe && !stripeWebhookSecret && nodeEnv === 'production') {
-    throw new AppError(500, 'STRIPE_WEBHOOK_SECRET non configuré en production.');
+  if (nodeEnv === 'production' && (!stripe || !stripeWebhookSecret)) {
+    throw new AppError(500, 'Webhook Stripe non configuré en production.');
   }
 
   try {
@@ -281,8 +281,8 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
     if (type === 'event') {
       const regs = sessionId
         ? db
-            .prepare('SELECT * FROM event_registrations WHERE stripe_session_id = ? OR id = ?')
-            .all(sessionId, Number(entityId) || -1)
+            .prepare('SELECT * FROM event_registrations WHERE stripe_session_id = ?')
+            .all(sessionId)
         : db.prepare('SELECT * FROM event_registrations WHERE id = ?').all(Number(entityId));
 
       if (!regs.length) {

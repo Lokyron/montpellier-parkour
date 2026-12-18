@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS users (
   parkour_since TEXT,
   show_in_team INTEGER NOT NULL DEFAULT 1,
   totp_secret TEXT,
+  totp_pending_secret TEXT,
+  totp_last_step INTEGER,
   totp_enabled INTEGER NOT NULL DEFAULT 0,
+  token_version INTEGER NOT NULL DEFAULT 0,
   brevo_synced_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

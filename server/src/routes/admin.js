@@ -330,6 +330,9 @@ router.put(
     if (!user) {
       throw new AppError(404, 'Utilisateur introuvable.');
     }
+    if (user.role === 'super_admin' && req.user.role !== 'super_admin') {
+      throw new AppError(403, 'Seul un Super Admin peut modifier le profil d’un Super Admin.');
+    }
 
     const firstName = req.body?.first_name !== undefined ? String(req.body.first_name).trim() : user.first_name;
     const lastName = req.body?.last_name !== undefined ? String(req.body.last_name).trim() : user.last_name;
@@ -430,6 +433,9 @@ router.put(
     if (!user) {
       throw new AppError(404, 'Utilisateur introuvable.');
     }
+    if (user.role === 'super_admin' && req.user.role !== 'super_admin') {
+      throw new AppError(403, 'Seul un Super Admin peut modifier le profil d’un Super Admin.');
+    }
 
     if (user.role === 'super_admin' && newRole !== 'super_admin') {
       const superAdmins = db
@@ -440,7 +446,7 @@ router.put(
       }
     }
 
-    db.prepare('UPDATE users SET role = ? WHERE id = ?').run(newRole, targetId);
+    db.prepare('UPDATE users SET role = ?, token_version = token_version + 1 WHERE id = ?').run(newRole, targetId);
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
 
     res.json({ member: sanitizeUser(updated) });
@@ -460,6 +466,9 @@ router.delete(
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
     if (!user) {
       throw new AppError(404, 'Utilisateur introuvable.');
+    }
+    if (user.role === 'super_admin' && req.user.role !== 'super_admin') {
+      throw new AppError(403, 'Seul un Super Admin peut modifier le profil d’un Super Admin.');
     }
 
     if (user.role === 'super_admin') {
@@ -902,6 +911,12 @@ router.post(
   asyncHandler(async (req, res) => {
     const title = String(req.body?.title || '').trim();
     const eventType = String(req.body?.event_type || 'stage').trim();
+    if (req.user.role === 'encadrant' && eventType !== 'cours') {
+      throw new AppError(403, 'Un encadrant ne peut créer que des créneaux de cours.');
+    }
+    if (req.user.role === 'encadrant' && parseBooleanFlag(req.body?.notify_email)) {
+      throw new AppError(403, 'Seuls le bureau et les administrateurs peuvent envoyer un email groupé.');
+    }
     const startDate = String(req.body?.start_date || '').trim();
     const endDate = req.body?.end_date ? String(req.body.end_date).trim() : startDate;
     const location = String(req.body?.location || '').trim();
@@ -974,6 +989,9 @@ router.put(
     const existing = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
+    }
+    if (req.user.role === 'encadrant' && existing.event_type !== 'cours') {
+      throw new AppError(403, 'Un encadrant ne peut modifier que des créneaux de cours.');
     }
 
     const targetGroupIdsRaw =
@@ -1172,6 +1190,12 @@ router.post(
   asyncHandler(async (req, res) => {
     const title = String(req.body?.title || '').trim();
     const eventType = String(req.body?.event_type || 'stage').trim();
+    if (req.user.role === 'encadrant' && eventType !== 'cours') {
+      throw new AppError(403, 'Un encadrant ne peut créer que des créneaux de cours.');
+    }
+    if (req.user.role === 'encadrant' && parseBooleanFlag(req.body?.notify_email)) {
+      throw new AppError(403, 'Seuls le bureau et les administrateurs peuvent envoyer un email groupé.');
+    }
     const description = req.body?.description ? String(req.body.description).trim() : null;
     const startDate = String(req.body?.start_date || '').trim();
     const endDate = req.body?.end_date ? String(req.body.end_date).trim() : startDate;
@@ -1362,6 +1386,9 @@ router.put(
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
     }
+    if (req.user.role === 'encadrant' && existing.event_type !== 'cours') {
+      throw new AppError(403, 'Un encadrant ne peut modifier que des créneaux de cours.');
+    }
 
     const targetGroupIdsRaw =
       req.body?.target_group_ids_json !== undefined
@@ -1378,6 +1405,9 @@ router.put(
         : existing.event_type;
     if (!CALENDAR_EVENT_TYPES.includes(nextEventType)) {
       throw new AppError(400, 'Type d’événement invalide.');
+    }
+    if (req.user.role === 'encadrant' && nextEventType !== 'cours') {
+      throw new AppError(403, 'Un encadrant ne peut pas changer le type vers un événement ou stage.');
     }
 
     const nextLocationType =
@@ -1580,6 +1610,9 @@ router.delete(
     const existing = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
+    }
+    if (req.user.role === 'encadrant' && existing.event_type !== 'cours') {
+      throw new AppError(403, 'Un encadrant ne peut supprimer que des créneaux de cours.');
     }
 
     const tx = db.transaction(() => {
@@ -2399,7 +2432,11 @@ router.get(
       )
       .all();
 
-    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const escapeCsv = (val) => {
+      const str = String(val ?? '');
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const header = [
       'Type',
       'ID',

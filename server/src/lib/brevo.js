@@ -2,6 +2,15 @@ import nodemailer from 'nodemailer';
 import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
 
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function isBrevoConfigured() {
   const { brevoApiKey, smtpHost, smtpUser } = getConfig();
   return Boolean(brevoApiKey || (smtpHost && smtpUser));

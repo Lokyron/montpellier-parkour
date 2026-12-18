@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
@@ -35,9 +36,11 @@ export function sanitizeUser(row) {
  */
 export function signSessionToken(user) {
   const { jwtSecret } = getConfig();
-  return jwt.sign({ sub: user.id, role: user.role, purpose: 'session' }, jwtSecret, {
-    expiresIn: '7d',
-  });
+  return jwt.sign(
+    { sub: user.id, role: user.role, tv: user.token_version || 0, purpose: 'session' },
+    jwtSecret,
+    { algorithm: 'HS256', expiresIn: '7d' }
+  );
 }
 
 /**
@@ -45,9 +48,11 @@ export function signSessionToken(user) {
  */
 export function sign2FAToken(user) {
   const { jwtSecret } = getConfig();
-  return jwt.sign({ sub: user.id, purpose: '2fa_pending' }, jwtSecret, {
-    expiresIn: '5m',
-  });
+  return jwt.sign(
+    { sub: user.id, jti: crypto.randomUUID(), purpose: '2fa_pending' },
+    jwtSecret,
+    { algorithm: 'HS256', expiresIn: '5m' }
+  );
 }
 
 /**
@@ -68,7 +73,13 @@ export function setAuthCookie(res, token) {
  * Clear the HttpOnly authentication cookie.
  */
 export function clearAuthCookie(res) {
-  res.clearCookie(COOKIE_NAME, { path: '/' });
+  const { cookieSecure } = getConfig();
+  res.clearCookie(COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: cookieSecure,
+    path: '/',
+  });
 }
 
 function extractToken(req) {
@@ -93,13 +104,17 @@ export function optionalAuth(req, _res, next) {
   }
   try {
     const { jwtSecret } = getConfig();
-    const payload = jwt.verify(token, jwtSecret);
+    const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
     if (payload.purpose !== 'session') {
       req.user = null;
       return next();
     }
     const db = getDb();
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
+    if (!user || (user.token_version || 0) !== (payload.tv ?? 0)) {
+      req.user = null;
+      return next();
+    }
     req.user = sanitizeUser(user);
   } catch {
     req.user = null;
@@ -117,14 +132,14 @@ export function authenticate(req, res, next) {
   }
   try {
     const { jwtSecret } = getConfig();
-    const payload = jwt.verify(token, jwtSecret);
+    const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
     if (payload.purpose !== 'session') {
       return res.status(401).json({ error: 'Jeton de session invalide.' });
     }
     const db = getDb();
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
-    if (!user) {
-      return res.status(401).json({ error: 'Utilisateur introuvable.' });
+    if (!user || (user.token_version || 0) !== (payload.tv ?? 0)) {
+      return res.status(401).json({ error: 'Session révoquée ou utilisateur introuvable.' });
     }
     req.user = sanitizeUser(user);
     return next();

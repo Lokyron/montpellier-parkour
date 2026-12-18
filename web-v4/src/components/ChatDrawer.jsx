@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { sanitizeUrl } from '../lib/url';
 import {
   X,
   Hash,
@@ -452,17 +453,19 @@ export default function ChatDrawer({ isOpen, onClose, onUnreadChange }) {
       <div className="chat-attachments">
         {attachments.map((att) => {
           const mime = att.mime_type || '';
+          const safeAttUrl = sanitizeUrl(att.url);
+          if (!safeAttUrl) return null;
           if (mime.startsWith('image/')) {
             return (
               <a
                 key={att.id}
-                href={att.url}
+                href={safeAttUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="chat-attachment-media"
               >
                 <img
-                  src={att.url}
+                  src={safeAttUrl}
                   alt={att.original_name}
                   className="chat-attachment-img"
                   loading="lazy"
@@ -473,14 +476,14 @@ export default function ChatDrawer({ isOpen, onClose, onUnreadChange }) {
           if (mime.startsWith('video/')) {
             return (
               <div key={att.id} className="chat-attachment-media">
-                <video src={att.url} controls className="chat-attachment-video" preload="metadata" />
+                <video src={safeAttUrl} controls className="chat-attachment-video" preload="metadata" />
               </div>
             );
           }
           return (
             <a
               key={att.id}
-              href={att.url}
+              href={safeAttUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="chat-attachment-file"

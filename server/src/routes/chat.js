@@ -15,6 +15,40 @@ const STAFF_ROLES = new Set(['super_admin', 'secretaire', 'tresoriere', 'encadra
 const MAX_FILES_PER_MESSAGE = 5;
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 Mo
 
+const ALLOWED_CHAT_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.pdf',
+  '.mp4',
+  '.mov',
+  '.webm',
+  '.txt',
+]);
+
+const ALLOWED_CHAT_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+  'text/plain',
+]);
+
+const INLINE_SAFE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+]);
+
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     const dir = path.join(getConfig().uploadsDir, 'chat');
@@ -23,7 +57,8 @@ const storage = multer.diskStorage({
   },
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '');
-    cb(null, `${crypto.randomUUID()}${ext || '.bin'}`);
+    const safeExt = ALLOWED_CHAT_EXTENSIONS.has(ext) ? ext : '.bin';
+    cb(null, `${crypto.randomUUID()}${safeExt}`);
   },
 });
 
@@ -32,6 +67,14 @@ const upload = multer({
   limits: {
     fileSize: MAX_FILE_SIZE_BYTES,
     files: MAX_FILES_PER_MESSAGE,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = String(file.mimetype || '').toLowerCase();
+    if (ALLOWED_CHAT_EXTENSIONS.has(ext) && ALLOWED_CHAT_MIMES.has(mime)) {
+      return cb(null, true);
+    }
+    return cb(new AppError(400, 'Type de fichier non autorisé dans le chat (JPG, PNG, WEBP, PDF, MP4, MOV, WEBM, TXT).'));
   },
 });
 
@@ -72,7 +115,7 @@ function getUserGroupIds(db, userId) {
        FROM memberships m
        LEFT JOIN minors mi ON mi.id = m.minor_id
        WHERE (m.user_id = ? OR mi.parent_user_id = ?)
-         AND m.status IN ('active', 'pending_docs', 'pending_payment')`
+         AND m.status = 'active'`
     )
     .all(userId, userId);
 
@@ -997,18 +1040,29 @@ router.get(
       throw new AppError(403, 'Accès refusé à cette pièce jointe.');
     }
 
-    const resolvedPath = path.resolve(attachment.stored_path);
-    if (!fs.existsSync(resolvedPath)) {
+    const chatRoot = path.resolve(getConfig().uploadsDir, 'chat');
+    const resolvedPath = path.resolve(chatRoot, path.basename(attachment.stored_path));
+    if (!resolvedPath.startsWith(chatRoot + path.sep) || !fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
       throw new AppError(404, 'Fichier introuvable sur le serveur.');
     }
 
-    if (attachment.mime_type) {
-      res.type(attachment.mime_type);
+    const mime = String(attachment.mime_type || '').toLowerCase();
+    const isInlineSafe = INLINE_SAFE_MIMES.has(mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    if (isInlineSafe) {
+      res.type(mime);
+      res.setHeader(
+        'Content-Disposition',
+        `inline; filename="${encodeURIComponent(attachment.original_name)}"`
+      );
+    } else {
+      res.type('application/octet-stream');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${encodeURIComponent(attachment.original_name)}"`
+      );
     }
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${encodeURIComponent(attachment.original_name)}"`
-    );
     return res.sendFile(resolvedPath);
   })
 );

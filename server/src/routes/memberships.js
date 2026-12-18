@@ -197,19 +197,20 @@ router.post(
       }
     }
 
+    const effectiveSeasonCheck = activeCampaign?.season || season;
     const duplicate = minorId === null
       ? db
           .prepare(
             `SELECT id FROM memberships
              WHERE user_id = ? AND minor_id IS NULL AND season = ? AND status != 'rejected'`
           )
-          .get(req.user.id, season)
+          .get(req.user.id, effectiveSeasonCheck)
       : db
           .prepare(
             `SELECT id FROM memberships
              WHERE user_id = ? AND minor_id = ? AND season = ? AND status != 'rejected'`
           )
-          .get(req.user.id, minorId, season);
+          .get(req.user.id, minorId, effectiveSeasonCheck);
 
     if (duplicate) {
       throw new AppError(409, 'Une adhésion existe déjà pour cette personne sur cette saison.');

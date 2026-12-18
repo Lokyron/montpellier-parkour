@@ -59,7 +59,7 @@ function AuthPortal({ initialMode = 'login' }) {
   };
 
   const redirectAfterAuth = (userObj) => {
-    if (fromPath) {
+    if (typeof fromPath === 'string' && fromPath.startsWith('/') && !fromPath.startsWith('//')) {
       navigate(fromPath, { replace: true });
       return;
     }

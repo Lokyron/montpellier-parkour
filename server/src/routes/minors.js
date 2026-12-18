@@ -13,6 +13,13 @@ router.get('/', (req, res) => {
   const targetUserId =
     canInspectOther && req.query.user_id ? Number(req.query.user_id) : req.user.id;
 
+  if (targetUserId !== req.user.id && req.user.role !== 'super_admin') {
+    const parent = db.prepare('SELECT role FROM users WHERE id = ?').get(targetUserId);
+    if (parent?.role === 'super_admin') {
+      throw new AppError(403, 'Accès refusé aux profils mineurs du super-administrateur.');
+    }
+  }
+
   const minors = db
     .prepare('SELECT * FROM minors WHERE parent_user_id = ? ORDER BY created_at DESC, id DESC')
     .all(targetUserId);
@@ -64,6 +71,12 @@ router.put(
     if (!canEdit) {
       throw new AppError(403, 'Accès refusé pour ce profil mineur.');
     }
+    if (existing.parent_user_id !== req.user.id && req.user.role !== 'super_admin') {
+      const parent = db.prepare('SELECT role FROM users WHERE id = ?').get(existing.parent_user_id);
+      if (parent?.role === 'super_admin') {
+        throw new AppError(403, 'Impossible de modifier un profil mineur du super-administrateur.');
+      }
+    }
 
     const firstName =
       req.body?.first_name !== undefined ? String(req.body.first_name).trim() : existing.first_name;
@@ -101,6 +114,12 @@ router.delete(
       ['super_admin', 'secretaire'].includes(req.user.role);
     if (!canDelete) {
       throw new AppError(403, 'Accès refusé pour ce profil mineur.');
+    }
+    if (existing.parent_user_id !== req.user.id && req.user.role !== 'super_admin') {
+      const parent = db.prepare('SELECT role FROM users WHERE id = ?').get(existing.parent_user_id);
+      if (parent?.role === 'super_admin') {
+        throw new AppError(403, 'Impossible de supprimer un profil mineur du super-administrateur.');
+      }
     }
 
     const activeMembership = db

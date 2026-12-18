@@ -48,6 +48,18 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'gender',
       sql: 'ALTER TABLE users ADD COLUMN gender TEXT',
     },
+    {
+      name: 'totp_pending_secret',
+      sql: 'ALTER TABLE users ADD COLUMN totp_pending_secret TEXT',
+    },
+    {
+      name: 'totp_last_step',
+      sql: 'ALTER TABLE users ADD COLUMN totp_last_step INTEGER',
+    },
+    {
+      name: 'token_version',
+      sql: 'ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0',
+    },
   ],
   minors: [
     {

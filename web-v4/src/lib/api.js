@@ -19,6 +19,9 @@ export async function apiFetch(path, options = {}) {
     finalBody = JSON.stringify(body);
   }
 
+  if (typeof path !== 'string' || !path.startsWith('/api/')) {
+    throw new Error('Chemin API invalide.');
+  }
   const response = await fetch(path, {
     credentials: 'include',
     headers: finalHeaders,

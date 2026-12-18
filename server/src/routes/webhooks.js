@@ -62,27 +62,36 @@ paymentsRouter.post(
 
     if (type === 'membership') {
       const row = entity_id
-        ? db.prepare('SELECT user_id FROM memberships WHERE id = ?').get(Number(entity_id))
-        : db.prepare('SELECT user_id FROM memberships WHERE stripe_session_id = ?').get(session_id);
+        ? db.prepare('SELECT user_id, stripe_session_id FROM memberships WHERE id = ?').get(Number(entity_id))
+        : db.prepare('SELECT user_id, stripe_session_id FROM memberships WHERE stripe_session_id = ?').get(session_id);
       if (!row) throw new AppError(404, 'Adhésion introuvable.');
-      if (!isStaff && row.user_id !== req.user.id) throw new AppError(403, 'Accès refusé.');
+      if (!isStaff && (!row.user_id || row.user_id !== req.user.id)) throw new AppError(403, 'Accès refusé.');
+      if (entity_id && session_id && row.stripe_session_id && row.stripe_session_id !== session_id) {
+        throw new AppError(403, 'Incohérence de session de paiement.');
+      }
     } else if (type === 'order') {
       const row = entity_id
-        ? db.prepare('SELECT user_id FROM orders WHERE id = ?').get(Number(entity_id))
-        : db.prepare('SELECT user_id FROM orders WHERE stripe_session_id = ?').get(session_id);
+        ? db.prepare('SELECT user_id, stripe_session_id FROM orders WHERE id = ?').get(Number(entity_id))
+        : db.prepare('SELECT user_id, stripe_session_id FROM orders WHERE stripe_session_id = ?').get(session_id);
       if (!row) throw new AppError(404, 'Commande introuvable.');
-      if (!isStaff && row.user_id !== req.user.id) throw new AppError(403, 'Accès refusé.');
+      if (!isStaff && (!row.user_id || row.user_id !== req.user.id)) throw new AppError(403, 'Accès refusé.');
+      if (entity_id && session_id && row.stripe_session_id && row.stripe_session_id !== session_id) {
+        throw new AppError(403, 'Incohérence de session de paiement.');
+      }
     } else if (type === 'event') {
       const row = entity_id
         ? db
-            .prepare('SELECT user_id FROM event_registrations WHERE id = ?')
+            .prepare('SELECT user_id, stripe_session_id FROM event_registrations WHERE id = ?')
             .get(Number(entity_id))
         : db
-            .prepare('SELECT user_id FROM event_registrations WHERE stripe_session_id = ?')
+            .prepare('SELECT user_id, stripe_session_id FROM event_registrations WHERE stripe_session_id = ?')
             .get(session_id);
       if (!row) throw new AppError(404, 'Inscription introuvable.');
-      if (!isStaff && row.user_id && row.user_id !== req.user.id) {
+      if (!isStaff && (!row.user_id || row.user_id !== req.user.id)) {
         throw new AppError(403, 'Accès refusé.');
+      }
+      if (entity_id && session_id && row.stripe_session_id && row.stripe_session_id !== session_id) {
+        throw new AppError(403, 'Incohérence de session de paiement.');
       }
     }
 

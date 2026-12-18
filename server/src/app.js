@@ -2,6 +2,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from './config.js';
@@ -34,21 +35,39 @@ export function createApp() {
   const allowedOrigins = config.corsOrigin
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter((s) => s && s !== '*');
+
+  if (config.nodeEnv === 'production' && config.corsOrigin.split(',').some((s) => s.trim() === '*')) {
+    throw new Error('FATAL: Wildcard CORS_ORIGIN (*) is forbidden with credentials in production.');
+  }
 
   app.set('trust proxy', 1);
 
   app.use(
     helmet({
-      contentSecurityPolicy: false,
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", 'https://js.stripe.com'],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://*.basemaps.cartocdn.com', 'https://server.arcgisonline.com', 'https://unpkg.com'],
+          mediaSrc: ["'self'", 'blob:'],
+          connectSrc: ["'self'", 'https://api.stripe.com', 'https://checkout.stripe.com'],
+          frameSrc: ["'self'", 'https://js.stripe.com', 'https://checkout.stripe.com'],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'", 'https://checkout.stripe.com'],
+        },
+      },
+      crossOriginResourcePolicy: { policy: 'same-origin' },
     })
   );
 
   app.use(
     cors({
       origin: (origin, cb) => {
-        if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+        if (!origin || allowedOrigins.includes(origin)) {
           return cb(null, true);
         }
         return cb(null, false);
@@ -57,16 +76,40 @@ export function createApp() {
     })
   );
 
+  const isTestEnv = config.nodeEnv === 'test';
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => isTestEnv,
+    message: { error: 'Trop de tentatives. Veuillez réessayer dans 15 minutes.' },
+  });
+  const apiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => isTestEnv,
+    message: { error: 'Trop de requêtes. Veuillez patienter.' },
+  });
+
   // Mount Stripe webhook BEFORE express.json() so raw request body is preserved for signature check
   app.use(
     '/api/webhooks',
-    express.raw({ type: 'application/json' }),
+    express.raw({ type: 'application/json', limit: '1mb' }),
     webhooksRouter
   );
 
-  app.use(express.json({ limit: '2mb' }));
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: '512kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '100kb' }));
   app.use(cookieParser());
+
+  app.use('/api', apiLimiter);
+  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/register', authLimiter);
+  app.use('/api/auth/2fa/verify', authLimiter);
+  app.use('/api/auth/2fa/disable', authLimiter);
 
   app.get('/api/health', (_req, res) => {
     const db = getDb();

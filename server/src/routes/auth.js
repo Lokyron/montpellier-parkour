@@ -19,9 +19,33 @@ import {
   clearAuthCookie,
 } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
-import { sendTransactionalEmail } from '../lib/brevo.js';
+import { escapeHtml, sendTransactionalEmail } from '../lib/brevo.js';
 
 const router = Router();
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
+const pending2FAAttempts = new Map();
+
+function validatePasswordPolicy(password) {
+  if (!password || !password.trim() || password.length < 8) {
+    throw new AppError(400, 'Le mot de passe doit contenir au moins 8 caractères non vides.');
+  }
+  if (Buffer.byteLength(password, 'utf8') > 72) {
+    throw new AppError(400, 'Le mot de passe ne doit pas dépasser 72 octets.');
+  }
+}
+
+function verifyTotpWithReplayCheck(db, userRow, code, secretOverride = null) {
+  const secret = secretOverride || userRow.totp_secret;
+  if (!secret || !authenticator.verify({ token: code, secret })) {
+    return false;
+  }
+  const currentStep = Math.floor(Date.now() / 30000);
+  if (userRow.totp_last_step !== null && userRow.totp_last_step !== undefined && Number(userRow.totp_last_step) >= currentStep) {
+    return false;
+  }
+  db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(currentStep, userRow.id);
+  return true;
+}
 
 const AVATAR_ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const AVATAR_ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -75,9 +99,7 @@ router.post(
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new AppError(400, 'Adresse email invalide.');
     }
-    if (password.length < 8) {
-      throw new AppError(400, 'Le mot de passe doit contenir au moins 8 caractères.');
-    }
+    validatePasswordPolicy(password);
     if (!firstName || !lastName) {
       throw new AppError(400, 'Prénom et nom sont obligatoires.');
     }
@@ -104,7 +126,7 @@ router.post(
       to: userRow.email,
       subject: 'Bienvenue à Montpellier Parkour (AMP)',
       templateCode: 'welcome',
-      html: `<p>Bonjour ${userRow.first_name},</p><p>Votre compte Montpellier Parkour est créé. Vous pouvez maintenant déposer un dossier d’adhésion, rattacher vos mineurs ou réserver vos billets événements.</p>`,
+      html: `<p>Bonjour ${escapeHtml(userRow.first_name)},</p><p>Votre compte Montpellier Parkour est créé. Vous pouvez maintenant déposer un dossier d’adhésion, rattacher vos mineurs ou réserver vos billets événements.</p>`,
     });
 
     res.status(201).json({ user: sanitizeUser(userRow) });
@@ -124,7 +146,8 @@ router.post(
 
     const db = getDb();
     const userRow = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    if (!userRow || !bcrypt.compareSync(password, userRow.password_hash)) {
+    const passwordMatches = bcrypt.compareSync(password, userRow ? userRow.password_hash : DUMMY_BCRYPT_HASH);
+    if (!userRow || !passwordMatches) {
       throw new AppError(401, 'Identifiants invalides.');
     }
 
@@ -139,8 +162,7 @@ router.post(
           tempToken,
         });
       }
-      const isValid = authenticator.verify({ token: totpCode, secret: userRow.totp_secret });
-      if (!isValid) {
+      if (!verifyTotpWithReplayCheck(db, userRow, totpCode)) {
         throw new AppError(401, 'Code d’authentification 2FA invalide.');
       }
     }
@@ -154,7 +176,10 @@ router.post(
   })
 );
 
-router.post('/logout', (_req, res) => {
+router.post('/logout', optionalAuth, (req, res) => {
+  if (req.user?.id) {
+    getDb().prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(req.user.id);
+  }
   clearAuthCookie(res);
   res.json({ ok: true });
 });
@@ -180,8 +205,24 @@ router.post(
   authenticate,
   asyncHandler(async (req, res) => {
     const db = getDb();
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!userRow) {
+      throw new AppError(404, 'Utilisateur introuvable.');
+    }
+
+    if (userRow.totp_enabled) {
+      const currentPassword = String(req.body?.current_password || req.body?.password || '');
+      const currentCode = String(req.body?.current_code || req.body?.code || '').trim();
+      if (!currentPassword || !bcrypt.compareSync(currentPassword, userRow.password_hash)) {
+        throw new AppError(403, 'Mot de passe actuel requis pour reconfigurer la 2FA.');
+      }
+      if (!currentCode || !verifyTotpWithReplayCheck(db, userRow, currentCode)) {
+        throw new AppError(403, 'Code 2FA actuel requis pour reconfigurer la 2FA.');
+      }
+    }
+
     const secret = authenticator.generateSecret();
-    db.prepare('UPDATE users SET totp_secret = ? WHERE id = ?').run(secret, req.user.id);
+    db.prepare('UPDATE users SET totp_pending_secret = ? WHERE id = ?').run(secret, req.user.id);
 
     const otpauthUrl = authenticator.keyuri(req.user.email, 'Montpellier Parkour', secret);
     const qrDataUrl = await QRCode.toDataURL(otpauthUrl);
@@ -208,14 +249,20 @@ router.post(
     const db = getDb();
     let targetUserId = null;
     let isLoginFlow = false;
+    let tokenJti = null;
 
     if (tempToken) {
       try {
         const { jwtSecret } = getConfig();
-        const payload = jwt.verify(tempToken, jwtSecret);
-        if (payload.purpose !== '2fa_pending') {
+        const payload = jwt.verify(tempToken, jwtSecret, { algorithms: ['HS256'] });
+        if (payload.purpose !== '2fa_pending' || !payload.jti) {
           throw new Error('Invalid token purpose');
         }
+        const entry = pending2FAAttempts.get(payload.jti) || { count: 0, used: false };
+        if (entry.used || entry.count >= 5) {
+          throw new Error('Token exhausted');
+        }
+        tokenJti = payload.jti;
         targetUserId = payload.sub;
         isLoginFlow = true;
       } catch {
@@ -228,17 +275,31 @@ router.post(
     }
 
     const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(targetUserId);
-    if (!userRow || !userRow.totp_secret) {
+    const secretToVerify = isLoginFlow ? userRow?.totp_secret : (userRow?.totp_pending_secret || userRow?.totp_secret);
+    if (!userRow || !secretToVerify) {
       throw new AppError(400, 'La configuration 2FA n’a pas été initialisée.');
     }
 
-    const isValid = authenticator.verify({ token: code, secret: userRow.totp_secret });
+    const isValid = verifyTotpWithReplayCheck(db, userRow, code, secretToVerify);
     if (!isValid) {
+      if (tokenJti) {
+        const entry = pending2FAAttempts.get(tokenJti) || { count: 0, used: false };
+        entry.count += 1;
+        pending2FAAttempts.set(tokenJti, entry);
+      }
       throw new AppError(401, 'Code TOTP incorrect.');
     }
 
-    if (!isLoginFlow && !userRow.totp_enabled) {
-      db.prepare('UPDATE users SET totp_enabled = 1 WHERE id = ?').run(userRow.id);
+    if (tokenJti) {
+      pending2FAAttempts.set(tokenJti, { count: 0, used: true });
+    }
+
+    if (!isLoginFlow && userRow.totp_pending_secret) {
+      db.prepare(
+        'UPDATE users SET totp_secret = totp_pending_secret, totp_pending_secret = NULL, totp_enabled = 1, token_version = token_version + 1 WHERE id = ?'
+      ).run(userRow.id);
+    } else if (!isLoginFlow && !userRow.totp_enabled) {
+      db.prepare('UPDATE users SET totp_enabled = 1, token_version = token_version + 1 WHERE id = ?').run(userRow.id);
     }
 
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(userRow.id);
@@ -266,16 +327,19 @@ router.post(
       return res.json({ enabled: false, user: sanitizeUser(userRow) });
     }
 
-    const passwordOk = password && bcrypt.compareSync(password, userRow.password_hash);
-    const codeOk =
-      code && userRow.totp_secret && authenticator.verify({ token: code, secret: userRow.totp_secret });
+    const passwordOk = Boolean(password && bcrypt.compareSync(password, userRow.password_hash));
+    const codeOk = Boolean(code && verifyTotpWithReplayCheck(db, userRow, code));
 
-    if (!passwordOk && !codeOk) {
-      throw new AppError(401, 'Mot de passe ou code 2FA requis pour désactiver la double authentification.');
+    if (!passwordOk || !codeOk) {
+      throw new AppError(401, 'Mot de passe et code 2FA requis pour désactiver la double authentification.');
     }
 
-    db.prepare('UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?').run(req.user.id);
+    db.prepare(
+      'UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_pending_secret = NULL, token_version = token_version + 1 WHERE id = ?'
+    ).run(req.user.id);
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    const sessionToken = signSessionToken(updated);
+    setAuthCookie(res, sessionToken);
 
     res.json({ enabled: false, user: sanitizeUser(updated) });
   })
@@ -326,9 +390,7 @@ router.put(
     if (!currentPassword || !newPassword) {
       throw new AppError(400, 'Mot de passe actuel et nouveau mot de passe requis.');
     }
-    if (newPassword.length < 8) {
-      throw new AppError(400, 'Le nouveau mot de passe doit contenir au moins 8 caractères.');
-    }
+    validatePasswordPolicy(newPassword);
 
     const db = getDb();
     const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
@@ -337,7 +399,12 @@ router.put(
     }
 
     const newHash = bcrypt.hashSync(newPassword, 10);
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, req.user.id);
+    db.prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(
+      newHash,
+      req.user.id
+    );
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    setAuthCookie(res, signSessionToken(updated));
 
     res.json({ ok: true });
   })

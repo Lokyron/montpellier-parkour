@@ -29,7 +29,8 @@ const spotUpload = multer({
   }),
   limits: { fileSize: 8 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (/^image\/(jpeg|jpg|png|webp)$/i.test(file.mimetype || '')) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (/^image\/(jpeg|jpg|png|webp)$/i.test(file.mimetype || '') && ['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
       cb(null, true);
     } else {
       cb(new AppError(400, 'Format image non supporté (JPG, PNG, WEBP uniquement).'));
@@ -59,11 +60,17 @@ function formatSpot(row) {
 // Public: serve uploaded spot photo
 router.get('/media/:filename', (req, res, next) => {
   try {
-    const safeName = path.basename(String(req.params.filename || ''));
-    const filePath = path.join(getSpotsMediaDir(), safeName);
-    if (!fs.existsSync(filePath)) {
+    const rawName = String(req.params.filename || '');
+    if (!/^[a-zA-Z0-9._-]+$/.test(rawName)) {
+      throw new AppError(400, 'Nom de fichier invalide.');
+    }
+    const spotsRoot = path.resolve(getSpotsMediaDir());
+    const safeName = path.basename(rawName);
+    const filePath = path.resolve(spotsRoot, safeName);
+    if (!filePath.startsWith(spotsRoot + path.sep) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
       throw new AppError(404, 'Photo introuvable.');
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(filePath);
   } catch (err) {
     next(err);

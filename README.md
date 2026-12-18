@@ -29,22 +29,17 @@ npm test
 npm run dev
 ```
 
-### Frontend (`web/`)
+### Frontend (`web-v4/`)
 
 ```bash
-cd web
+cd web-v4
 npm install
 npm run dev
 ```
-
-## Comptes de démonstration (preview)
-
-- **Membre** : `membre.demo@montpellier-parkour.fr` / `MembreDemo2026!`
-- **Coach / Admin** : `coach.admin@montpellier-parkour.fr` / `CoachAdmin2026!`
 
 ## Architecture
 
 - `BRIEF.md` : cahier des charges et décisions de cadrage.
 - `server/src/schema.sql` : schéma SQLite complet (utilisateurs, mineurs, adhésions, pièces justificatives, planning, présences, événements, boutique, codes promo, logs Brevo).
-- `web/src/components/Layout.jsx` : navigation vitrine + panier global persistant.
-- `web/src/components/AppShell.jsx` : interface applicative dédiée pour `/espace-membre` et `/admin`.
+- `web-v4/src/components/Layout.jsx` : navigation vitrine + panier global persistant.
+- `web-v4/src/components/AppShell.jsx` : interface applicative dédiée pour `/espace-membre` et `/admin`.

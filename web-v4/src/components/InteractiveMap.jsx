@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api } from '../lib/api';
+import { sanitizeUrl } from '../lib/url';
 import fallbackPoints from '../data/mapPoints.json';
 
 export default function InteractiveMap({ mode = 'all', refreshTrigger = 0, onCountsChange }) {
@@ -110,20 +111,49 @@ export default function InteractiveMap({ mode = 'all', refreshTrigger = 0, onCou
         popupAnchor: [0, -28],
       });
 
-      const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${item.coords[0]},${item.coords[1]}`;
-      const photoHtml = item.image_url
-        ? `<img src="${item.image_url}" alt="${item.name}" style="width:100%;height:130px;object-fit:cover;border-radius:10px;margin-bottom:8px;display:block;border:1px solid #E5E0D8;" />`
-        : '';
+      const lat = Number(item.coords[0]);
+      const lng = Number(item.coords[1]);
+      const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+
+      const popupEl = document.createElement('div');
+      popupEl.className = 't4-popup-box';
+      popupEl.style.minWidth = '210px';
+
+      const safeImg = sanitizeUrl(item.image_url);
+      if (safeImg) {
+        const img = document.createElement('img');
+        img.src = safeImg;
+        img.alt = String(item.name || '');
+        img.style.cssText = 'width:100%;height:130px;object-fit:cover;border-radius:10px;margin-bottom:8px;display:block;border:1px solid #E5E0D8;';
+        popupEl.appendChild(img);
+      }
+
+      const titleEl = document.createElement('h4');
+      titleEl.textContent = String(item.name || '');
+      popupEl.appendChild(titleEl);
+
+      if (item.activities) {
+        const actEl = document.createElement('p');
+        actEl.style.cssText = 'color:#0284C7;font-weight:600;margin-bottom:4px;';
+        actEl.textContent = String(item.activities);
+        popupEl.appendChild(actEl);
+      }
+
+      if (item.desc) {
+        const descEl = document.createElement('p');
+        descEl.textContent = String(item.desc);
+        popupEl.appendChild(descEl);
+      }
+
+      const linkEl = document.createElement('a');
+      linkEl.href = gmapsUrl;
+      linkEl.target = '_blank';
+      linkEl.rel = 'noopener noreferrer';
+      linkEl.textContent = 'Itinéraire Google Maps ↗';
+      popupEl.appendChild(linkEl);
+
       const marker = L.marker(item.coords, { icon })
-        .bindPopup(
-          `<div class="t4-popup-box" style="min-width:210px;">
-            ${photoHtml}
-            <h4>${item.name}</h4>
-            ${item.activities ? `<p style="color:#0284C7;font-weight:600;margin-bottom:4px;">${item.activities}</p>` : ''}
-            ${item.desc ? `<p>${item.desc}</p>` : ''}
-            <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer">Itinéraire Google Maps ↗</a>
-          </div>`
-        )
+        .bindPopup(popupEl)
         .addTo(layer);
 
       marker.on('click', () => {

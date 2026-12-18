@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { getDb, initDb, closeDb } from './db.js';
 import { DEFAULT_SITE_CONTENT } from './lib/siteContent.js';
@@ -66,8 +67,10 @@ export function seedDatabase() {
       );
     }
 
-    // 2. Team & initial accounts (password: Parkour2026!)
-    const passwordHash = bcrypt.hashSync('Parkour2026!', 10);
+    // 2. Team & initial accounts (password read from SEED_PASSWORD or randomly generated)
+    const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
+    const seedPassword = process.env.SEED_PASSWORD || crypto.randomBytes(18).toString('base64url');
+    const passwordHash = bcrypt.hashSync(seedPassword, 10);
     const demoUsers = [
       {
         email: 'theo.caffin@gmail.com',
@@ -159,12 +162,14 @@ export function seedDatabase() {
       },
     ];
 
-    const insertUser = db.prepare(
-      `INSERT OR IGNORE INTO users (email, password_hash, first_name, last_name, phone, role, avatar_url, team_title)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const u of demoUsers) {
-      insertUser.run(u.email, passwordHash, u.first_name, u.last_name, u.phone, u.role, u.avatar_url || null, u.team_title || null);
+    if (userCount === 0) {
+      const insertUser = db.prepare(
+        `INSERT OR IGNORE INTO users (email, password_hash, first_name, last_name, phone, role, avatar_url, team_title)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const u of demoUsers) {
+        insertUser.run(u.email, passwordHash, u.first_name, u.last_name, u.phone, u.role, u.avatar_url || null, u.team_title || null);
+      }
     }
     // Backfill avatar_url / team_title / parkour_since / team_bio only if NULL on existing seeded accounts
     const backfillTeamMeta = db.prepare(
