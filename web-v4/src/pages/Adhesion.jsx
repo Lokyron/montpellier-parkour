@@ -50,7 +50,7 @@ function computeAgeFromBirthDate(birthDateStr) {
 
 export default function Adhesion() {
   const [searchParams] = useSearchParams();
-  const { isAuthenticated, user, register } = useAuth();
+  const { isAuthenticated, user, register, refresh: refreshAuth } = useAuth();
   const { addMembershipItem, openDrawer } = useCart();
 
   const explicitGroupParam = searchParams.get('group');
@@ -75,6 +75,8 @@ export default function Adhesion() {
   const [gateLastName, setGateLastName] = useState('');
   const [gateEmail, setGateEmail] = useState('');
   const [gatePhone, setGatePhone] = useState('');
+  const [gateBirthDate, setGateBirthDate] = useState('');
+  const [gateGender, setGateGender] = useState('');
   const [gatePassword, setGatePassword] = useState('');
   const [gateError, setGateError] = useState('');
   const [gateLoading, setGateLoading] = useState(false);
@@ -163,7 +165,7 @@ export default function Adhesion() {
       setSelectedMinorId(null);
       setParticipantFirstName(user?.firstName || user?.first_name || '');
       setParticipantLastName(user?.lastName || user?.last_name || '');
-      setBirthDate('');
+      setBirthDate(user?.birth_date || '');
       setGender(user?.gender || '');
       setEmergencyContactName('');
       setEmergencyContactPhone('');
@@ -204,6 +206,9 @@ export default function Adhesion() {
     if (user && beneficiaryKey === 'self') {
       setParticipantFirstName((prev) => prev || user.firstName || user.first_name || '');
       setParticipantLastName((prev) => prev || user.lastName || user.last_name || '');
+      if (user.birth_date) {
+        setBirthDate((prev) => prev || user.birth_date);
+      }
       if (user.gender) {
         setGender((prev) => prev || user.gender);
       }
@@ -372,6 +377,8 @@ export default function Adhesion() {
         first_name: gateFirstName.trim(),
         last_name: gateLastName.trim(),
         phone: gatePhone.trim() || undefined,
+        birth_date: gateBirthDate || undefined,
+        gender: gateGender || undefined,
       });
     } catch (err) {
       setGateError(err?.message || 'Impossible de créer le compte.');
@@ -486,6 +493,7 @@ export default function Adhesion() {
       const res = await api.post('/api/memberships/apply', {
         group_id: matchedDbGroup ? matchedDbGroup.id : selectedGroup.id,
         minor_id: minorId,
+        birth_date: birthDate || undefined,
         gender: gender || undefined,
         parent_relationship:
           isMinorParticipant && parentRelationship ? parentRelationship : undefined,
@@ -548,6 +556,10 @@ export default function Adhesion() {
           finalPriceCents: finalCents,
           promoCode: appliedCode || null,
         });
+      }
+
+      if (!isMinorParticipant) {
+        await refreshAuth().catch(() => {});
       }
 
       setUploadedSummary(uploadedList);
@@ -679,6 +691,31 @@ export default function Adhesion() {
                         onChange={(e) => setGatePhone(e.target.value)}
                         placeholder="06 12 34 56 78"
                       />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-2" style={{ gap: 12 }}>
+                    <label className="field">
+                      <span className="field-label">Date de naissance (optionnel)</span>
+                      <input
+                        type="date"
+                        className="input"
+                        value={gateBirthDate}
+                        onChange={(e) => setGateBirthDate(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Genre (optionnel)</span>
+                      <select
+                        className="select"
+                        value={gateGender}
+                        onChange={(e) => setGateGender(e.target.value)}
+                      >
+                        <option value="">Non renseigné</option>
+                        <option value="homme">Homme</option>
+                        <option value="femme">Femme</option>
+                        <option value="autre">Autre</option>
+                      </select>
                     </label>
                   </div>
 
@@ -1033,6 +1070,16 @@ export default function Adhesion() {
                       />
                     </label>
                   </div>
+                  {isAuthenticated && beneficiaryKey === 'self' && !birthDate && (
+                    <div className="alert alert-info mt-2">
+                      <AlertCircle size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
+                      <span>
+                        Renseignez votre date de naissance ci-dessous pour déterminer automatiquement
+                        votre groupe d&apos;âge. Elle sera enregistrée sur votre compte pour vos
+                        prochaines inscriptions.
+                      </span>
+                    </div>
+                  )}
                   <div className="grid grid-2 mt-2" style={{ gap: 12 }}>
                     <label className="field">
                       <span className="field-label">Date de naissance</span>

@@ -20,6 +20,12 @@ import {
 } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { escapeHtml, sendTransactionalEmail } from '../lib/brevo.js';
+import { normalizeBirthDate } from './memberships.js';
+
+function normalizeGender(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  return ['homme', 'femme', 'autre'].includes(value) ? value : null;
+}
 
 const router = Router();
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
@@ -98,6 +104,8 @@ router.post(
     const firstName = String(req.body?.first_name || '').trim();
     const lastName = String(req.body?.last_name || '').trim();
     const phone = req.body?.phone ? String(req.body.phone).trim() : null;
+    const birthDate = normalizeBirthDate(req.body?.birth_date);
+    const gender = normalizeGender(req.body?.gender);
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new AppError(400, 'Adresse email invalide.');
@@ -116,10 +124,10 @@ router.post(
     const passwordHash = bcrypt.hashSync(password, 10);
     const info = db
       .prepare(
-        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
-         VALUES (?, ?, ?, ?, ?, 'membre')`
+        `INSERT INTO users (email, password_hash, first_name, last_name, phone, birth_date, gender, role)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'membre')`
       )
-      .run(email, passwordHash, firstName, lastName, phone);
+      .run(email, passwordHash, firstName, lastName, phone, birthDate, gender);
 
     const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
     const token = signSessionToken(userRow);
@@ -446,15 +454,21 @@ router.put(
       req.body?.last_name !== undefined ? String(req.body.last_name).trim() : userRow.last_name;
     const phone =
       req.body?.phone !== undefined ? (req.body.phone ? String(req.body.phone).trim() : null) : userRow.phone;
+    const birthDate =
+      req.body?.birth_date !== undefined ? normalizeBirthDate(req.body.birth_date) : userRow.birth_date;
+    const gender =
+      req.body?.gender !== undefined ? normalizeGender(req.body.gender) : userRow.gender;
 
     if (!firstName || !lastName) {
       throw new AppError(400, 'Prénom et nom sont obligatoires.');
     }
 
-    db.prepare('UPDATE users SET first_name = ?, last_name = ?, phone = ? WHERE id = ?').run(
+    db.prepare('UPDATE users SET first_name = ?, last_name = ?, phone = ?, birth_date = ?, gender = ? WHERE id = ?').run(
       firstName,
       lastName,
       phone,
+      birthDate,
+      gender,
       req.user.id
     );
 

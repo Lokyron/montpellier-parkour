@@ -49,6 +49,10 @@ const TABLE_COLUMN_MIGRATIONS = {
       sql: 'ALTER TABLE users ADD COLUMN gender TEXT',
     },
     {
+      name: 'birth_date',
+      sql: 'ALTER TABLE users ADD COLUMN birth_date TEXT',
+    },
+    {
       name: 'totp_pending_secret',
       sql: 'ALTER TABLE users ADD COLUMN totp_pending_secret TEXT',
     },

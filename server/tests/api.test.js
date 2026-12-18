@@ -243,22 +243,64 @@ test('Health check, idempotent seed & public overview', async () => {
 
 test('Auth registration prevents role escalation, sets HttpOnly cookie & logs email', async () => {
   const client = new TestClient();
+  const badRegisterBirth = await client.request('POST', '/api/auth/register', {
+    body: {
+      email: 'bad.birth@example.com',
+      password: 'Password123!',
+      first_name: 'Camille',
+      last_name: 'Dupont',
+      birth_date: '23/11/1998',
+    },
+  });
+  assert.equal(badRegisterBirth.status, 400);
+
   const reg = await client.request('POST', '/api/auth/register', {
     body: {
       email: 'nouveau.traceur@example.com',
       password: 'Password123!',
       first_name: 'Camille',
       last_name: 'Dupont',
+      birth_date: '1997-04-12',
+      gender: ' FEMME ',
       role: 'super_admin',
     },
   });
   assert.equal(reg.status, 201);
   assert.equal(reg.data.user.role, 'membre');
   assert.equal(reg.data.user.password_hash, undefined);
+  assert.equal(reg.data.user.birth_date, '1997-04-12');
+  assert.equal(reg.data.user.gender, 'femme');
 
   const me = await client.request('GET', '/api/auth/me');
   assert.equal(me.status, 200);
   assert.equal(me.data.user.email, 'nouveau.traceur@example.com');
+  assert.equal(me.data.user.birth_date, '1997-04-12');
+  assert.equal(me.data.user.gender, 'femme');
+
+  const badProfileBirth = await client.request('PUT', '/api/auth/profile', {
+    body: { birth_date: 'not-a-date' },
+  });
+  assert.equal(badProfileBirth.status, 400);
+
+  const updatedProfile = await client.request('PUT', '/api/auth/profile', {
+    body: {
+      birth_date: '1996-08-20',
+      gender: 'autre',
+    },
+  });
+  assert.equal(updatedProfile.status, 200);
+  assert.equal(updatedProfile.data.user.birth_date, '1996-08-20');
+  assert.equal(updatedProfile.data.user.gender, 'autre');
+
+  const clearedProfile = await client.request('PUT', '/api/auth/profile', {
+    body: {
+      birth_date: '',
+      gender: 'invalide',
+    },
+  });
+  assert.equal(clearedProfile.status, 200);
+  assert.equal(clearedProfile.data.user.birth_date, null);
+  assert.equal(clearedProfile.data.user.gender, null);
 
   const db = getDb();
   const emailLog = db
@@ -885,6 +927,10 @@ test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLit
   assert.equal(created.birth_date, '1998-11-23');
   assert.equal(created.health_questionnaire_json, JSON.stringify(questionnairePayload));
   assert.deepEqual(created.health_questionnaire, questionnairePayload);
+
+  const adultMe = await adultUser.request('GET', '/api/auth/me');
+  assert.equal(adultMe.status, 200);
+  assert.equal(adultMe.data.user.birth_date, '1998-11-23');
 
   const myMemberships = await adultUser.request('GET', '/api/memberships');
   assert.equal(myMemberships.status, 200);

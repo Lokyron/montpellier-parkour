@@ -322,6 +322,9 @@ router.post(
         db.prepare('UPDATE users SET gender = ? WHERE id = ?').run(gender, req.user.id);
       }
     }
+    if (minorId === null && birthDate) {
+      db.prepare('UPDATE users SET birth_date = ? WHERE id = ?').run(birthDate, req.user.id);
+    }
 
     const info = db
       .prepare(

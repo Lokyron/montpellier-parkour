@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   first_name TEXT NOT NULL,
   last_name TEXT NOT NULL,
   phone TEXT,
+  birth_date TEXT,
   gender TEXT,
   role TEXT NOT NULL DEFAULT 'membre' CHECK(role IN ('super_admin','secretaire','tresoriere','encadrant','membre')),
   assigned_group_id INTEGER REFERENCES course_groups(id),

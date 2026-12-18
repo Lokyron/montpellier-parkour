@@ -32,6 +32,8 @@ function AuthPortal({ initialMode = 'login' }) {
   const [lastName, setLastName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [gender, setGender] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -117,6 +119,8 @@ function AuthPortal({ initialMode = 'login' }) {
         last_name: lastName.trim(),
         email: regEmail.trim(),
         phone: phone.trim() || undefined,
+        birth_date: birthDate || undefined,
+        gender: gender || undefined,
         password: regPassword,
       });
       redirectAfterAuth(res?.user);
@@ -326,6 +330,31 @@ function AuthPortal({ initialMode = 'login' }) {
                     onChange={(e) => setPhone(e.target.value)}
                   />
                 </label>
+
+                <div className="grid grid-2" style={{ gap: 12 }}>
+                  <label className="field">
+                    <span className="field-label">Date de naissance (optionnel)</span>
+                    <input
+                      type="date"
+                      className="input"
+                      value={birthDate}
+                      onChange={(e) => setBirthDate(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Genre (optionnel)</span>
+                    <select
+                      className="select"
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                    >
+                      <option value="">Non renseigné</option>
+                      <option value="homme">Homme</option>
+                      <option value="femme">Femme</option>
+                      <option value="autre">Autre</option>
+                    </select>
+                  </label>
+                </div>
 
                 <label className="field">
                   <span className="field-label">Mot de passe (8 caractères min.)</span>

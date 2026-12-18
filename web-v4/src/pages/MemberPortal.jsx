@@ -125,9 +125,49 @@ export default function MemberPortal() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    first_name: '',
+    last_name: '',
+    phone: '',
+    birth_date: '',
+    gender: '',
+  });
+  const [profileBusy, setProfileBusy] = useState(false);
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
   const [pwBusy, setPwBusy] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+
+  useEffect(() => {
+    if (user) {
+      setProfileForm({
+        first_name: user.first_name ?? user.firstName ?? '',
+        last_name: user.last_name ?? user.lastName ?? '',
+        phone: user.phone ?? '',
+        birth_date: user.birth_date ?? '',
+        gender: user.gender ?? '',
+      });
+    }
+  }, [user]);
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setProfileBusy(true);
+    try {
+      await api.put('/api/auth/profile', {
+        first_name: profileForm.first_name.trim(),
+        last_name: profileForm.last_name.trim(),
+        phone: profileForm.phone.trim() || null,
+        birth_date: profileForm.birth_date || null,
+        gender: profileForm.gender || null,
+      });
+      await refreshAuth();
+      toast?.success?.('Informations personnelles enregistrées.');
+    } catch (err) {
+      toast?.error?.(err.message || 'Impossible de mettre à jour le profil.');
+    } finally {
+      setProfileBusy(false);
+    }
+  };
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
@@ -896,6 +936,99 @@ export default function MemberPortal() {
                       <p className="text-muted-light">Aucune séance planifiée prochainement.</p>
                     )}
                   </div>
+
+                  {/* Personal Info Form */}
+                  <form
+                    onSubmit={handleSaveProfile}
+                    className="card card-offwhite"
+                    style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+                  >
+                    <div>
+                      <div className="eyebrow eyebrow--light">Compte titulaire</div>
+                      <h2 className="display-md mt-1">Mes informations personnelles</h2>
+                    </div>
+
+                    <div className="grid grid-2" style={{ gap: 12 }}>
+                      <label className="field">
+                        <span className="field-label">Prénom</span>
+                        <input
+                          type="text"
+                          className="input"
+                          required
+                          value={profileForm.first_name}
+                          onChange={(e) =>
+                            setProfileForm((p) => ({ ...p, first_name: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Nom</span>
+                        <input
+                          type="text"
+                          className="input"
+                          required
+                          value={profileForm.last_name}
+                          onChange={(e) =>
+                            setProfileForm((p) => ({ ...p, last_name: e.target.value }))
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-3" style={{ gap: 12 }}>
+                      <label className="field">
+                        <span className="field-label">Téléphone</span>
+                        <input
+                          type="tel"
+                          className="input"
+                          placeholder="06 12 34 56 78"
+                          value={profileForm.phone}
+                          onChange={(e) =>
+                            setProfileForm((p) => ({ ...p, phone: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Date de naissance</span>
+                        <input
+                          type="date"
+                          className="input"
+                          value={profileForm.birth_date}
+                          onChange={(e) =>
+                            setProfileForm((p) => ({ ...p, birth_date: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Genre</span>
+                        <select
+                          className="select"
+                          value={profileForm.gender}
+                          onChange={(e) =>
+                            setProfileForm((p) => ({ ...p, gender: e.target.value }))
+                          }
+                        >
+                          <option value="">Non renseigné</option>
+                          <option value="homme">Homme</option>
+                          <option value="femme">Femme</option>
+                          <option value="autre">Autre</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div>
+                      <button
+                        type="submit"
+                        disabled={profileBusy}
+                        className="btn btn-primary"
+                      >
+                        <CheckCircle2 size={16} />
+                        <span>
+                          {profileBusy ? 'Enregistrement...' : 'Enregistrer mes informations'}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
                 </div>
               )}
 

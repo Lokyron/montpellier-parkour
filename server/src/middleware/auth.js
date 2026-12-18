@@ -18,6 +18,8 @@ export function sanitizeUser(row) {
     first_name: row.first_name,
     last_name: row.last_name,
     phone: row.phone,
+    birth_date: row.birth_date || null,
+    gender: row.gender || null,
     role: row.role,
     avatar_url: row.avatar_url || null,
     team_title: row.team_title || null,
