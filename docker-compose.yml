@@ -1,6 +1,6 @@
 services:
   amp-platform-v4:
-    image: montpellier-parkour-v4:preview
+    image: ghcr.io/lokyron/montpellier-parkour:latest
     build:
       context: .
       dockerfile: Dockerfile.v4
