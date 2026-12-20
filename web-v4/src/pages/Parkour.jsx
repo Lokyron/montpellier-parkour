@@ -342,10 +342,10 @@ export default function Parkour() {
       <section className="section band-light">
         <div className="container">
           <div
-            className="card card-offwhite flex-between"
-            style={{ padding: 28, gap: 24, flexWrap: 'wrap', borderLeft: '4px solid var(--accent)' }}
+            className="card card-offwhite flex-between t4-fpk-banner"
+            style={{ borderLeft: '4px solid var(--accent)' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 18, flex: '1 1 420px' }}>
+            <div className="t4-fpk-banner__head">
               <img
                 src={OFFICIAL_ASSETS.logos?.fpk || '/assets/official/logo-fpk.png'}
                 alt="Logo Fédération de Parkour (FPK)"
@@ -373,7 +373,7 @@ export default function Parkour() {
               </div>
             </div>
 
-            <div className="flex-row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            <div className="flex-row t4-fpk-banner__actions" style={{ gap: 10, flexWrap: 'wrap' }}>
               <Link to="/cours-et-tarifs" className="btn btn-primary btn-sm">
                 <span>Découvrir nos cours</span>
                 <ArrowRight size={14} />

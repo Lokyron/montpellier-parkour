@@ -228,8 +228,8 @@ export default function Cours() {
 
           {/* High-Visibility Pass'Sport & Coup de Pouce Banner right below comparison */}
           <div className="editorial-banner mt-4">
-            <div className="flex-between" style={{ gap: 24, alignItems: 'center' }}>
-              <div style={{ flex: '1 1 520px' }}>
+            <div className="flex-between t4-aid-banner__row">
+              <div className="t4-aid-banner__copy">
                 <div className="eyebrow">
                   <Tag size={13} />
                   <span>Aides Financières &amp; Réductions Immédiates</span>

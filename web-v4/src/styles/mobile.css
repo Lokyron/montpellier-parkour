@@ -412,6 +412,31 @@ body {
   display: none;
 }
 
+/* Desktop defaults for responsive banners */
+.t4-aid-banner__row {
+  gap: 24px;
+  align-items: center;
+}
+
+.t4-aid-banner__copy {
+  flex: 1 1 520px;
+  min-width: 0;
+}
+
+.t4-fpk-banner {
+  padding: 28px;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.t4-fpk-banner__head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
 @media (max-width: 768px) {
   /* Landing: Compact Hero above the fold */
   .t4-hero {
@@ -631,6 +656,40 @@ body {
     justify-content: center;
   }
 
+  .editorial-banner {
+    padding: 18px 16px;
+  }
+
+  .t4-aid-banner__row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .t4-aid-banner__copy {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .t4-fpk-banner {
+    padding: 18px 16px;
+    gap: 14px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .t4-fpk-banner__head {
+    flex: 0 0 auto;
+    width: 100%;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .t4-fpk-banner__actions {
+    width: 100%;
+  }
+
   /* Association: Tight 2x2 values grid & collapsible org tiers */
   .t4-values-grid {
     grid-template-columns: repeat(2, 1fr) !important;
@@ -679,24 +738,22 @@ body {
   }
 
   .t4-org-row {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    padding-bottom: 4px;
-  }
-
-  .t4-org-row::-webkit-scrollbar {
-    display: none;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    overflow: visible;
   }
 
   .t4-org-row .t4-org-node {
-    flex: 0 0 78%;
-    min-width: 220px;
-    max-width: 280px;
-    min-height: 44px;
-    scroll-snap-align: start;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    padding: 10px 12px;
+    min-height: 52px;
+  }
+
+  .t4-org-row .t4-org-avatar {
+    width: 40px;
+    height: 40px;
   }
 }
