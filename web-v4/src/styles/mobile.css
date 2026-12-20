@@ -622,28 +622,93 @@ body {
 
   /* Cours: Compact calculator & included kit */
   .t4-calc-shell {
-    padding: 18px 16px;
+    padding: 16px 14px;
     border-radius: 16px;
+    max-width: 100%;
+    overflow: hidden;
   }
 
   .t4-calc-grid {
-    grid-template-columns: 1fr;
-    gap: 18px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .t4-calc-controls,
+  .t4-calc-summary,
+  .t4-calc-list,
+  .t4-calc-lines {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .t4-calc-selectors {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
 
+  .t4-calc-seg {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .t4-calc-seg-btn {
+    min-width: 0;
     min-height: 44px;
+    padding: 8px 10px;
+    white-space: normal;
+    line-height: 1.25;
   }
 
   .t4-calc-row {
+    min-width: 0;
     min-height: 44px;
     padding: 10px 12px;
     flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .t4-calc-row__left {
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+
+  .t4-calc-row__left > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .t4-calc-row__right {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .t4-calc-ext {
+    white-space: normal;
+  }
+
+  .t4-calc-summary {
+    padding: 16px 14px;
+  }
+
+  .t4-calc-summary > div {
+    min-width: 0;
+  }
+
+  .t4-calc-total {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .t4-calc-summary .btn {
+    white-space: normal;
+    text-align: center;
+    padding: 12px 14px;
+    font-size: 0.8125rem;
+    letter-spacing: 0.03em;
+    line-height: 1.3;
+    min-height: 44px;
+    max-width: 100%;
   }
 
   .t4-cours-kit {
