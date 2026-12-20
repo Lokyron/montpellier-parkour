@@ -108,6 +108,7 @@ export default function Cours() {
   const canEditPricing = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere');
   const youthGroups = COURSE_GROUPS.filter((g) => g.ageCategory === '10-14 ans');
   const adultGroups = COURSE_GROUPS.filter((g) => g.ageCategory === '+15 ans');
+  const [mobileAgeTab, setMobileAgeTab] = useState('jeunes');
 
   // Interactive Tariff Calculator state (fed by Admin calculator_config)
   const [calcAge, setCalcAge] = useState('10-14 ans');
@@ -181,23 +182,48 @@ export default function Cours() {
       {/* Side-by-Side Comparative Layout: 10-14 ans vs +15 ans */}
       <section className="section-sm band-light">
         <div className="container">
+          <div className="t4-mobile-tabs" role="tablist" aria-label="Catégorie d’âge">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileAgeTab === 'jeunes'}
+              className={`t4-mobile-tabs__btn${mobileAgeTab === 'jeunes' ? ' is-active' : ''}`}
+              onClick={() => setMobileAgeTab('jeunes')}
+            >
+              10–14 ans
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileAgeTab === 'adultes'}
+              className={`t4-mobile-tabs__btn${mobileAgeTab === 'adultes' ? ' is-active' : ''}`}
+              onClick={() => setMobileAgeTab('adultes')}
+            >
+              +15 ans
+            </button>
+          </div>
+
           <div className="grid grid-2" style={{ gap: 24, alignItems: 'stretch' }}>
-            <CourseColumn
-              anchorId="jeunes"
-              indexLabel="01"
-              subtitle="Catégorie Jeunes"
-              categoryTitle="Cours 10 - 14 ans"
-              priceLabel="180 € / saison"
-              groups={youthGroups}
-            />
-            <CourseColumn
-              anchorId="adultes"
-              indexLabel="02"
-              subtitle="Lycéens & Adultes"
-              categoryTitle="Cours +15 ans"
-              priceLabel="160 € - 180 € / saison"
-              groups={adultGroups}
-            />
+            <div className={`t4-tab-panel--desktop-always${mobileAgeTab === 'jeunes' ? ' is-active' : ''}`}>
+              <CourseColumn
+                anchorId="jeunes"
+                indexLabel="01"
+                subtitle="Catégorie Jeunes"
+                categoryTitle="Cours 10 - 14 ans"
+                priceLabel="180 € / saison"
+                groups={youthGroups}
+              />
+            </div>
+            <div className={`t4-tab-panel--desktop-always${mobileAgeTab === 'adultes' ? ' is-active' : ''}`}>
+              <CourseColumn
+                anchorId="adultes"
+                indexLabel="02"
+                subtitle="Lycéens & Adultes"
+                categoryTitle="Cours +15 ans"
+                priceLabel="160 € - 180 € / saison"
+                groups={adultGroups}
+              />
+            </div>
           </div>
 
           {/* High-Visibility Pass'Sport & Coup de Pouce Banner right below comparison */}
@@ -422,7 +448,7 @@ export default function Cours() {
             </div>
           </div>
           {/* Compact Included Kit strip */}
-          <div className="card card-offwhite mt-4" style={{ padding: '18px 22px' }}>
+          <div className="card card-offwhite mt-4 t4-cours-kit" style={{ padding: '18px 22px' }}>
             <div className="flex-between" style={{ flexWrap: 'wrap', gap: 14, alignItems: 'center' }}>
               <div className="flex-row" style={{ gap: 16, flexWrap: 'wrap' }}>
                 <span className="eyebrow eyebrow--light" style={{ marginRight: 4 }}>Inclus dans chaque cotisation :</span>

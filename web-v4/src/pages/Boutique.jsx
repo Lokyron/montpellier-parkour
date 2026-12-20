@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { FALLBACK_PRODUCTS } from '../data/ampData';
+import { ShopGridSkeleton } from '../components/Skeleton';
 
 const SHOP_FILTERS = [
   { key: 'all', label: 'Tous' },
@@ -150,8 +151,8 @@ export default function Boutique() {
             </div>
           </div>
 
-          <div className="flex-between mb-3" style={{ flexWrap: 'wrap', gap: 12 }}>
-            <div className="flex-row" style={{ flexWrap: 'wrap' }}>
+          <div className="flex-between mb-3 mp-shop-toolbar" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div className="flex-row mp-shop-filters" style={{ flexWrap: 'wrap' }}>
               {SHOP_FILTERS.map((f) => (
                 <button
                   key={f.key}
@@ -169,7 +170,7 @@ export default function Boutique() {
           </div>
 
           {loading ? (
-            <div className="card card-offwhite">Chargement du catalogue...</div>
+            <ShopGridSkeleton />
           ) : filteredProducts.length === 0 ? (
             <div className="card card-offwhite" style={{ padding: 28, textAlign: 'center' }}>
               <div className="font-display" style={{ fontSize: '1.05rem', fontWeight: 700 }}>

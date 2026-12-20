@@ -1,0 +1,255 @@
+/* ==========================================================================
+   MOBILE PAGES UX (Phase 3 - part 2)
+   Dedicated smartphone rules for Cartes, Stages, Documents, Contact, Boutique.
+   Desktop (> 960px / > 768px) remains untouched.
+   ========================================================================== */
+
+/* Segmented toggle (mobile-only <= 960px) */
+.mp-only-960 {
+  display: none;
+}
+
+.mp-only-768 {
+  display: none;
+}
+
+.mp-mobile-segmented {
+  display: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: var(--t4-stone, #f4f1ea);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  border-radius: 12px;
+}
+
+.mp-mobile-segmented__btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--t4-ink-2, #475569);
+  font-family: var(--font-display, inherit);
+  font-size: 0.9rem;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.mp-mobile-segmented__btn.is-active {
+  background: var(--t4-ink, #141821);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(20, 24, 33, 0.18);
+}
+
+/* Documents accordion trigger reset (acts as plain block on desktop) */
+.mp-doc-card__trigger {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  display: block;
+}
+
+@media (min-width: 769px) {
+  .mp-doc-card__trigger {
+    cursor: default;
+  }
+
+  .mp-doc-card__body {
+    display: block;
+  }
+}
+
+/* ==========================================================================
+   TABLET & MOBILE <= 960px (Cartes & Stages)
+   ========================================================================== */
+@media (max-width: 960px) {
+  .mp-only-960 {
+    display: block;
+  }
+
+  .mp-mobile-segmented.mp-only-960 {
+    display: grid;
+  }
+
+  /* 1. Cartes + InteractiveMap: single active pane, no huge vertical stack */
+  .t4-map-shell.is-mobile-list .t4-leaflet-canvas {
+    display: none;
+  }
+
+  .t4-map-shell.is-mobile-list .t4-map-sidebar {
+    max-height: none;
+    padding-right: 0;
+  }
+
+  .t4-map-shell.is-mobile-map .t4-map-sidebar {
+    display: none;
+  }
+
+  .t4-map-shell.is-mobile-map .t4-leaflet-canvas {
+    display: block;
+    height: 58dvh;
+    min-height: 320px;
+    max-height: 460px;
+    order: 0;
+  }
+
+  /* 2. Stages: single active pane (Liste by default, Calendrier on toggle) */
+  .t4-events-layout.is-mobile-list .t4-calendar-card {
+    display: none;
+  }
+
+  .t4-events-layout.is-mobile-calendar .t4-events-list-col {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   SMARTPHONE <= 768px (Documents, Contact, Boutique)
+   ========================================================================== */
+@media (max-width: 768px) {
+  .mp-only-768 {
+    display: inline-flex;
+  }
+
+  .mp-desktop-only-768 {
+    display: none;
+  }
+
+  /* 3. Documents: compact accordion cards */
+  .mp-doc-card {
+    padding: 14px 16px;
+  }
+
+  .mp-doc-card__trigger {
+    cursor: pointer;
+    min-height: 44px;
+  }
+
+  .mp-doc-card__title {
+    font-size: 1.02rem !important;
+    margin-top: 8px !important;
+  }
+
+  .mp-doc-card__chevron {
+    color: var(--t4-muted, #64748b);
+    transition: transform 0.2s ease;
+    flex-shrink: 0;
+  }
+
+  .mp-doc-card.is-open .mp-doc-card__chevron {
+    transform: rotate(180deg);
+  }
+
+  .mp-doc-card__body {
+    display: none;
+    padding-top: 6px;
+  }
+
+  .mp-doc-card.is-open .mp-doc-card__body {
+    display: block;
+  }
+
+  /* 4. Contact: tighter info cards + >=44px tap targets & 16px inputs */
+  .mp-contact-grid {
+    gap: 14px !important;
+  }
+
+  .mp-contact-info-col {
+    gap: 10px !important;
+  }
+
+  .mp-contact-info-card {
+    padding: 14px 16px;
+  }
+
+  .mp-contact-form-card {
+    padding: 16px !important;
+  }
+
+  .mp-contact-form-card .input,
+  .mp-contact-form-card .select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .mp-contact-form-card .textarea {
+    font-size: 16px;
+    min-height: 96px;
+  }
+
+  .mp-contact-submit {
+    min-height: 44px;
+    width: 100%;
+    justify-content: center;
+    font-size: 1rem;
+  }
+
+  .faq-item__btn {
+    min-height: 44px;
+  }
+
+  /* 5. Boutique: horizontal scrollable filters + 2-column compact grid */
+  .mp-shop-toolbar {
+    gap: 8px !important;
+  }
+
+  .mp-shop-filters {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    width: 100%;
+    padding-bottom: 2px;
+  }
+
+  .mp-shop-filters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mp-shop-filters .btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 40px;
+  }
+
+  .band-light .shop-compact-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .shop-compact-card__media {
+    height: 124px;
+  }
+
+  .shop-compact-card__cat {
+    top: 6px;
+    left: 6px;
+    font-size: 0.62rem;
+    padding: 2px 6px;
+  }
+
+  .shop-compact-card__body {
+    padding: 10px 10px 12px;
+  }
+
+  .shop-compact-card__title {
+    font-size: 0.9rem;
+    line-height: 1.25;
+  }
+
+  .shop-compact-card__cta {
+    font-size: 0.75rem;
+  }
+}

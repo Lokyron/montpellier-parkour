@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Calendar, UserPlus, MapPin, Sparkles } from 'lucide-react';
 import { OFFICIAL_ASSETS } from '../data/ampData';
 
 export default function Landing() {
@@ -69,6 +69,29 @@ export default function Landing() {
         </div>
       </section>
 
+      <section className="t4-mobile-quickgrid-wrap" aria-label="Accès rapides mobile">
+        <div className="container">
+          <div className="t4-mobile-quickgrid">
+            <Link to="/cours-et-tarifs" className="t4-mobile-quickgrid__item">
+              <Calendar size={18} className="text-accent-light" aria-hidden="true" />
+              <span>Cours &amp; Tarifs</span>
+            </Link>
+            <Link to="/adhesion" className="t4-mobile-quickgrid__item">
+              <UserPlus size={18} className="text-accent-light" aria-hidden="true" />
+              <span>Adhésion</span>
+            </Link>
+            <Link to="/carte-des-spots-et-voyages" className="t4-mobile-quickgrid__item">
+              <MapPin size={18} className="text-accent-light" aria-hidden="true" />
+              <span>Spots &amp; Voyages</span>
+            </Link>
+            <Link to="/stages-et-evenements" className="t4-mobile-quickgrid__item">
+              <Sparkles size={18} className="text-accent-light" aria-hidden="true" />
+              <span>Stages &amp; Événements</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
       <section className="t4-section t4-section--warm">
         <div className="container">
           <div className="t4-section-header">
@@ -82,7 +105,7 @@ export default function Landing() {
             </p>
           </div>
 
-          <div className="t4-grid-3">
+          <div className="t4-grid-3 t4-mobile-carousel">
             <article className="t4-card">
               <img
                 src="/assets/official/activite-cours.jpg"
@@ -153,7 +176,7 @@ export default function Landing() {
             </p>
           </div>
 
-          <div className="t4-grid-3">
+          <div className="t4-grid-3 t4-mobile-carousel">
             <article className="t4-card t4-goal-card">
               <div>
                 <span className="badge badge-accent-light">Jeunes • 2 groupes</span>

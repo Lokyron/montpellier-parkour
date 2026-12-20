@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Shield, Users, MapPin, ArrowRight, CheckCircle2, Pencil, Compass, Camera, X, Clock } from 'lucide-react';
+import { Shield, Users, MapPin, ArrowRight, CheckCircle2, Pencil, Compass, Camera, X, Clock, ChevronDown } from 'lucide-react';
 import { AMP_VALUES, TEAM_ROSTER, OFFICIAL_ASSETS } from '../data/ampData';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
+import { OrgChartSkeleton } from '../components/Skeleton';
 
 function getInitials(member) {
   const f = (member.first_name || member.name || '').trim()[0] || '';
@@ -48,6 +49,14 @@ export default function Association() {
   const [team, setTeam] = useState([]);
   const [teamLoaded, setTeamLoaded] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
+  const [openTiers, setOpenTiers] = useState({});
+
+  const toggleTier = (key, defaultOpen) => {
+    setOpenTiers((prev) => {
+      const current = prev[key] !== undefined ? prev[key] : defaultOpen;
+      return { ...prev, [key]: !current };
+    });
+  };
 
   useEffect(() => {
     if (!selectedMember) return;
@@ -158,7 +167,7 @@ export default function Association() {
                 responsable et ouverte à tous, l’AMP fonctionne exclusivement grâce à l’engagement
                 bénévole de son bureau et de ses encadrants.
               </p>
-              <div className="grid grid-2 mt-3" style={{ gap: 12 }}>
+              <div className="grid grid-2 mt-3 t4-values-grid" style={{ gap: 12 }}>
                 {AMP_VALUES.map((v, idx) => (
                   <div key={v.id} className="card card-offwhite accent-bar-left" style={{ padding: 14 }}>
                     <div className="flex-between">
@@ -236,29 +245,42 @@ export default function Association() {
           )}
 
           {!teamLoaded && team.length === 0 ? (
-            <div className="text-muted-light" style={{ padding: '24px 0' }}>
-              Chargement de l’organigramme...
-            </div>
+            <OrgChartSkeleton />
           ) : (
             <div className="t4-org-wrap">
-              {tiers.map((tier, idx) => (
-                <div key={tier.key} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                  {idx > 0 && <div className="t4-org-connector" aria-hidden="true" />}
-                  <div className="t4-org-tier">
-                    <div className="t4-org-tier-label">{tier.label}</div>
-                    <div className="t4-org-row">
-                      {tier.members.map((member) => (
-                        <OrgNode
-                          key={member.id || member.name}
-                          member={member}
-                          isBureau={tier.isBureau}
-                          onSelect={setSelectedMember}
+              {tiers.map((tier, idx) => {
+                const isTierOpen = openTiers[tier.key] !== undefined ? openTiers[tier.key] : idx === 0;
+                return (
+                  <div key={tier.key} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    {idx > 0 && <div className="t4-org-connector" aria-hidden="true" />}
+                    <div className={`t4-org-tier${isTierOpen ? ' is-open' : ''}`}>
+                      <button
+                        type="button"
+                        className="t4-org-tier-label t4-org-tier-toggle"
+                        onClick={() => toggleTier(tier.key, idx === 0)}
+                        aria-expanded={isTierOpen}
+                      >
+                        <span>{tier.label}</span>
+                        <ChevronDown
+                          size={14}
+                          className={`t4-org-tier-chevron${isTierOpen ? ' is-open' : ''}`}
+                          aria-hidden="true"
                         />
-                      ))}
+                      </button>
+                      <div className="t4-org-row">
+                        {tier.members.map((member) => (
+                          <OrgNode
+                            key={member.id || member.name}
+                            member={member}
+                            isBureau={tier.isBureau}
+                            onSelect={setSelectedMember}
+                          />
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

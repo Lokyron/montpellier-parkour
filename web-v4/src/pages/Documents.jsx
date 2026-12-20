@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, ShieldCheck, Upload, Lock, ArrowRight } from 'lucide-react';
+import { FileText, ShieldCheck, Upload, Lock, ArrowRight, ChevronDown } from 'lucide-react';
 
 const REQUIRED_DOCS = [
   {
@@ -40,6 +41,8 @@ const REQUIRED_DOCS = [
 ];
 
 export default function Documents() {
+  const [openDoc, setOpenDoc] = useState(null);
+
   return (
     <>
       <section className="page-hero">
@@ -67,23 +70,36 @@ export default function Documents() {
           </div>
 
           <div className="grid grid-2">
-            {REQUIRED_DOCS.map((doc) => (
-              <article key={doc.code} className="card card-offwhite">
-                <div className="flex-between">
-                  <span className="badge badge-accent-light font-mono">{doc.code}</span>
-                  <FileText size={18} className="text-accent-light" />
-                </div>
-                <h3 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
-                  {doc.title}
-                </h3>
-                <div className="font-mono text-muted-light mt-1" style={{ fontSize: '0.78rem' }}>
-                  {doc.audience}
-                </div>
-                <p className="text-muted-light mt-2" style={{ fontSize: '0.92rem', marginBottom: 0 }}>
-                  {doc.description}
-                </p>
-              </article>
-            ))}
+            {REQUIRED_DOCS.map((doc) => {
+              const isOpen = openDoc === doc.code;
+              return (
+                <article key={doc.code} className={`card card-offwhite mp-doc-card${isOpen ? ' is-open' : ''}`}>
+                  <button
+                    type="button"
+                    className="mp-doc-card__trigger"
+                    onClick={() => setOpenDoc(isOpen ? null : doc.code)}
+                    aria-expanded={isOpen}
+                  >
+                    <div className="flex-between">
+                      <span className="badge badge-accent-light font-mono">{doc.code}</span>
+                      <FileText size={18} className="text-accent-light mp-desktop-only-768" />
+                      <ChevronDown size={18} className="mp-doc-card__chevron mp-only-768" />
+                    </div>
+                    <h3 className="display-md mt-2 mp-doc-card__title" style={{ fontSize: '1.15rem' }}>
+                      {doc.title}
+                    </h3>
+                  </button>
+                  <div className="mp-doc-card__body">
+                    <div className="font-mono text-muted-light mt-1" style={{ fontSize: '0.78rem' }}>
+                      {doc.audience}
+                    </div>
+                    <p className="text-muted-light mt-2" style={{ fontSize: '0.92rem', marginBottom: 0 }}>
+                      {doc.description}
+                    </p>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>

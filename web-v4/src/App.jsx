@@ -15,6 +15,7 @@ import { LoginPage, RegisterPage } from './pages/AuthPages';
 import MemberPortal from './pages/MemberPortal';
 import AdminCockpit from './pages/AdminCockpit';
 import { useAuth } from './context/AuthContext';
+import './styles/mobile-pages.css';
 
 function PublicLayout() {
   return (

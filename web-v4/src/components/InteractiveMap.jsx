@@ -5,7 +5,13 @@ import { api } from '../lib/api';
 import { sanitizeUrl } from '../lib/url';
 import fallbackPoints from '../data/mapPoints.json';
 
-export default function InteractiveMap({ mode = 'all', refreshTrigger = 0, onCountsChange }) {
+export default function InteractiveMap({
+  mode = 'all',
+  refreshTrigger = 0,
+  onCountsChange,
+  mobileView = 'list',
+  onRequestMapView,
+}) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
@@ -171,10 +177,33 @@ export default function InteractiveMap({ mode = 'all', refreshTrigger = 0, onCou
     }
   }, [filteredItems, mode]);
 
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || mobileView !== 'map') return;
+    const id = setTimeout(() => {
+      map.invalidateSize();
+    }, 50);
+    return () => clearTimeout(id);
+  }, [mobileView]);
+
   const handleSelectItem = (item) => {
     setSelectedId(item.id);
     const map = mapInstanceRef.current;
     const marker = markerMapRef.current[item.id];
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 960;
+
+    if (isMobileViewport && mobileView !== 'map' && onRequestMapView) {
+      onRequestMapView();
+      setTimeout(() => {
+        if (map && marker) {
+          map.invalidateSize();
+          map.flyTo(item.coords, item.category === 'spots' ? 17 : 7, { duration: 0.65 });
+          marker.openPopup();
+        }
+      }, 75);
+      return;
+    }
+
     if (map && marker) {
       map.flyTo(item.coords, item.category === 'spots' ? 17 : 7, { duration: 0.65 });
       marker.openPopup();
@@ -182,7 +211,7 @@ export default function InteractiveMap({ mode = 'all', refreshTrigger = 0, onCou
   };
 
   return (
-    <div className="t4-map-shell">
+    <div className={`t4-map-shell is-mobile-${mobileView}`}>
       <div className="t4-map-sidebar">
         <input
           type="search"

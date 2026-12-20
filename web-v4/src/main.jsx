@@ -8,6 +8,8 @@ import { ToastProvider } from './components/Toast';
 import './styles/tokens.css';
 import './styles/global.css';
 import './styles/theme4.css';
+import './styles/skeleton.css';
+import './styles/mobile.css';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {

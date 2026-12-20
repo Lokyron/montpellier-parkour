@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ArrowRight, Shield, Compass, Trophy, Globe } from 'lucide-react';
 import { OFFICIAL_ASSETS } from '../data/ampData';
@@ -42,6 +43,8 @@ const TODAY_HIGHLIGHTS = [
 ];
 
 export default function Parkour() {
+  const [fedTab, setFedTab] = useState('fpk');
+
   return (
     <>
       <section className="page-hero">
@@ -79,7 +82,7 @@ export default function Parkour() {
               </p>
             </div>
 
-            <div className="grid grid-3" style={{ gap: 12 }}>
+            <div className="grid grid-3 t4-mobile-carousel" style={{ gap: 12 }}>
               {HISTORY_GALLERY.map((item) => (
                 <figure
                   key={item.caption}
@@ -204,9 +207,30 @@ export default function Parkour() {
             <h2 className="display-lg mt-1">Fédération de Parkour (FPK) vs FIG</h2>
           </div>
 
+          <div className="t4-mobile-tabs mt-3" role="tablist" aria-label="Comparer FPK et FIG">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={fedTab === 'fpk'}
+              className={`t4-mobile-tabs__btn${fedTab === 'fpk' ? ' is-active' : ''}`}
+              onClick={() => setFedTab('fpk')}
+            >
+              FPK
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={fedTab === 'fig'}
+              className={`t4-mobile-tabs__btn${fedTab === 'fig' ? ' is-active' : ''}`}
+              onClick={() => setFedTab('fig')}
+            >
+              FIG
+            </button>
+          </div>
+
           <div className="grid grid-2 mt-3" style={{ gap: 24 }}>
             <div
-              className="card card-light"
+              className={`card card-light t4-tab-panel--desktop-always${fedTab === 'fpk' ? ' is-active' : ''}`}
               style={{ padding: 26, borderColor: 'var(--accent)', borderWidth: 2 }}
             >
               <div className="flex-between" style={{ gap: 12, alignItems: 'center' }}>
@@ -261,7 +285,7 @@ export default function Parkour() {
               </ul>
             </div>
 
-            <div className="card card-light" style={{ padding: 26 }}>
+            <div className={`card card-light t4-tab-panel--desktop-always${fedTab === 'fig' ? ' is-active' : ''}`} style={{ padding: 26 }}>
               <div className="flex-between" style={{ gap: 12, alignItems: 'center' }}>
                 <span className="badge badge-neutral-light">
                   <Compass size={13} />

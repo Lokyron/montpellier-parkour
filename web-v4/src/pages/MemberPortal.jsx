@@ -31,6 +31,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import AppShell from '../components/AppShell';
 import { useToast } from '../components/Toast';
+import { MemberPortalSkeleton } from '../components/Skeleton';
 import { RELATIONSHIP_OPTIONS } from '../data/ampData';
 
 const MEMBER_TABS = [
@@ -700,7 +701,7 @@ export default function MemberPortal() {
           )}
 
           {loading ? (
-            <div className="card card-offwhite">Chargement de votre espace membre...</div>
+            <MemberPortalSkeleton />
           ) : (
             <>
               {/* TAB 1: OVERVIEW */}

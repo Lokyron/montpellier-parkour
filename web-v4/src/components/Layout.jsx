@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -57,6 +58,7 @@ function formatEur(cents) {
 
 export default function Layout({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState({});
   const [chatOpen, setChatOpen] = useState(false);
   const [chatUnread, setChatUnread] = useState(3);
   const [checkingOut, setCheckingOut] = useState(false);
@@ -82,6 +84,33 @@ export default function Layout({ children }) {
 
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileOpen]);
+
+  const toggleMobileGroup = (key) => {
+    setExpandedGroups((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -201,7 +230,7 @@ export default function Layout({ children }) {
                   setMobileOpen(false);
                   setChatOpen(true);
                 }}
-                className="t4-pill-btn"
+                className="t4-pill-btn t4-topbar__desktop-only"
                 aria-label={`Ouvrir la messagerie (${chatUnread} non lus)`}
               >
                 <MessageSquare size={15} className="text-accent-light" />
@@ -223,12 +252,12 @@ export default function Layout({ children }) {
 
             {isAuthenticated ? (
               <>
-                <Link to="/espace-membre" className="t4-account-cta is-logged-in">
+                <Link to="/espace-membre" className="t4-account-cta is-logged-in t4-topbar__desktop-only">
                   <User size={15} />
                   <span>{user?.firstName || 'Espace Membre'}</span>
                 </Link>
                 {isAdmin && (
-                  <Link to="/admin" className="t4-account-cta">
+                  <Link to="/admin" className="t4-account-cta t4-topbar__desktop-only">
                     <Shield size={15} />
                     <span>Admin</span>
                   </Link>
@@ -236,7 +265,7 @@ export default function Layout({ children }) {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="t4-pill-btn"
+                  className="t4-pill-btn t4-topbar__desktop-only"
                   title="Déconnexion"
                   aria-label="Déconnexion"
                 >
@@ -244,11 +273,22 @@ export default function Layout({ children }) {
                 </button>
               </>
             ) : (
-              <Link to="/connexion" className="t4-account-cta">
+              <Link to="/connexion" className="t4-account-cta t4-topbar__desktop-only">
                 <User size={15} />
                 <span>Se connecter / S&apos;inscrire</span>
               </Link>
             )}
+
+            <button
+              type="button"
+              className="t4-burger-btn"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-nav-drawer"
+              aria-label={mobileOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+            >
+              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
           </div>
         </div>
 
@@ -578,6 +618,195 @@ export default function Layout({ children }) {
           onUnreadChange={setChatUnread}
         />
       )}
+
+      {mobileOpen &&
+        createPortal(
+          <div
+            className="t4-mobile-drawer-backdrop"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMobileOpen(false);
+            }}
+          >
+            <aside
+              id="mobile-nav-drawer"
+              className="t4-mobile-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu de navigation"
+            >
+              <div className="t4-mobile-drawer__header">
+                <div className="t4-mobile-drawer__brand">
+                  <img
+                    src="/assets/official/drive/Logo.png"
+                    alt="Logo Association Montpellier Parkour"
+                    className="t4-mobile-drawer__brand-logo"
+                  />
+                  <span className="t4-mobile-drawer__brand-title">Montpellier Parkour</span>
+                </div>
+                <button
+                  type="button"
+                  className="t4-mobile-drawer__close"
+                  onClick={() => setMobileOpen(false)}
+                  aria-label="Fermer le menu"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="t4-mobile-drawer__body">
+                <Link
+                  to="/adhesion"
+                  className="t4-mobile-drawer__cta"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <UserCheck size={18} />
+                  <span>Adhésion &amp; Inscription</span>
+                </Link>
+
+                <div className="t4-mobile-drawer__account">
+                  {isAuthenticated ? (
+                    <>
+                      <div className="t4-mobile-drawer__user">
+                        <User size={16} className="text-accent-light" />
+                        <span>
+                          {user?.firstName
+                            ? `${user.firstName} ${user.lastName || ''}`.trim()
+                            : 'Membre AMP'}
+                        </span>
+                      </div>
+                      <NavLink
+                        to="/espace-membre"
+                        className={({ isActive }) =>
+                          `t4-mobile-drawer__action-btn${isActive ? ' is-active' : ''}`
+                        }
+                        onClick={() => setMobileOpen(false)}
+                      >
+                        <span className="t4-mobile-drawer__action-left">
+                          <User size={16} />
+                          <span>Espace Membre</span>
+                        </span>
+                      </NavLink>
+                      {isAdmin && (
+                        <NavLink
+                          to="/admin"
+                          className={({ isActive }) =>
+                            `t4-mobile-drawer__action-btn${isActive ? ' is-active' : ''}`
+                          }
+                          onClick={() => setMobileOpen(false)}
+                        >
+                          <span className="t4-mobile-drawer__action-left">
+                            <Shield size={16} />
+                            <span>Admin</span>
+                          </span>
+                        </NavLink>
+                      )}
+                      <button
+                        type="button"
+                        className="t4-mobile-drawer__action-btn"
+                        onClick={() => {
+                          setMobileOpen(false);
+                          setChatOpen(true);
+                        }}
+                      >
+                        <span className="t4-mobile-drawer__action-left">
+                          <MessageSquare size={16} className="text-accent-light" />
+                          <span>Canaux</span>
+                        </span>
+                        {chatUnread > 0 && <span className="t4-pill-count">{chatUnread}</span>}
+                      </button>
+                      <button
+                        type="button"
+                        className="t4-mobile-drawer__action-btn t4-mobile-drawer__action-btn--danger"
+                        onClick={handleLogout}
+                      >
+                        <span className="t4-mobile-drawer__action-left">
+                          <LogOut size={16} />
+                          <span>Déconnexion</span>
+                        </span>
+                      </button>
+                    </>
+                  ) : (
+                    <NavLink
+                      to="/connexion"
+                      className={({ isActive }) =>
+                        `t4-mobile-drawer__action-btn${isActive ? ' is-active' : ''}`
+                      }
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      <span className="t4-mobile-drawer__action-left">
+                        <LogIn size={16} className="text-accent-light" />
+                        <span>Se connecter / S&apos;inscrire</span>
+                      </span>
+                    </NavLink>
+                  )}
+                </div>
+
+                <nav className="t4-mobile-drawer__nav" aria-label="Navigation mobile">
+                  {NAV_ITEMS.map((item) => {
+                    if (item.children) {
+                      const isParentActive = item.children.some((c) => location.pathname === c.to);
+                      const isExpanded =
+                        expandedGroups[item.to] !== undefined
+                          ? expandedGroups[item.to]
+                          : isParentActive;
+                      return (
+                        <div key={item.to}>
+                          <button
+                            type="button"
+                            className={`t4-mobile-drawer__group-btn${isParentActive ? ' is-active' : ''}`}
+                            aria-expanded={isExpanded}
+                            onClick={() => toggleMobileGroup(item.to)}
+                          >
+                            <span>{item.label}</span>
+                            <ChevronDown
+                              size={16}
+                              className={`t4-mobile-drawer__chevron${isExpanded ? ' is-open' : ''}`}
+                            />
+                          </button>
+                          {isExpanded && (
+                            <div className="t4-mobile-drawer__sublist">
+                              {item.children.map((sub) => (
+                                <NavLink
+                                  key={sub.to}
+                                  to={sub.to}
+                                  className={({ isActive }) =>
+                                    `t4-mobile-drawer__sublink${isActive ? ' is-active' : ''}`
+                                  }
+                                  onClick={() => setMobileOpen(false)}
+                                >
+                                  {sub.label}
+                                </NavLink>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={item.end}
+                        className={({ isActive }) =>
+                          `t4-mobile-drawer__link${isActive ? ' is-active' : ''}`
+                        }
+                        onClick={() => setMobileOpen(false)}
+                      >
+                        {item.label}
+                      </NavLink>
+                    );
+                  })}
+                </nav>
+
+                <div className="t4-mobile-drawer__season">
+                  <span className="t4-dot-live" aria-hidden="true" />
+                  <span>Saison 2026–2027 ouverte</span>
+                </div>
+              </div>
+            </aside>
+          </div>,
+          document.body
+        )}
 
       <footer className="site-footer">
         <div className="container">

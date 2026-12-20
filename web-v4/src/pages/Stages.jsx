@@ -13,10 +13,12 @@ import {
   AlertCircle,
   ArrowRight,
   X,
+  List,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { EventsSkeleton } from '../components/Skeleton';
 
 const CATEGORY_LABELS = {
   all: 'Tous',
@@ -82,6 +84,7 @@ export default function Stages() {
   const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [calendarView, setCalendarView] = useState('month');
+  const [mobileView, setMobileView] = useState('list');
   const [viewMonth, setViewMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -351,9 +354,33 @@ export default function Stages() {
           </div>
 
           {loading ? (
-            <div className="card card-offwhite">Chargement du calendrier des événements...</div>
+            <EventsSkeleton />
           ) : (
-            <div className="t4-events-layout">
+            <>
+              <div className="mp-mobile-segmented mp-only-960 mb-3" role="tablist" aria-label="Mode d'affichage des événements">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileView === 'list'}
+                  className={`mp-mobile-segmented__btn${mobileView === 'list' ? ' is-active' : ''}`}
+                  onClick={() => setMobileView('list')}
+                >
+                  <List size={15} />
+                  <span>Liste</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileView === 'calendar'}
+                  className={`mp-mobile-segmented__btn${mobileView === 'calendar' ? ' is-active' : ''}`}
+                  onClick={() => setMobileView('calendar')}
+                >
+                  <Calendar size={15} />
+                  <span>Calendrier</span>
+                </button>
+              </div>
+
+              <div className={`t4-events-layout is-mobile-${mobileView}`}>
               {/* Calendrier à gauche */}
               <div className="t4-calendar-card">
                 <div className="t4-calendar-head" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -512,7 +539,7 @@ export default function Stages() {
               </div>
 
               {/* Liste compacte à droite */}
-              <div>
+              <div className="t4-events-list-col">
                 <div className="flex-between mb-2">
                   <h2 className="display-md" style={{ fontSize: '1.1rem' }}>
                     Prochains rendez-vous ({filteredEvents.length})
@@ -589,6 +616,7 @@ export default function Stages() {
                 )}
               </div>
             </div>
+            </>
           )}
         </div>
       </section>

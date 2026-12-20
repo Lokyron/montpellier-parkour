@@ -97,9 +97,9 @@ export default function Contact() {
       {/* Section 2 : Contact direct */}
       <section className="section band-light" style={{ paddingTop: 28 }}>
         <div className="container">
-          <div className="grid grid-2" style={{ gap: 28, alignItems: 'stretch' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, justifyContent: 'space-between' }}>
-              <div className="card card-offwhite" style={{ flex: 1 }}>
+          <div className="grid grid-2 mp-contact-grid" style={{ gap: 28, alignItems: 'stretch' }}>
+            <div className="mp-contact-info-col" style={{ display: 'flex', flexDirection: 'column', gap: 16, justifyContent: 'space-between' }}>
+              <div className="card card-offwhite mp-contact-info-card" style={{ flex: 1 }}>
                 <MapPin size={20} className="text-accent-light" />
                 <h2 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
                   Gymnase &amp; Lieux de rendez-vous
@@ -111,7 +111,7 @@ export default function Contact() {
                 </p>
               </div>
 
-              <div className="card card-warm accent-bar-left" style={{ flex: 1 }}>
+              <div className="card card-warm accent-bar-left mp-contact-info-card" style={{ flex: 1 }}>
                 <Clock size={20} className="text-accent-light" />
                 <h2 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
                   Séance d’essai
@@ -124,7 +124,7 @@ export default function Contact() {
               </div>
             </div>
 
-            <div className="card card-offwhite" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '20px 22px' }}>
+            <div className="card card-offwhite mp-contact-form-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '20px 22px' }}>
               <div>
                 <div className="eyebrow eyebrow--light">Formulaire</div>
                 <h2 className="display-md mt-1">Envoyer un message</h2>
@@ -195,7 +195,7 @@ export default function Contact() {
                     />
                   </label>
 
-                  <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }}>
+                  <button type="submit" className="btn btn-primary btn-sm mp-contact-submit" style={{ alignSelf: 'flex-start' }}>
                     <Send size={15} />
                     <span>Envoyer à l’équipe</span>
                   </button>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MapPin, Compass, Globe, Plus, Crosshair, X, AlertCircle, AlertTriangle, Camera } from 'lucide-react';
+import { MapPin, Compass, Globe, Plus, Crosshair, X, AlertCircle, AlertTriangle, Camera, List, Map as MapIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import InteractiveMap from '../components/InteractiveMap';
@@ -11,6 +11,7 @@ export default function Cartes() {
   const isStaff = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere', 'encadrant');
 
   const [activeMap, setActiveMap] = useState('all');
+  const [mobileView, setMobileView] = useState('list');
   const [counts, setCounts] = useState({
     spots: mapPoints.spots?.length || 0,
     voyages: mapPoints.voyages?.length || 0,
@@ -160,10 +161,35 @@ export default function Cartes() {
             </div>
           )}
 
+          <div className="mp-mobile-segmented mp-only-960 mb-3" role="tablist" aria-label="Mode d'affichage de la carte">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileView === 'list'}
+              className={`mp-mobile-segmented__btn${mobileView === 'list' ? ' is-active' : ''}`}
+              onClick={() => setMobileView('list')}
+            >
+              <List size={15} />
+              <span>Liste</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileView === 'map'}
+              className={`mp-mobile-segmented__btn${mobileView === 'map' ? ' is-active' : ''}`}
+              onClick={() => setMobileView('map')}
+            >
+              <MapIcon size={15} />
+              <span>Carte</span>
+            </button>
+          </div>
+
           <InteractiveMap
             mode={activeMap}
             refreshTrigger={refreshTrigger}
             onCountsChange={setCounts}
+            mobileView={mobileView}
+            onRequestMapView={() => setMobileView('map')}
           />
         </div>
       </section>

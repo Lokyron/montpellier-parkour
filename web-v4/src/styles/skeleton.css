@@ -1,0 +1,269 @@
+/* ==========================================================================
+   SKELETON LOADING SYSTEM — WARM STONE SHIMMER (DESKTOP + MOBILE)
+   ========================================================================== */
+
+@keyframes t4SkeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.t4-skeleton {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-sm, 10px);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  background: linear-gradient(
+    90deg,
+    var(--t4-warm, #f3efe8) 0%,
+    #ebe5db 22%,
+    var(--t4-stone, #faf8f5) 45%,
+    #ebe5db 68%,
+    var(--t4-warm, #f3efe8) 100%
+  );
+  background-size: 200% 100%;
+  animation: t4SkeletonShimmer 1.55s ease-in-out infinite;
+}
+
+.t4-skeleton--text {
+  height: 14px;
+  width: 100%;
+  border-radius: var(--radius-xs, 6px);
+}
+
+.t4-skeleton--title {
+  height: 22px;
+  width: 60%;
+  border-radius: var(--radius-sm, 10px);
+}
+
+.t4-skeleton--pill {
+  height: 26px;
+  width: 110px;
+  border-radius: var(--radius-pill, 9999px);
+}
+
+.t4-skeleton--circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.t4-skeleton--card {
+  border-radius: var(--radius, 14px);
+  min-height: 140px;
+  width: 100%;
+}
+
+.t4-skeleton--media {
+  border-radius: var(--radius-sm, 10px);
+  height: 156px;
+  width: 100%;
+}
+
+/* --- Responsive Layout Helpers --- */
+
+.t4-skeleton-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+@media (max-width: 960px) {
+  .t4-skeleton-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .t4-skeleton-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Organigramme (Association.jsx) */
+.t4-skeleton-org {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 0;
+}
+
+.t4-skeleton-org__tier {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.t4-skeleton-org__row {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.t4-skeleton-org__node {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  min-width: 215px;
+  max-width: 280px;
+  flex: 1 1 215px;
+  background: var(--t4-surface, #ffffff);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  border-radius: var(--radius, 14px);
+}
+
+@media (max-width: 560px) {
+  .t4-skeleton-org__node {
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+}
+
+/* Stages & Événements (Stages.jsx) */
+.t4-skeleton-events {
+  display: grid;
+  grid-template-columns: 1.25fr 0.95fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.t4-skeleton-events__calendar {
+  background: var(--t4-surface, #ffffff);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  border-radius: 18px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.t4-skeleton-events__cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.t4-skeleton-events__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.t4-skeleton-events__item {
+  background: var(--t4-surface, #ffffff);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  border-radius: var(--radius, 14px);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 960px) {
+  .t4-skeleton-events {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Espace Membre (MemberPortal.jsx) */
+.t4-skeleton-portal {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.t4-skeleton-portal__profile {
+  background: var(--t4-surface, #ffffff);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  border-radius: var(--radius, 14px);
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.t4-skeleton-portal__kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.t4-skeleton-portal__kpi-card {
+  background: var(--t4-surface, #ffffff);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  border-radius: var(--radius, 14px);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.t4-skeleton-portal__panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.t4-skeleton-portal__panel {
+  background: var(--t4-surface, #ffffff);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  border-radius: var(--radius, 14px);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .t4-skeleton-portal__kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .t4-skeleton-portal__panels {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .t4-skeleton-portal__kpis {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Boutique compact card skeleton */
+.t4-skeleton-shop-card {
+  background: var(--t4-surface, #ffffff);
+  border: 1px solid var(--t4-border, #e5e0d8);
+  border-radius: var(--radius, 14px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.t4-skeleton-shop-card__body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Accessibility: Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .t4-skeleton {
+    animation: none;
+    background: var(--t4-warm, #f3efe8);
+  }
+}
