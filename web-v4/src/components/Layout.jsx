@@ -71,6 +71,26 @@ export default function Layout({ children }) {
   const [shopPromoApplied, setShopPromoApplied] = useState(null);
   const [shopPromoError, setShopPromoError] = useState('');
   const [validatingShopPromo, setValidatingShopPromo] = useState(false);
+  const [campaignMeta, setCampaignMeta] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/api/public/overview')
+      .then((res) => {
+        if (!active) return;
+        const camp = res?.active_campaign;
+        const open = camp ? Boolean(camp.is_open_now) : false;
+        const season = camp?.season || res?.settings?.current_season || '2026–2027';
+        setCampaignMeta({ open, season });
+      })
+      .catch(() => {
+        // leave hidden on error
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
   const {
@@ -412,10 +432,12 @@ export default function Layout({ children }) {
               </NavLink>
             </div>
 
-            <div className="t4-tabbar__meta">
-              <span className="t4-dot-live" aria-hidden="true" />
-              <span>SAISON 2026–2027 OUVERTE</span>
-            </div>
+            {campaignMeta?.open && (
+              <div className="t4-tabbar__meta">
+                <span className="t4-dot-live" aria-hidden="true" />
+                <span>SAISON {campaignMeta.season} OUVERTE</span>
+              </div>
+            )}
           </div>
         </nav>
       </header>
@@ -907,10 +929,12 @@ export default function Layout({ children }) {
                   })}
                 </nav>
 
-                <div className="t4-mobile-drawer__season">
-                  <span className="t4-dot-live" aria-hidden="true" />
-                  <span>Saison 2026–2027 ouverte</span>
-                </div>
+                {campaignMeta?.open && (
+                  <div className="t4-mobile-drawer__season">
+                    <span className="t4-dot-live" aria-hidden="true" />
+                    <span>Saison {campaignMeta.season} ouverte</span>
+                  </div>
+                )}
               </div>
             </aside>
           </div>,
