@@ -7,9 +7,7 @@ import {
   Users,
   FileCheck2,
   Calendar,
-  Ticket,
   ShoppingBag,
-  Tag,
   Mail,
   Download,
   CheckCircle2,
@@ -34,7 +32,6 @@ import {
   Copy,
   X,
   Search,
-  ArrowLeft,
   UserCheck,
   MessageSquare,
   Send,
@@ -335,6 +332,9 @@ export default function AdminCockpit() {
     show_in_team: true,
   });
   const [savingMemberProfile, setSavingMemberProfile] = useState(false);
+  const [assignGroupId, setAssignGroupId] = useState('');
+  const [assignMinorId, setAssignMinorId] = useState('');
+  const [assigningMembership, setAssigningMembership] = useState(false);
   const [sendingMemberEmailType, setSendingMemberEmailType] = useState(null);
   const [selectedMemberIds, setSelectedMemberIds] = useState([]);
   const [bulkActionBusy, setBulkActionBusy] = useState(false);
@@ -562,7 +562,7 @@ export default function AdminCockpit() {
     setLoading(true);
     try {
       if (tabId === 'overview') {
-        const [statsRes, ordRes, prodRes, dosRes, sessRes, evRes] = await Promise.all([
+        const [statsRes, ordRes, prodRes, dosRes, calRes] = await Promise.all([
           api.get('/api/admin/stats'),
           ['super_admin', 'secretaire', 'tresoriere'].includes(role)
             ? api.get('/api/admin/orders').catch(() => ({ orders: [] }))
@@ -571,26 +571,25 @@ export default function AdminCockpit() {
           ['super_admin', 'secretaire'].includes(role)
             ? api.get('/api/admin/dossiers').catch(() => ({ dossiers: [] }))
             : Promise.resolve({ dossiers: [] }),
-          api.get('/api/planning/sessions?upcoming=1').catch(() => ({ sessions: [] })),
-          api.get('/api/events?all=1').catch(() => ({ events: [] })),
+          api.get('/api/admin/calendar').catch(() => ({ items: [] })),
         ]);
         setStats(statsRes);
         setOrders(ordRes?.orders || []);
         setProducts(prodRes?.products || []);
         setDossiers(dosRes?.dossiers || []);
-        setSessions(sessRes?.sessions || []);
-        setEvents(evRes?.events || []);
-      } else if (tabId === 'finance' || tabId === 'pricing' || tabId === 'promos') {
-        const [cgRes, setRes, promoRes, ov, evRes, memRes] = await Promise.all([
+        setCalendarItems(calRes?.items || []);
+      } else if (tabId === 'finance') {
+        const [cgRes, setRes, promoRes, evRes, memRes, prodRes] = await Promise.all([
           api.get('/api/admin/course-groups').catch(() => ({ course_groups: [] })),
           api.get('/api/admin/settings').catch(() => null),
           api.get('/api/admin/promos').catch(() => ({ promos: [] })),
-          api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
           api.get('/api/events?all=1').catch(() => ({ events: [] })),
           api.get('/api/admin/members').catch(() => ({ members: [] })),
+          api.get('/api/shop/products').catch(() => ({ products: [] })),
         ]);
         const groups = cgRes?.course_groups || [];
         setPricingGroups(groups);
+        setCourseGroups(groups);
         const drafts = {};
         for (const g of groups) {
           drafts[g.id] = {
@@ -615,9 +614,9 @@ export default function AdminCockpit() {
           });
         }
         setPromos(promoRes?.promos || []);
-        if (ov?.course_groups) setCourseGroups(ov.course_groups);
         if (evRes?.events) setEvents(evRes.events);
         if (memRes?.members) setMembers(memRes.members);
+        if (prodRes?.products) setProducts(prodRes.products);
       } else if (tabId === 'campaigns') {
         const campRes = await api.get('/api/admin/campaigns').catch(() => ({ campaigns: [] }));
         const campList = campRes?.campaigns || [];
@@ -626,25 +625,18 @@ export default function AdminCockpit() {
           const active = campList.find((c) => c.is_active) || campList[0];
           setSelectedCampaignId(active.id);
         }
-      } else if (tabId === 'members' || tabId === 'dossiers') {
-        const [res, ov, dosRes, campRes] = await Promise.all([
+      } else if (tabId === 'members') {
+        const [res, ov, dosRes] = await Promise.all([
           api.get('/api/admin/members'),
           api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
           ['super_admin', 'secretaire'].includes(role)
             ? api.get('/api/admin/dossiers').catch(() => ({ dossiers: [] }))
             : Promise.resolve({ dossiers: [] }),
-          api.get('/api/admin/campaigns').catch(() => ({ campaigns: [] })),
         ]);
         setMembers(res?.members || []);
         if (ov?.course_groups) setCourseGroups(ov.course_groups);
         setDossiers(dosRes?.dossiers || []);
-        const campList = campRes?.campaigns || [];
-        setCampaigns(campList);
-        if (campList.length > 0 && !selectedCampaignId) {
-          const active = campList.find((c) => c.is_active) || campList[0];
-          setSelectedCampaignId(active.id);
-        }
-      } else if (tabId === 'calendar' || tabId === 'planning' || tabId === 'events') {
+      } else if (tabId === 'calendar') {
         const [calRes, ov] = await Promise.all([
           api.get('/api/admin/calendar'),
           api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
@@ -1000,13 +992,15 @@ export default function AdminCockpit() {
       phone: m.phone || '',
       role: m.role || 'membre',
       assigned_group_id: m.assigned_group_id ? String(m.assigned_group_id) : (m.primary_group_id ? String(m.primary_group_id) : ''),
-      is_group_admin: Boolean(m.is_group_admin),
+      is_group_admin: false,
       team_title: m.team_title || '',
       team_pole: m.team_pole || '',
       team_bio: m.team_bio || '',
       parkour_since: m.parkour_since || '',
       show_in_team: m.show_in_team === undefined ? true : Boolean(m.show_in_team),
     });
+    setAssignGroupId(m.primary_group_id ? String(m.primary_group_id) : (courseGroups[0] ? String(courseGroups[0].id) : ''));
+    setAssignMinorId('');
   };
 
   const handleSaveMemberProfile = async (e) => {
@@ -1064,7 +1058,7 @@ export default function AdminCockpit() {
     const list = members.filter((m) => {
       if (memberQuickFilter === 'active' && m.active_memberships_count <= 0) return false;
       if (memberQuickFilter === 'staff' && m.role === 'membre') return false;
-      if (memberQuickFilter === 'group_admin' && !m.is_group_admin) return false;
+      if (memberQuickFilter === 'inactive' && m.active_memberships_count > 0) return false;
 
       if (memberRoleFilter !== 'all' && m.role !== memberRoleFilter) return false;
       if (memberGroupFilter === 'none' && m.primary_group_id) return false;
@@ -1185,6 +1179,23 @@ export default function AdminCockpit() {
       setFeedback({ type: 'danger', text: err.message || 'Erreur lors de l’envoi du mail.' });
     } finally {
       setSendingMemberEmailType(null);
+    }
+  };
+
+  const handleAssignMembership = async () => {
+    if (!selectedMemberId || !assignGroupId || assigningMembership) return;
+    setAssigningMembership(true);
+    try {
+      await api.post(`/api/admin/members/${selectedMemberId}/assign-membership`, {
+        group_id: Number(assignGroupId),
+        minor_id: assignMinorId ? Number(assignMinorId) : null,
+      });
+      setFeedback({ type: 'success', text: 'Adhésion active attribuée avec succès.' });
+      await loadTabData('members');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Impossible d’attribuer l’adhésion.' });
+    } finally {
+      setAssigningMembership(false);
     }
   };
 
@@ -1905,56 +1916,14 @@ export default function AdminCockpit() {
         </div>
       }
     >
-      {activeTab !== 'account' && (
-        <div
-          className="flex-row mb-3"
-          style={{
-            gap: 6,
-            flexWrap: 'wrap',
-            padding: 6,
-            backgroundColor: 'var(--bg-white)',
-            border: '1px solid var(--border-light)',
-            borderRadius: 'var(--radius)',
-          }}
-          aria-label="Navigation rapide par onglets"
-        >
-          {[
-            { id: 'overview', label: 'Vue globale', tab: 'overview' },
-            { id: 'members', label: 'Adhésions & Dossiers', tab: 'members', sub: () => setMembersSubTab('dossiers') },
-            { id: 'shop', label: 'Boutique', tab: 'shop', sub: () => setShopSubTab('orders') },
-            { id: 'calendar', label: 'Stages & Cours', tab: 'calendar' },
-            { id: 'promos', label: 'Codes Promo', tab: 'finance', sub: () => setFinanceSubTab('promos') },
-            { id: 'campaigns', label: 'Campagnes', tab: 'campaigns' },
-          ]
-            .filter((q) => allowedTabs.some((t) => t.id === q.tab))
-            .map((q) => {
-              const isActive =
-                q.id === 'promos'
-                  ? activeTab === 'finance' && financeSubTab === 'promos'
-                  : activeTab === q.tab;
-              return (
-                <button
-                  key={q.id}
-                  type="button"
-                  onClick={() => {
-                    if (q.sub) q.sub();
-                    setActiveTab(q.tab);
-                    setSearchParams({ tab: q.tab }, { replace: true });
-                    setFeedback({ type: '', text: '' });
-                  }}
-                  className={`btn btn-sm ${isActive ? 'btn-dark' : 'btn-ghost'}`}
-                >
-                  {q.label}
-                </button>
-              );
-            })}
-        </div>
-      )}
-
       {feedback.text && (
         <div
           className={`alert ${
-            feedback.type === 'success' ? 'alert-success' : 'alert-danger'
+            feedback.type === 'success'
+              ? 'alert-success'
+              : feedback.type === 'warning'
+              ? 'alert-warning'
+              : 'alert-danger'
           } mb-3`}
         >
           {feedback.type === 'success' ? (
@@ -1982,30 +1951,25 @@ export default function AdminCockpit() {
         const pendingDossiersList = dossiers.filter((d) =>
           ['draft', 'pending_docs', 'pending_payment'].includes(d.status)
         );
-        const upcomingPaidEvents = events.filter((ev) => Number(ev.active) !== 0);
-
-        const upcomingAgenda = [
-          ...sessions.map((s) => ({
-            id: `sess-${s.id}`,
-            kind: 'Cours',
-            title: s.title,
-            date: s.session_date,
-            time: s.start_time || '',
-            place: s.meeting_point || '',
-            badge: s.group_name || 'Cours',
-            badgeCls: 'badge-accent-light',
-          })),
-          ...upcomingPaidEvents.map((ev) => ({
-            id: `ev-${ev.id}`,
-            kind: ev.event_type || 'Événement',
-            title: ev.title,
-            date: ev.start_date,
-            time: ev.start_time || '',
-            place: ev.location || '',
-            badge: ev.price_member_cents > 0 ? formatEuros(ev.price_member_cents) : 'Gratuit',
-            badgeCls: 'badge-neutral-light',
-          })),
-        ]
+        const todayIso = toLocalIso(new Date());
+        const upcomingAgenda = calendarItems
+          .filter((item) => String(item.end_date || item.start_date || '') >= todayIso)
+          .map((item) => {
+            const meta = getCalendarTypeMeta(item.event_type);
+            return {
+              id: `cal-${item.id}`,
+              kind: meta.label,
+              title: item.title,
+              date: item.start_date,
+              time: item.start_time || '',
+              place: item.location || '',
+              badge:
+                item.registration_mode === 'ticket' && item.price_member_cents > 0
+                  ? formatEuros(item.price_member_cents)
+                  : item.group_name || 'Calendrier',
+              badgeCls: item.event_type === 'cours' ? 'badge-accent-light' : 'badge-neutral-light',
+            };
+          })
           .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
           .slice(0, 6);
 
@@ -2727,6 +2691,11 @@ export default function AdminCockpit() {
                     />
                   </label>
                 </div>
+                <details style={{ border: '1px solid var(--border-light)', borderRadius: 'var(--radius)', padding: '8px 12px', backgroundColor: 'var(--bg-white)' }}>
+                  <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.84rem' }}>
+                    Ciblage avancé (optionnel : surfaces, groupes, produits, membres)
+                  </summary>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
                 <label className="field">
                   <span className="field-label">Catégorie d’âge ciblée</span>
                   <select
@@ -2928,6 +2897,8 @@ export default function AdminCockpit() {
                     </div>
                   </div>
                 )}
+                  </div>
+                </details>
                 <div className="grid grid-2" style={{ gap: 10 }}>
                   <label className="field">
                     <span className="field-label">Valide du</span>
@@ -3011,7 +2982,7 @@ export default function AdminCockpit() {
                               : 'Permanente'}
                           </td>
                           <td className="font-mono">
-                            {pr.uses_count} / {pr.max_uses ?? '∞'}
+                            {pr.current_uses ?? 0} / {pr.max_uses ?? '∞'}
                           </td>
                           <td>
                             <button
@@ -3438,7 +3409,7 @@ export default function AdminCockpit() {
                         <Save size={14} />
                         <span>Enregistrer la campagne</span>
                       </button>
-                      {!selCamp.is_active && Number(selCamp.total_count || 0) === 0 && (
+                      {!selCamp.is_active && Number(selCamp.stats?.total_count || 0) === 0 && (
                         <button
                           type="button"
                           disabled={campaignBusy}
@@ -3700,19 +3671,19 @@ export default function AdminCockpit() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setMemberQuickFilter('group_admin')}
+                      onClick={() => setMemberQuickFilter('inactive')}
                       className="card card-offwhite"
                       style={{
                         textAlign: 'left',
                         cursor: 'pointer',
-                        borderColor: memberQuickFilter === 'group_admin' ? 'var(--accent)' : undefined,
+                        borderColor: memberQuickFilter === 'inactive' ? 'var(--accent)' : undefined,
                       }}
                     >
                       <div className="text-muted-light" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
-                        Admins de groupe
+                        Sans adhésion active
                       </div>
                       <div className="display-md" style={{ fontSize: '1.45rem', marginTop: 2 }}>
-                        {members.filter((m) => m.is_group_admin).length}
+                        {members.filter((m) => m.active_memberships_count === 0).length}
                       </div>
                     </button>
                   </div>
@@ -4001,12 +3972,7 @@ export default function AdminCockpit() {
                             </td>
                             <td>
                               {m.primary_group_name ? (
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                                  <span className="badge badge-accent-light">{m.primary_group_name}</span>
-                                  {m.is_group_admin && (
-                                    <span className="badge badge-success">Admin groupe</span>
-                                  )}
-                                </div>
+                                <span className="badge badge-accent-light">{m.primary_group_name}</span>
                               ) : (
                                 <span className="text-muted-light" style={{ fontSize: '0.82rem' }}>
                                   Non attribué
@@ -4052,7 +4018,7 @@ export default function AdminCockpit() {
                         ))}
                         {filteredSortedMembers.length === 0 && (
                           <tr>
-                            <td colSpan={6} style={{ textAlign: 'center', padding: 24 }} className="text-muted-light">
+                            <td colSpan={['super_admin', 'secretaire'].includes(role) ? 7 : 6} style={{ textAlign: 'center', padding: 24 }} className="text-muted-light">
                               Aucun membre ne correspond à ces critères.
                             </td>
                           </tr>
@@ -4062,122 +4028,117 @@ export default function AdminCockpit() {
                   </div>
 
               {/* ══════════ FICHE MEMBRE EN SUPERPOSITION ══════════ */}
-              {selectedMember && (
-                <div
-                  className="shop-overlay-backdrop"
-                  onClick={() => setSelectedMemberId(null)}
-                  role="presentation"
-                >
+              {selectedMember &&
+                createPortal(
                   <div
-                    className="shop-overlay-card"
-                    style={{
-                      maxWidth: 860,
-                      maxHeight: '90vh',
-                      overflowY: 'auto',
-                      padding: 24,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 16,
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label={`Fiche de ${selectedMember.first_name} ${selectedMember.last_name}`}
+                    className="modal-backdrop"
+                    onClick={() => setSelectedMemberId(null)}
+                    role="presentation"
                   >
-                    <button
-                      type="button"
-                      className="shop-overlay-close"
-                      onClick={() => setSelectedMemberId(null)}
-                      aria-label="Fermer la fiche membre"
+                    <div
+                      className="modal-card modal-card--wide"
+                      style={{
+                        maxWidth: 820,
+                        maxHeight: '90vh',
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 14,
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label={`Fiche de ${selectedMember.first_name} ${selectedMember.last_name}`}
                     >
-                      <X size={18} />
-                    </button>
-
-                  {/* En-tête fiche membre */}
-                  <div className="card card-offwhite">
-                    <div className="flex-between" style={{ flexWrap: 'wrap', gap: 16 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                        <div
-                          style={{
-                            width: 56,
-                            height: 56,
-                            borderRadius: 16,
-                            background: 'linear-gradient(135deg, var(--bg-navy), var(--accent-hover))',
-                            color: '#fff',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontFamily: 'var(--font-display)',
-                            fontWeight: 700,
-                            fontSize: '1.25rem',
-                          }}
+                      <div className="modal-card__head" style={{ marginBottom: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+                          <div
+                            style={{
+                              width: 48,
+                              height: 48,
+                              borderRadius: 14,
+                              background: 'linear-gradient(135deg, var(--bg-navy), var(--accent-hover))',
+                              color: '#fff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontFamily: 'var(--font-display)',
+                              fontWeight: 700,
+                              fontSize: '1.1rem',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {`${(selectedMember.first_name || '')[0] || ''}${(selectedMember.last_name || '')[0] || ''}`.toUpperCase() || 'MP'}
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <h2 className="display-md" style={{ margin: 0, fontSize: '1.2rem' }}>
+                                {selectedMember.first_name} {selectedMember.last_name}
+                              </h2>
+                              <span className="badge badge-accent-light font-mono">{selectedMember.role}</span>
+                              {selectedMember.totp_enabled && (
+                                <span className="badge badge-neutral-light">2FA</span>
+                              )}
+                              {selectedMember.email_verified ? (
+                                <span className="badge badge-success">E-mail vérifié</span>
+                              ) : (
+                                <span className="badge badge-warning">E-mail non vérifié</span>
+                              )}
+                            </div>
+                            <div className="text-muted-light" style={{ fontSize: '0.82rem', marginTop: 2 }}>
+                              {selectedMember.email}
+                              {selectedMember.phone ? ` · ${selectedMember.phone}` : ''}
+                              {selectedMember.age !== null && selectedMember.age !== undefined
+                                ? ` · ${selectedMember.age} ans`
+                                : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-light"
+                          onClick={() => setSelectedMemberId(null)}
+                          aria-label="Fermer la fiche membre"
                         >
-                          {`${(selectedMember.first_name || '')[0] || ''}${(selectedMember.last_name || '')[0] || ''}`.toUpperCase() || 'MP'}
-                        </div>
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <h2 className="display-md" style={{ margin: 0 }}>
-                              {selectedMember.first_name} {selectedMember.last_name}
-                            </h2>
-                            <span className="badge badge-accent-light font-mono">{selectedMember.role}</span>
-                            {selectedMember.is_group_admin && (
-                              <span className="badge badge-success">Admin de groupe</span>
-                            )}
-                            {selectedMember.totp_enabled && (
-                              <span className="badge badge-neutral-light">2FA active</span>
-                            )}
-                            {selectedMember.email_verified ? (
-                              <span className="badge badge-success">E-mail vérifié</span>
-                            ) : (
-                              <span className="badge badge-warning">E-mail non vérifié</span>
-                            )}
-                          </div>
-                          <div className="text-muted-light" style={{ fontSize: '0.86rem', marginTop: 4 }}>
-                            {selectedMember.email}
-                            {selectedMember.phone ? ` · ${selectedMember.phone}` : ''}
-                            {selectedMember.age !== null && selectedMember.age !== undefined
-                              ? ` · ${selectedMember.age} ans`
-                              : ''}
-                          </div>
-                        </div>
+                          <X size={16} />
+                        </button>
                       </div>
-                    </div>
 
-                    <div className="grid grid-4 mt-3" style={{ gap: 12 }}>
-                      <div className="card card-light" style={{ padding: 12 }}>
-                        <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>Groupe attribué</div>
-                        <strong style={{ fontSize: '0.94rem' }}>
-                          {selectedMember.primary_group_name || 'Aucun'}
-                        </strong>
+                      <div className="grid grid-4" style={{ gap: 10 }}>
+                        <div className="card card-offwhite" style={{ padding: '10px 12px' }}>
+                          <div className="text-muted-light" style={{ fontSize: '0.74rem' }}>Groupe adhésion</div>
+                          <strong style={{ fontSize: '0.9rem' }}>
+                            {selectedMember.primary_group_name || 'Aucun'}
+                          </strong>
+                        </div>
+                        <div className="card card-offwhite" style={{ padding: '10px 12px' }}>
+                          <div className="text-muted-light" style={{ fontSize: '0.74rem' }}>Rôle</div>
+                          <strong className="font-mono" style={{ fontSize: '0.9rem' }}>{selectedMember.role}</strong>
+                        </div>
+                        <div className="card card-offwhite" style={{ padding: '10px 12px' }}>
+                          <div className="text-muted-light" style={{ fontSize: '0.74rem' }}>Adhésions actives</div>
+                          <strong className="font-mono" style={{ fontSize: '0.9rem' }}>
+                            {selectedMember.active_memberships_count} / {selectedMember.total_memberships_count}
+                          </strong>
+                        </div>
+                        <div className="card card-offwhite" style={{ padding: '10px 12px' }}>
+                          <div className="text-muted-light" style={{ fontSize: '0.74rem' }}>Mineurs rattachés</div>
+                          <strong className="font-mono" style={{ fontSize: '0.9rem' }}>
+                            {selectedMember.minors_count}
+                          </strong>
+                        </div>
                       </div>
-                      <div className="card card-light" style={{ padding: 12 }}>
-                        <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>Rôle plateforme</div>
-                        <strong className="font-mono" style={{ fontSize: '0.94rem' }}>{selectedMember.role}</strong>
-                      </div>
-                      <div className="card card-light" style={{ padding: 12 }}>
-                        <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>Adhésions actives</div>
-                        <strong className="font-mono" style={{ fontSize: '0.94rem' }}>
-                          {selectedMember.active_memberships_count} / {selectedMember.total_memberships_count}
-                        </strong>
-                      </div>
-                      <div className="card card-light" style={{ padding: 12 }}>
-                        <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>Mineurs rattachés</div>
-                        <strong className="font-mono" style={{ fontSize: '0.94rem' }}>
-                          {selectedMember.minors_count}
-                        </strong>
-                      </div>
-                    </div>
 
                     {['super_admin', 'secretaire'].includes(role) && (
                       <div
-                        className="card card-light mt-3"
-                        style={{ padding: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+                        className="card card-offwhite"
+                        style={{ padding: '10px 12px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
                       >
-                        <div className="flex-row" style={{ gap: 8 }}>
-                          <Mail size={15} className="text-muted-light" />
-                          <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>Actions e-mail :</span>
+                        <div className="flex-row" style={{ gap: 6 }}>
+                          <Mail size={14} className="text-muted-light" />
+                          <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Actions e-mail :</span>
                         </div>
-                        <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             disabled={Boolean(sendingMemberEmailType)}
@@ -4218,7 +4179,6 @@ export default function AdminCockpit() {
                         </div>
                       </div>
                     )}
-                  </div>
 
                   {/* Onglets fiche membre */}
                   <div className="flex-row" style={{ gap: 8, borderBottom: '1px solid var(--border-light)', paddingBottom: 10 }}>
@@ -4292,25 +4252,19 @@ export default function AdminCockpit() {
                         </label>
                       </div>
 
-                      <div className="card card-light" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="card card-light" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
                         <div className="field-label" style={{ marginBottom: 0 }}>
-                          Attribution de groupe &amp; responsabilité
+                          Attribuer une adhésion active manuellement (saison en cours)
                         </div>
-                        <div className="grid grid-2" style={{ gap: 14, alignItems: 'center' }}>
-                          <label className="field">
-                            <span className="field-label">Groupe attribué</span>
+                        <div className="flex-row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                          <label className="field" style={{ flex: '1 1 200px' }}>
+                            <span className="field-label">Groupe d’adhésion</span>
                             <select
                               className="select"
-                              value={memberDraft.assigned_group_id}
-                              onChange={(e) =>
-                                setMemberDraft((p) => ({
-                                  ...p,
-                                  assigned_group_id: e.target.value,
-                                  is_group_admin: e.target.value ? p.is_group_admin : false,
-                                }))
-                              }
+                              value={assignGroupId}
+                              onChange={(e) => setAssignGroupId(e.target.value)}
                             >
-                              <option value="">Aucun groupe attribué</option>
+                              <option value="">Choisir un groupe...</option>
                               {courseGroups.map((g) => (
                                 <option key={g.id} value={String(g.id)}>
                                   {g.name}
@@ -4318,29 +4272,34 @@ export default function AdminCockpit() {
                               ))}
                             </select>
                           </label>
-
-                          <label
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 10,
-                              cursor: memberDraft.assigned_group_id ? 'pointer' : 'not-allowed',
-                              opacity: memberDraft.assigned_group_id ? 1 : 0.6,
-                              paddingTop: 18,
-                            }}
+                          {(selectedMember.minors || []).length > 0 && (
+                            <label className="field" style={{ flex: '1 1 180px' }}>
+                              <span className="field-label">Pratiquant</span>
+                              <select
+                                className="select"
+                                value={assignMinorId}
+                                onChange={(e) => setAssignMinorId(e.target.value)}
+                              >
+                                <option value="">Le membre ({selectedMember.first_name})</option>
+                                {selectedMember.minors.map((mi) => (
+                                  <option key={mi.id} value={String(mi.id)}>
+                                    {mi.first_name} {mi.last_name} (Mineur)
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          <button
+                            type="button"
+                            disabled={!assignGroupId || assigningMembership}
+                            onClick={handleAssignMembership}
+                            className="btn btn-sm btn-primary"
                           >
-                            <input
-                              type="checkbox"
-                              disabled={!memberDraft.assigned_group_id}
-                              checked={memberDraft.is_group_admin}
-                              onChange={(e) =>
-                                setMemberDraft((p) => ({ ...p, is_group_admin: e.target.checked }))
-                              }
-                            />
+                            <UserCheck size={14} />
                             <span>
-                              <strong>Administrateur de ce groupe</strong>
+                              {assigningMembership ? 'Attribution...' : 'Attribuer / Activer adhésion'}
                             </span>
-                          </label>
+                          </button>
                         </div>
                       </div>
 
@@ -4483,7 +4442,8 @@ export default function AdminCockpit() {
                     </div>
                   )}
                   </div>
-                </div>
+                </div>,
+                document.body
               )}
                   </div>
                 )}
@@ -6706,7 +6666,7 @@ export default function AdminCockpit() {
                     className={`btn btn-sm ${calendarModalTab === 'registrations' ? 'btn-dark' : 'btn-outline-light'}`}
                     onClick={async () => {
                       setCalendarModalTab('registrations');
-                      const evId = calendarForm.linked_event_id || calendarForm.id;
+                      const evId = calendarForm.id;
                       if (evId) {
                         setLoadingRegistrations(true);
                         try {

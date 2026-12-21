@@ -584,6 +584,100 @@ router.post(
 );
 
 router.post(
+  '/members/:id/assign-membership',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const targetId = Number(req.params.id);
+    const groupId = Number(req.body?.group_id);
+    const minorId =
+      req.body?.minor_id !== undefined && req.body?.minor_id !== null && req.body?.minor_id !== ''
+        ? Number(req.body.minor_id)
+        : null;
+
+    if (!Number.isInteger(groupId) || groupId <= 0) {
+      throw new AppError(400, 'Veuillez sélectionner un groupe de cours valide.');
+    }
+
+    const db = getDb();
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    if (!target) {
+      throw new AppError(404, 'Adhérent introuvable.');
+    }
+    const group = db.prepare('SELECT * FROM course_groups WHERE id = ?').get(groupId);
+    if (!group) {
+      throw new AppError(404, 'Groupe de cours introuvable.');
+    }
+    if (minorId !== null) {
+      const minor = db
+        .prepare('SELECT id FROM minors WHERE id = ? AND parent_user_id = ?')
+        .get(minorId, targetId);
+      if (!minor) {
+        throw new AppError(404, 'Mineur rattaché introuvable pour ce compte.');
+      }
+    }
+
+    const season = String(req.body?.season || getSetting('current_season', '2026-2027')).trim();
+
+    let membershipId = null;
+    const tx = db.transaction(() => {
+      const existingActive = minorId !== null
+        ? db
+            .prepare(
+              "SELECT id FROM memberships WHERE user_id = ? AND minor_id = ? AND season = ? AND status = 'active' LIMIT 1"
+            )
+            .get(targetId, minorId, season)
+        : db
+            .prepare(
+              "SELECT id FROM memberships WHERE user_id = ? AND minor_id IS NULL AND season = ? AND status = 'active' LIMIT 1"
+            )
+            .get(targetId, season);
+
+      if (existingActive) {
+        db.prepare('UPDATE memberships SET group_id = ? WHERE id = ?').run(groupId, existingActive.id);
+        membershipId = existingActive.id;
+      } else {
+        const info = db
+          .prepare(
+            `INSERT INTO memberships (
+               user_id, minor_id, group_id, season, status,
+               base_price_cents, discount_cents, stripe_fee_cents, final_price_cents,
+               paid_at, is_adult_practitioner, birth_date
+             ) VALUES (?, ?, ?, ?, 'active', ?, ?, 0, 0, datetime('now'), ?, ?)`
+          )
+          .run(
+            targetId,
+            minorId,
+            groupId,
+            season,
+            group.annual_price_cents,
+            group.annual_price_cents,
+            minorId ? 0 : 1,
+            target.birth_date || null
+          );
+        membershipId = Number(info.lastInsertRowid);
+      }
+
+      if (minorId === null) {
+        db.prepare('UPDATE users SET assigned_group_id = ? WHERE id = ?').run(groupId, targetId);
+      }
+    });
+
+    tx();
+
+    const row = db
+      .prepare(
+        `SELECT m.*, cg.name AS group_name, cg.slug AS group_slug
+         FROM memberships m
+         JOIN course_groups cg ON cg.id = m.group_id
+         WHERE m.id = ?`
+      )
+      .get(membershipId);
+
+    res.json({ ok: true, membership: formatMembershipRow(row) });
+  })
+);
+
+router.post(
   '/members/bulk',
   requireRole('super_admin', 'secretaire'),
   asyncHandler(async (req, res) => {
@@ -616,17 +710,46 @@ router.post(
       const rawGroup = req.body?.group_id;
       const groupId =
         rawGroup === null || rawGroup === undefined || rawGroup === '' ? null : Number(rawGroup);
+      let group = null;
       if (groupId !== null) {
-        const group = db.prepare('SELECT id FROM course_groups WHERE id = ?').get(groupId);
+        group = db.prepare('SELECT * FROM course_groups WHERE id = ?').get(groupId);
         if (!group) throw new AppError(404, 'Groupe de cours introuvable.');
       }
+      const season = getSetting('current_season', '2026-2027');
       const stmt = db.prepare('UPDATE users SET assigned_group_id = ? WHERE id = ?');
+      const findActiveStmt = db.prepare(
+        "SELECT id FROM memberships WHERE user_id = ? AND minor_id IS NULL AND season = ? AND status = 'active' LIMIT 1"
+      );
+      const updateMsStmt = db.prepare('UPDATE memberships SET group_id = ? WHERE id = ?');
+      const insertMsStmt = db.prepare(
+        `INSERT INTO memberships (
+           user_id, minor_id, group_id, season, status,
+           base_price_cents, discount_cents, stripe_fee_cents, final_price_cents,
+           paid_at, is_adult_practitioner, birth_date
+         ) VALUES (?, NULL, ?, ?, 'active', ?, ?, 0, 0, datetime('now'), 1, ?)`
+      );
+
       for (const t of targets) {
         if (t.role === 'super_admin' && req.user.role !== 'super_admin') {
           skippedCount += 1;
           continue;
         }
         stmt.run(groupId, t.id);
+        if (group) {
+          const activeMs = findActiveStmt.get(t.id, season);
+          if (activeMs) {
+            updateMsStmt.run(groupId, activeMs.id);
+          } else {
+            insertMsStmt.run(
+              t.id,
+              groupId,
+              season,
+              group.annual_price_cents,
+              group.annual_price_cents,
+              t.birth_date || null
+            );
+          }
+        }
         affectedCount += 1;
       }
       return res.json({ ok: true, action, affectedCount, skippedCount });
@@ -640,11 +763,23 @@ router.post(
       if (!ROLES.includes(nextRole)) {
         throw new AppError(400, 'Rôle invalide.');
       }
-      const stmt = db.prepare('UPDATE users SET role = ? WHERE id = ?');
+      let superAdminsCount = db
+        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin'")
+        .get().c;
+      const stmt = db.prepare(
+        'UPDATE users SET role = ?, token_version = token_version + 1 WHERE id = ?'
+      );
       for (const t of targets) {
         if (t.id === req.user.id) {
           skippedCount += 1;
           continue;
+        }
+        if (t.role === 'super_admin' && nextRole !== 'super_admin') {
+          if (superAdminsCount <= 1) {
+            skippedCount += 1;
+            continue;
+          }
+          superAdminsCount -= 1;
         }
         stmt.run(nextRole, t.id);
         affectedCount += 1;
@@ -1538,31 +1673,6 @@ router.get(
   }
 );
 
-router.get(
-  '/events/:id/registrations',
-  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
-  (req, res) => {
-    const eventId = Number(req.params.id);
-    const db = getDb();
-    const ev = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
-    if (!ev) {
-      throw new AppError(404, 'Événement introuvable.');
-    }
-    const registrations = db
-      .prepare(
-        `SELECT r.id, r.event_id, r.user_id, r.participant_name, r.ticket_code, r.status,
-                r.amount_paid_cents, r.discount_cents, r.promo_code, r.checked_in_at, r.created_at,
-                u.email AS user_email
-         FROM event_registrations r
-         LEFT JOIN users u ON u.id = r.user_id
-         WHERE r.event_id = ?
-         ORDER BY r.created_at DESC, r.id DESC`
-      )
-      .all(eventId);
-    res.json({ registrations });
-  }
-);
-
 router.post(
   '/calendar',
   requireRole('super_admin', 'secretaire', 'encadrant'),
@@ -2181,6 +2291,27 @@ router.put(
       ).run(name, description, priceCents, effectiveImageUrl, galleryJson, active, productId);
 
       if (Array.isArray(req.body?.variants)) {
+        const keepIds = req.body.variants
+          .map((v) => (v.id ? Number(v.id) : null))
+          .filter((id) => Number.isInteger(id) && id > 0);
+        const existingVariants = db
+          .prepare('SELECT id FROM product_variants WHERE product_id = ?')
+          .all(productId);
+        for (const ev of existingVariants) {
+          if (!keepIds.includes(ev.id)) {
+            const usedInOrder = db
+              .prepare('SELECT COUNT(*) AS c FROM order_items WHERE variant_id = ?')
+              .get(ev.id).c;
+            if (usedInOrder > 0) {
+              db.prepare('UPDATE product_variants SET stock = 0 WHERE id = ?').run(ev.id);
+            } else {
+              db.prepare('DELETE FROM product_variants WHERE id = ? AND product_id = ?').run(
+                ev.id,
+                productId
+              );
+            }
+          }
+        }
         for (const v of req.body.variants) {
           if (v.id) {
             const stock = Math.max(0, Math.round(Number(v.stock ?? 0)));
@@ -2651,31 +2782,6 @@ router.get(
   }
 );
 
-router.get(
-  '/events/:id/registrations',
-  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
-  (req, res) => {
-    const eventId = Number(req.params.id);
-    const db = getDb();
-    const ev = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
-    if (!ev) {
-      throw new AppError(404, 'Événement introuvable.');
-    }
-    const registrations = db
-      .prepare(
-        `SELECT r.id, r.event_id, r.user_id, r.participant_name, r.ticket_code, r.status,
-                r.amount_paid_cents, r.discount_cents, r.promo_code, r.checked_in_at, r.created_at,
-                u.email AS user_email
-         FROM event_registrations r
-         LEFT JOIN users u ON u.id = r.user_id
-         WHERE r.event_id = ?
-         ORDER BY r.created_at DESC, r.id DESC`
-      )
-      .all(eventId);
-    res.json({ registrations });
-  }
-);
-
 router.put(
   '/settings',
   requireRole('super_admin', 'tresoriere'),
@@ -2742,31 +2848,6 @@ router.put(
         })(),
       },
     });
-  }
-);
-
-router.get(
-  '/events/:id/registrations',
-  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
-  (req, res) => {
-    const eventId = Number(req.params.id);
-    const db = getDb();
-    const ev = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
-    if (!ev) {
-      throw new AppError(404, 'Événement introuvable.');
-    }
-    const registrations = db
-      .prepare(
-        `SELECT r.id, r.event_id, r.user_id, r.participant_name, r.ticket_code, r.status,
-                r.amount_paid_cents, r.discount_cents, r.promo_code, r.checked_in_at, r.created_at,
-                u.email AS user_email
-         FROM event_registrations r
-         LEFT JOIN users u ON u.id = r.user_id
-         WHERE r.event_id = ?
-         ORDER BY r.created_at DESC, r.id DESC`
-      )
-      .all(eventId);
-    res.json({ registrations });
   }
 );
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -44,6 +44,8 @@ export default function AppShell({
   const { user, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
+  const hoverTimerRef = useRef(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatUnread, setChatUnread] = useState(0);
 
@@ -78,6 +80,24 @@ export default function AppShell({
     await logout();
     navigate('/', { replace: true });
   }
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
+
+  const handleSidebarEnter = () => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = setTimeout(() => {
+      setSidebarExpanded(true);
+    }, 160);
+  };
+
+  const handleSidebarLeave = () => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    setSidebarExpanded(false);
+  };
 
   function handleSelectTab(tabId) {
     if (onTabChange) onTabChange(tabId);
@@ -122,6 +142,7 @@ export default function AppShell({
                 <button
                   key={tab.id}
                   type="button"
+                  title={tab.label}
                   className={`app-sidebar__tab ${isActive ? 'is-active' : ''}`}
                   onClick={() => handleSelectTab(tab.id)}
                 >
@@ -144,6 +165,7 @@ export default function AppShell({
           {isMemberMode && isAdmin && (
             <Link
               to="/admin"
+              title="Cockpit Admin"
               className="app-sidebar__action-link app-sidebar__action-link--accent"
               onClick={() => setDrawerOpen(false)}
             >
@@ -157,6 +179,7 @@ export default function AppShell({
 
           <Link
             to="/"
+            title="Retour au site"
             className="app-sidebar__action-link"
             onClick={() => setDrawerOpen(false)}
           >
@@ -208,7 +231,13 @@ export default function AppShell({
 
   return (
     <div className="app-shell">
-      <aside className="app-sidebar app-sidebar--desktop">{sidebarContent}</aside>
+      <aside
+        className={`app-sidebar app-sidebar--desktop${sidebarExpanded ? ' is-expanded' : ''}`}
+        onMouseEnter={handleSidebarEnter}
+        onMouseLeave={handleSidebarLeave}
+      >
+        {sidebarContent}
+      </aside>
 
       {drawerOpen && (
         <div
