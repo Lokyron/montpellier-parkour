@@ -812,13 +812,13 @@ export default function Layout({ children }) {
         <div className="container">
           <div className="footer-grid">
             <div>
-              <div className="brand-mark">
+              <div className="brand-mark" style={{ gap: 6 }}>
                 <img
-                  src="/assets/official/drive/visuel-face-n-modified.png"
+                  src="/assets/official/drive/visuel-face-blanc-trim.png"
                   alt="Logo Association Montpellier Parkour"
                   style={{
-                    width: 52,
-                    height: 44,
+                    width: 62,
+                    height: 61,
                     objectFit: 'contain',
                   }}
                 />
