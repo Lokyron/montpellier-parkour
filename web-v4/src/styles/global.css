@@ -1416,21 +1416,48 @@ h4,
   z-index: 40;
   width: 72px;
   overflow: hidden;
-  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: width;
 }
 
 .app-sidebar--desktop.is-expanded {
   width: 264px;
-  box-shadow: 12px 0 36px rgba(15, 23, 42, 0.28);
+  box-shadow: 16px 0 40px rgba(15, 23, 42, 0.32);
 }
 
-.app-sidebar--desktop:not(.is-expanded) .app-sidebar__inner {
-  padding: 20px 10px;
+.app-sidebar--desktop .app-sidebar__inner {
+  padding: 20px 14px;
 }
 
-.app-sidebar--desktop:not(.is-expanded) .app-sidebar__brand {
-  justify-content: center;
-  padding: 4px 0 18px;
+.app-sidebar--desktop .app-sidebar__brand {
+  padding: 4px 2px 18px;
+}
+
+.app-sidebar--desktop .app-sidebar__group-label {
+  height: 20px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: opacity 0.2s ease;
+}
+
+.app-sidebar--desktop .app-sidebar__tab-left svg,
+.app-sidebar--desktop .app-sidebar__action-link svg,
+.app-sidebar--desktop .app-sidebar__avatar {
+  flex-shrink: 0;
+}
+
+.app-sidebar--desktop .app-sidebar__brand-text,
+.app-sidebar--desktop .app-sidebar__tab-left > span,
+.app-sidebar--desktop .app-sidebar__tab-badge,
+.app-sidebar--desktop .app-sidebar__action-link span > span,
+.app-sidebar--desktop .app-sidebar__action-link > svg,
+.app-sidebar--desktop .app-sidebar__user-meta,
+.app-sidebar--desktop .app-sidebar__user-cog,
+.app-sidebar--desktop .app-sidebar__logout-icon-btn {
+  white-space: nowrap;
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-sidebar--desktop:not(.is-expanded) .app-sidebar__brand-text,
@@ -1442,19 +1469,25 @@ h4,
 .app-sidebar--desktop:not(.is-expanded) .app-sidebar__user-meta,
 .app-sidebar--desktop:not(.is-expanded) .app-sidebar__user-cog,
 .app-sidebar--desktop:not(.is-expanded) .app-sidebar__logout-icon-btn {
-  display: none;
+  opacity: 0;
+  transform: translateX(-6px);
+  pointer-events: none;
 }
 
-.app-sidebar--desktop:not(.is-expanded) .app-sidebar__tab,
-.app-sidebar--desktop:not(.is-expanded) .app-sidebar__action-link,
-.app-sidebar--desktop:not(.is-expanded) .app-sidebar__user-trigger {
-  justify-content: center;
-  padding-left: 0;
-  padding-right: 0;
+.app-sidebar--desktop.is-expanded .app-sidebar__brand-text,
+.app-sidebar--desktop.is-expanded .app-sidebar__group-label,
+.app-sidebar--desktop.is-expanded .app-sidebar__tab-left > span,
+.app-sidebar--desktop.is-expanded .app-sidebar__tab-badge,
+.app-sidebar--desktop.is-expanded .app-sidebar__action-link span > span,
+.app-sidebar--desktop.is-expanded .app-sidebar__action-link > svg,
+.app-sidebar--desktop.is-expanded .app-sidebar__user-meta,
+.app-sidebar--desktop.is-expanded .app-sidebar__user-cog,
+.app-sidebar--desktop.is-expanded .app-sidebar__logout-icon-btn {
+  opacity: 1;
+  transform: translateX(0);
 }
 
-.app-sidebar--desktop:not(.is-expanded) .app-sidebar__user-card {
-  justify-content: center;
+.app-sidebar--desktop .app-sidebar__user-card {
   padding: 6px;
 }
 

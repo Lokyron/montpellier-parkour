@@ -861,22 +861,22 @@ body {
 @keyframes t4PageEnter {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translateY(0);
   }
 }
 
 @keyframes t4CardRise {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.985);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -937,7 +937,7 @@ body {
 
 /* Entrée fluide de chaque onglet/page */
 .t4-page-enter {
-  animation: t4PageEnter 0.34s var(--ease-spring) both;
+  animation: t4PageEnter 0.28s var(--ease-spring) both;
 }
 
 /* Apparition progressive (stagger) des cartes et KPIs */
@@ -2127,6 +2127,21 @@ body {
 .t4-mobile-drawer,
 .cart-drawer {
   animation: t4DrawerSlideRight 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.input,
+.select,
+.textarea,
+.badge,
+.table tbody tr {
+  transition: border-color 0.2s ease,
+              box-shadow 0.2s ease,
+              background-color 0.18s ease,
+              color 0.18s ease;
+}
+
+.table tbody tr:hover {
+  background-color: rgba(244, 239, 230, 0.45);
 }
 
 @media (prefers-reduced-motion: reduce) {
