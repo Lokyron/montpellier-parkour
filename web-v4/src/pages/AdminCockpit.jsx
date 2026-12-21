@@ -2869,7 +2869,7 @@ export default function AdminCockpit() {
                         <tr key={pr.id}>
                           <td className="font-mono">
                             <strong>{pr.code}</strong>
-                            {(pr.applicable_surfaces || []).length > 0 && (
+                            {Array.isArray(pr.applicable_surfaces) && pr.applicable_surfaces.length > 0 && (
                               <div className="flex-row" style={{ gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
                                 {pr.applicable_surfaces.map((s) => (
                                   <span key={s} className="badge badge-neutral-light" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
@@ -3320,16 +3320,16 @@ export default function AdminCockpit() {
                         <Save size={14} />
                         <span>Enregistrer la campagne</span>
                       </button>
-                      {!selectedCampaign.is_active && Number(selectedCampaign.total_count || 0) === 0 && (
+                      {!selCamp.is_active && Number(selCamp.total_count || 0) === 0 && (
                         <button
                           type="button"
                           disabled={campaignBusy}
                           onClick={async () => {
-                            if (!window.confirm(`Supprimer la campagne ${selectedCampaign.season} ?`)) return;
+                            if (!window.confirm(`Supprimer la campagne ${selCamp.season} ?`)) return;
                             setCampaignBusy(true);
                             try {
-                              await api.del(`/api/admin/campaigns/${selectedCampaign.id}`);
-                              setFeedback({ type: 'success', text: `Campagne ${selectedCampaign.season} supprimée.` });
+                              await api.del(`/api/admin/campaigns/${selCamp.id}`);
+                              setFeedback({ type: 'success', text: `Campagne ${selCamp.season} supprimée.` });
                               setSelectedCampaignId(null);
                               await loadTabData('campaigns');
                             } catch (err) {
@@ -7354,7 +7354,7 @@ export default function AdminCockpit() {
           (s) =>
             s.status === 'approved' &&
             (!spotSearch.trim() ||
-              s.name.toLowerCase().includes(spotSearch.trim().toLowerCase()) ||
+              (s.name || '').toLowerCase().includes(spotSearch.trim().toLowerCase()) ||
               (s.activities || '').toLowerCase().includes(spotSearch.trim().toLowerCase()))
         );
 
@@ -7507,7 +7507,7 @@ export default function AdminCockpit() {
                           </div>
                         )}
                         <div className="font-mono text-muted-light mt-1" style={{ fontSize: '0.74rem' }}>
-                          GPS : {sp.coords[0]}, {sp.coords[1]}
+                          GPS : {Array.isArray(sp.coords) ? `${sp.coords[0]}, ${sp.coords[1]}` : '—'}
                         </div>
                         {sp.image_url && (
                           <img

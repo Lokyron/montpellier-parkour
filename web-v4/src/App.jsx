@@ -16,6 +16,7 @@ import VerifyEmail from './pages/VerifyEmail';
 import MemberPortal from './pages/MemberPortal';
 import AdminCockpit from './pages/AdminCockpit';
 import { useAuth } from './context/AuthContext';
+import ErrorBoundary from './components/ErrorBoundary';
 import './styles/mobile-pages.css';
 
 function PublicLayout() {
@@ -68,7 +69,7 @@ function ScrollToTop() {
 
 export default function App() {
   return (
-    <>
+    <ErrorBoundary>
       <ScrollToTop />
       <Routes>
       <Route element={<PublicLayout />}>
@@ -112,6 +113,6 @@ export default function App() {
       />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
-    </>
+    </ErrorBoundary>
   );
 }

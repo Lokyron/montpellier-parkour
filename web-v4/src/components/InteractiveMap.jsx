@@ -58,7 +58,7 @@ export default function InteractiveMap({
     if (!q) return baseItems;
     return baseItems.filter(
       (item) =>
-        item.name.toLowerCase().includes(q) ||
+        (item.name || '').toLowerCase().includes(q) ||
         (item.desc && item.desc.toLowerCase().includes(q)) ||
         (item.activities && item.activities.toLowerCase().includes(q))
     );
@@ -116,6 +116,7 @@ export default function InteractiveMap({
     const bounds = [];
 
     filteredItems.forEach((item, idx) => {
+      if (!Array.isArray(item.coords) || item.coords.length < 2) return;
       const isTravel = item.category === 'voyages';
       const icon = L.divIcon({
         html: `<div class="t4-amp-pin${isTravel ? ' is-travel' : ''}"><span>${idx + 1}</span></div>`,

@@ -1756,7 +1756,7 @@ export default function MemberPortal() {
                               borderRadius: 'var(--radius)',
                             }}
                           >
-                            <QRCodeSVG value={t.qr_payload || t.ticket_code} size={140} />
+                            <QRCodeSVG value={t.qr_payload || t.ticket_code || ''} size={140} />
                           </div>
 
                           <div className="font-mono mt-2" style={{ fontWeight: 700, fontSize: '0.9rem' }}>

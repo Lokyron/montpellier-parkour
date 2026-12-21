@@ -784,7 +784,7 @@ export default function Stages() {
                     <span>Place réservée ! Votre billet QR Code est prêt ci-dessous.</span>
                   </div>
                   <div className="qr-box">
-                    <QRCodeSVG value={ticketResult.qrPayload || ticketResult.code} size={140} />
+                    <QRCodeSVG value={ticketResult.qrPayload || ticketResult.code || ''} size={140} />
                     <div className="font-mono mt-2" style={{ fontWeight: 700 }}>
                       {ticketResult.code}
                     </div>
