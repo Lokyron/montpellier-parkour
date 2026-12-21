@@ -1268,6 +1268,10 @@ export default function AdminCockpit() {
       requires_authorization: true,
       enable_attendance: defaults.enable_attendance,
       notify_email: false,
+      is_recurring: false,
+      recurrence_frequency: 'weekly',
+      recurrence_until: '',
+      recurrence_count: 10,
       image_url: '/assets/official/activite-demo.jpg',
       registrations_count: 0,
       present_count: 0,
@@ -1388,14 +1392,26 @@ export default function AdminCockpit() {
         requires_authorization: Boolean(calendarForm.requires_authorization),
         image_url: calendarForm.image_url?.trim() || null,
         notify_email: !calendarForm.id ? Boolean(calendarForm.notify_email) : false,
+        ...(calendarForm.event_type === 'cours' && !calendarForm.id && calendarForm.is_recurring
+          ? {
+              is_recurring: true,
+              recurrence_frequency: calendarForm.recurrence_frequency || 'weekly',
+              recurrence_until: calendarForm.recurrence_until || undefined,
+              recurrence_count: Number(calendarForm.recurrence_count || 10),
+            }
+          : {}),
       };
 
       if (calendarForm.id) {
         await api.put(`/api/admin/calendar/${calendarForm.id}`, payload);
         setFeedback({ type: 'success', text: 'Événement mis à jour.' });
       } else {
-        await api.post('/api/admin/calendar', payload);
-        setFeedback({ type: 'success', text: 'Événement créé au calendrier.' });
+        const res = await api.post('/api/admin/calendar', payload);
+        const count = res?.createdCount || 1;
+        setFeedback({
+          type: 'success',
+          text: count > 1 ? `${count} séances de cours récurrentes créées.` : 'Événement créé au calendrier.',
+        });
       }
       setCalendarModalOpen(false);
       await loadTabData('calendar');
@@ -7006,6 +7022,69 @@ export default function AdminCockpit() {
                           }
                         />
                       </label>
+                    </div>
+                  )}
+
+                  {!calendarForm.id && calendarForm.event_type === 'cours' && (
+                    <div
+                      className="card card-light"
+                      style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
+                    >
+                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(calendarForm.is_recurring)}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({ ...p, is_recurring: e.target.checked }))
+                          }
+                        />
+                        <span>
+                          <strong>Cours récurrent</strong> (répéter automatiquement chaque semaine)
+                        </span>
+                      </label>
+                      {calendarForm.is_recurring && (
+                        <div className="grid grid-3" style={{ gap: 10 }}>
+                          <label className="field">
+                            <span className="field-label">Fréquence</span>
+                            <select
+                              className="select"
+                              value={calendarForm.recurrence_frequency || 'weekly'}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, recurrence_frequency: e.target.value }))
+                              }
+                            >
+                              <option value="weekly">Toutes les semaines</option>
+                              <option value="biweekly">Toutes les 2 semaines</option>
+                            </select>
+                          </label>
+                          <label className="field">
+                            <span className="field-label">Jusqu’au (optionnel)</span>
+                            <input
+                              type="date"
+                              className="input"
+                              min={calendarForm.start_date || undefined}
+                              value={calendarForm.recurrence_until || ''}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, recurrence_until: e.target.value }))
+                              }
+                            />
+                          </label>
+                          <label className="field">
+                            <span className="field-label">Ou nb de séances (max 52)</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={52}
+                              disabled={Boolean(calendarForm.recurrence_until)}
+                              className="input font-mono"
+                              value={calendarForm.recurrence_count ?? 10}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, recurrence_count: e.target.value }))
+                              }
+                            />
+                          </label>
+                        </div>
+                      )}
                     </div>
                   )}
 

@@ -1634,77 +1634,117 @@ router.post(
     }
 
     const db = getDb();
-    const baseSlug = slugify(req.body?.slug || title);
-    let slug = baseSlug || `event-${Date.now()}`;
-    if (db.prepare('SELECT id FROM events WHERE slug = ?').get(slug)) {
-      slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+    const baseSlug = slugify(req.body?.slug || title) || `event-${Date.now()}`;
+    const isRecurring = eventType === 'cours' && parseBooleanFlag(req.body?.is_recurring);
+    const frequency = req.body?.recurrence_frequency === 'biweekly' ? 'biweekly' : 'weekly';
+    const stepDays = frequency === 'biweekly' ? 14 : 7;
+    const recurrenceUntil = req.body?.recurrence_until ? String(req.body.recurrence_until).trim().slice(0, 10) : '';
+    const requestedCount = Math.min(52, Math.max(1, Number(req.body?.recurrence_count || 10)));
+
+    const addDaysIso = (isoStr, daysToAdd) => {
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+      dt.setUTCDate(dt.getUTCDate() + daysToAdd);
+      return dt.toISOString().slice(0, 10);
+    };
+    const diffDays = (() => {
+      if (!endDate || endDate === startDate) return 0;
+      const a = new Date(`${startDate}T00:00:00Z`).getTime();
+      const b = new Date(`${endDate}T00:00:00Z`).getTime();
+      return Number.isFinite(a) && Number.isFinite(b) && b > a ? Math.round((b - a) / 86400000) : 0;
+    })();
+
+    const occurrenceDates = [startDate];
+    if (isRecurring) {
+      if (recurrenceUntil && recurrenceUntil > startDate) {
+        let nextDate = addDaysIso(startDate, stepDays);
+        while (nextDate <= recurrenceUntil && occurrenceDates.length < 52) {
+          occurrenceDates.push(nextDate);
+          nextDate = addDaysIso(nextDate, stepDays);
+        }
+      } else {
+        while (occurrenceDates.length < requestedCount) {
+          occurrenceDates.push(addDaysIso(startDate, occurrenceDates.length * stepDays));
+        }
+      }
     }
 
     const sessionGroupId = resolveSessionGroupId(db, explicitGroupId, targetGroupIds);
     const storedGroupId = explicitGroupId || (eventType === 'cours' ? sessionGroupId : null);
 
-    let createdEventId = null;
+    const createdEventIds = [];
     const tx = db.transaction(() => {
-      let linkedSessionId = null;
-      if (enableAttendance && sessionGroupId) {
-        const sessionInfo = db
+      for (let i = 0; i < occurrenceDates.length; i += 1) {
+        const occStart = occurrenceDates[i];
+        const occEnd = diffDays > 0 ? addDaysIso(occStart, diffDays) : occStart;
+        let occSlug = i === 0 ? baseSlug : `${baseSlug}-${occStart}`;
+        if (db.prepare('SELECT id FROM events WHERE slug = ?').get(occSlug)) {
+          occSlug = `${occSlug}-${crypto.randomBytes(2).toString('hex')}`;
+        }
+
+        let linkedSessionId = null;
+        if (enableAttendance && sessionGroupId) {
+          const sessionInfo = db
+            .prepare(
+              `INSERT INTO planning_sessions
+                 (group_id, title, session_date, start_time, end_time, location_type, meeting_point, notes, created_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(
+              sessionGroupId,
+              title,
+              occStart,
+              startTime || '18:00',
+              endTime || '20:00',
+              locationType,
+              location,
+              description,
+              req.user.id
+            );
+          linkedSessionId = Number(sessionInfo.lastInsertRowid);
+        }
+
+        const info = db
           .prepare(
-            `INSERT INTO planning_sessions
-               (group_id, title, session_date, start_time, end_time, location_type, meeting_point, notes, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO events
+               (slug, title, event_type, description, image_url, target_group_ids_json,
+                start_date, end_date, start_time, end_time, location, location_type,
+                is_public, registration_mode, enable_attendance, group_id, linked_session_id,
+                capacity, price_member_cents, price_non_member_cents, family_discount_percent,
+                requires_authorization, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
           )
           .run(
-            sessionGroupId,
+            occSlug,
             title,
-            startDate,
-            startTime || '18:00',
-            endTime || '20:00',
-            locationType,
-            location,
+            eventType,
             description,
-            req.user.id
+            imageUrl,
+            targetGroupIdsJson,
+            occStart,
+            occEnd,
+            startTime,
+            endTime,
+            location,
+            locationType,
+            isPublic,
+            registrationMode,
+            enableAttendance,
+            storedGroupId,
+            linkedSessionId,
+            Math.max(1, capacity),
+            Math.max(0, priceMemberCents),
+            Math.max(0, priceNonMemberCents),
+            Math.min(100, Math.max(0, familyDiscountPercent)),
+            requiresAuthorization
           );
-        linkedSessionId = Number(sessionInfo.lastInsertRowid);
+        createdEventIds.push(Number(info.lastInsertRowid));
       }
-
-      const info = db
-        .prepare(
-          `INSERT INTO events
-             (slug, title, event_type, description, image_url, target_group_ids_json,
-              start_date, end_date, start_time, end_time, location, location_type,
-              is_public, registration_mode, enable_attendance, group_id, linked_session_id,
-              capacity, price_member_cents, price_non_member_cents, family_discount_percent,
-              requires_authorization, active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-        )
-        .run(
-          slug,
-          title,
-          eventType,
-          description,
-          imageUrl,
-          targetGroupIdsJson,
-          startDate,
-          endDate,
-          startTime,
-          endTime,
-          location,
-          locationType,
-          isPublic,
-          registrationMode,
-          enableAttendance,
-          storedGroupId,
-          linkedSessionId,
-          Math.max(1, capacity),
-          Math.max(0, priceMemberCents),
-          Math.max(0, priceNonMemberCents),
-          Math.min(100, Math.max(0, familyDiscountPercent)),
-          requiresAuthorization
-        );
-      createdEventId = Number(info.lastInsertRowid);
     });
 
     tx();
+
+    const createdEventId = createdEventIds[0];
 
     if (notifyEmail) {
       const recipients = targetGroupIds.length
@@ -1751,7 +1791,10 @@ ${description ? `<p>${description}</p>` : ''}`,
     }
 
     const item = db.prepare('SELECT * FROM events WHERE id = ?').get(createdEventId);
-    res.status(201).json({ item: formatEventRow(item) });
+    res.status(201).json({
+      item: formatEventRow(item),
+      createdCount: createdEventIds.length,
+    });
   })
 );
 
