@@ -90,8 +90,10 @@ export default function Landing() {
               <Link to="/cours-et-tarifs" className="btn btn-primary">
                 Découvrir les cours &amp; tarifs
               </Link>
-              <Link to="/adhesion?group=10-14-deb" className="btn btn-outline-light">
-                Démarrer mon inscription
+              <Link to="/adhesion?group=10-14-deb" className="btn t4-hero__cta-signup">
+                <UserPlus size={16} aria-hidden="true" />
+                <span>Démarrer mon inscription</span>
+                <ArrowRight size={15} aria-hidden="true" />
               </Link>
             </div>
 
