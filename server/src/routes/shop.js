@@ -157,6 +157,8 @@ router.post(
         codes: promoCode ? [promoCode] : [],
         allowedKinds: ['promo'],
         userId: req.user.id,
+        surface: 'shop',
+        productIds: resolvedItems.map((i) => i.product_id),
       });
 
       if (promoCode) {

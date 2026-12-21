@@ -240,6 +240,8 @@ CREATE TABLE IF NOT EXISTS promo_codes (
   expires_at TEXT,
   applicable_group_ids_json TEXT,
   applicable_event_ids_json TEXT,
+  applicable_product_ids_json TEXT,
+  applicable_surfaces_json TEXT,
   applicable_user_ids_json TEXT,
   applicable_age_category TEXT
 );

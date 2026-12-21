@@ -100,6 +100,10 @@ export default function Stages() {
   const [demoPayment, setDemoPayment] = useState(null);
   const [confirmingDemo, setConfirmingDemo] = useState(false);
   const [embeddedStripe, setEmbeddedStripe] = useState(null);
+  const [promoCode, setPromoCode] = useState('');
+  const [promoApplied, setPromoApplied] = useState(null);
+  const [promoError, setPromoError] = useState('');
+  const [validatingPromo, setValidatingPromo] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -217,6 +221,9 @@ export default function Stages() {
     setSelectedEvent(ev);
     setTicketResult(null);
     setDemoPayment(null);
+    setPromoCode('');
+    setPromoApplied(null);
+    setPromoError('');
     setErrorMsg('');
   };
 
@@ -240,6 +247,7 @@ export default function Stages() {
       const res = await api.post(`/api/events/${selectedEvent.id}/register`, {
         participant_name: participantName,
         participant_email: participantEmail,
+        promo_code: promoApplied?.code || promoCode.trim() || undefined,
       });
 
       const firstReg = res?.registrations?.[0];
@@ -841,6 +849,63 @@ export default function Stages() {
                         placeholder="vous@exemple.fr"
                       />
                     </label>
+                  </div>
+
+                  <div className="card card-offwhite" style={{ padding: 12 }}>
+                    <span className="field-label" style={{ display: 'block', marginBottom: 6 }}>
+                      Code promo (optionnel)
+                    </span>
+                    <div className="flex-row" style={{ gap: 8 }}>
+                      <input
+                        className="input font-mono"
+                        style={{ flex: 1 }}
+                        placeholder="Ex: STAGE10"
+                        value={promoCode}
+                        onChange={(e) => {
+                          setPromoCode(e.target.value);
+                          if (promoApplied) setPromoApplied(null);
+                          if (promoError) setPromoError('');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={validatingPromo || !promoCode.trim()}
+                        className="btn btn-sm btn-outline-light"
+                        onClick={async () => {
+                          const cleaned = promoCode.trim().toUpperCase();
+                          if (!cleaned) return;
+                          setValidatingPromo(true);
+                          setPromoError('');
+                          try {
+                            const res = await api.post('/api/promos/validate', {
+                              code: cleaned,
+                              context: 'event',
+                              event_id: selectedEvent.id,
+                            });
+                            setPromoApplied({ code: cleaned, ...res });
+                          } catch (err) {
+                            setPromoApplied(null);
+                            setPromoError(err.message || 'Code promo invalide.');
+                          } finally {
+                            setValidatingPromo(false);
+                          }
+                        }}
+                      >
+                        {validatingPromo ? '...' : 'Appliquer'}
+                      </button>
+                    </div>
+                    {promoError && (
+                      <div style={{ color: 'var(--status-danger)', fontSize: '0.8rem', marginTop: 6 }}>
+                        {promoError}
+                      </div>
+                    )}
+                    {promoApplied && (
+                      <div style={{ color: '#059669', fontSize: '0.82rem', marginTop: 6 }}>
+                        Code <strong>{promoApplied.code}</strong> appliqué :{' '}
+                        <strong>{(promoApplied.final_price_cents / 100).toFixed(2)} €</strong>{' '}
+                        (remise -{(promoApplied.discount_cents / 100).toFixed(2)} €)
+                      </div>
+                    )}
                   </div>
 
                   <button type="submit" disabled={submitting} className="btn btn-primary btn-lg">

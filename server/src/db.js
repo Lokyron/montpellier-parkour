@@ -187,6 +187,14 @@ const TABLE_COLUMN_MIGRATIONS = {
       sql: 'ALTER TABLE promo_codes ADD COLUMN applicable_event_ids_json TEXT',
     },
     {
+      name: 'applicable_product_ids_json',
+      sql: 'ALTER TABLE promo_codes ADD COLUMN applicable_product_ids_json TEXT',
+    },
+    {
+      name: 'applicable_surfaces_json',
+      sql: 'ALTER TABLE promo_codes ADD COLUMN applicable_surfaces_json TEXT',
+    },
+    {
       name: 'applicable_user_ids_json',
       sql: 'ALTER TABLE promo_codes ADD COLUMN applicable_user_ids_json TEXT',
     },

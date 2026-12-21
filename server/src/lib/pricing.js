@@ -76,6 +76,50 @@ export function normalizeOptionalIdArrayJson(raw, fieldLabel = 'identifiants') {
   return JSON.stringify(ids);
 }
 
+export function parseStringArrayJson(raw) {
+  if (raw === null || raw === undefined || raw === '') return [];
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  return [...new Set(parsed.map((s) => String(s || '').trim()).filter(Boolean))];
+}
+
+export function normalizeOptionalStringArrayJson(raw, allowedValues, fieldLabel = 'valeurs') {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      throw new AppError(400, `${fieldLabel} : JSON invalide.`);
+    }
+  }
+  if (!Array.isArray(parsed)) {
+    throw new AppError(400, `${fieldLabel} doit être un tableau.`);
+  }
+  const allowed = new Set(allowedValues);
+  const items = [];
+  for (const v of parsed) {
+    const s = String(v || '').trim();
+    if (!allowed.has(s)) {
+      throw new AppError(400, `${fieldLabel} : valeur non autorisée "${s}".`);
+    }
+    if (!items.includes(s)) items.push(s);
+  }
+  return items.length ? JSON.stringify(items) : null;
+}
+
 /**
  * Count confirmed/paid usages of a promo code by a specific user across memberships, orders, and event registrations.
  */
@@ -143,6 +187,10 @@ export function lookupValidPromo(rawCode, optionsOrAllowedKinds = null) {
     (opts.groupId !== undefined && opts.groupId !== null ? Number(opts.groupId) : null);
   const eventId =
     opts.eventId !== undefined && opts.eventId !== null ? Number(opts.eventId) : null;
+  const surface = opts.surface ? String(opts.surface).trim() : null;
+  const productIds = Array.isArray(opts.productIds)
+    ? opts.productIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)
+    : [];
 
   const db = getDb();
   const promo = db.prepare('SELECT * FROM promo_codes WHERE UPPER(code) = ?').get(code);
@@ -172,6 +220,15 @@ export function lookupValidPromo(rawCode, optionsOrAllowedKinds = null) {
     throw new AppError(400, `Le code "${code}" n'est pas applicable à ce type d'opération.`);
   }
 
+  const applicableSurfaces = parseStringArrayJson(promo.applicable_surfaces_json);
+  if (applicableSurfaces.length > 0 && surface && !applicableSurfaces.includes(surface)) {
+    const surfaceLabels = { membership: 'adhésions', event: 'stages et événements', shop: 'boutique' };
+    throw new AppError(
+      400,
+      `Le code "${code}" n'est pas applicable sur la surface ${surfaceLabels[surface] || surface}.`
+    );
+  }
+
   const applicableUserIds = parseIdArrayJson(promo.applicable_user_ids_json);
   if (applicableUserIds.length > 0) {
     if (!userId || !applicableUserIds.includes(userId)) {
@@ -190,6 +247,14 @@ export function lookupValidPromo(rawCode, optionsOrAllowedKinds = null) {
   if (applicableEventIds.length > 0) {
     if (!eventId || !applicableEventIds.includes(eventId)) {
       throw new AppError(400, `Le code "${code}" n'est pas applicable à cet événement.`);
+    }
+  }
+
+  const applicableProductIds = parseIdArrayJson(promo.applicable_product_ids_json);
+  if (applicableProductIds.length > 0) {
+    const hasMatchingProduct = productIds.some((pid) => applicableProductIds.includes(pid));
+    if (!hasMatchingProduct) {
+      throw new AppError(400, `Le code "${code}" n'est pas applicable aux articles de votre panier.`);
     }
   }
 
@@ -240,6 +305,8 @@ export function calculatePricing({
   groupId = null,
   eventId = null,
   group = null,
+  surface = null,
+  productIds = [],
 } = {}) {
   const normalizedBase = Math.max(0, Math.round(Number(basePriceCents) || 0));
   const uniqueCodes = [];
@@ -254,7 +321,7 @@ export function calculatePricing({
   }
 
   const promos = uniqueCodes.map((code) =>
-    lookupValidPromo(code, { allowedKinds, userId, groupId, eventId, group })
+    lookupValidPromo(code, { allowedKinds, userId, groupId, eventId, group, surface, productIds })
   );
 
   // Apply fixed discounts first, then percentage discounts on the remaining amount
@@ -361,6 +428,7 @@ export function calculateMembershipPricing({
     userId: resolvedUserId !== null && resolvedUserId !== undefined ? Number(resolvedUserId) : null,
     groupId: resolvedGroup?.id ?? (targetGroupId ? Number(targetGroupId) : null),
     group: resolvedGroup,
+    surface: 'membership',
   });
 }
 

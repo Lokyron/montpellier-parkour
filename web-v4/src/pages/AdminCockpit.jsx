@@ -414,6 +414,8 @@ export default function AdminCockpit() {
     applicable_age_category: '',
     applicable_group_ids: [],
     applicable_event_ids: [],
+    applicable_product_ids: [],
+    applicable_surfaces: [],
     applicable_user_ids: [],
     valid_from: '',
     expires_at: '',
@@ -1513,6 +1515,10 @@ export default function AdminCockpit() {
           promoForm.applicable_group_ids.length > 0 ? promoForm.applicable_group_ids : null,
         applicable_event_ids_json:
           promoForm.applicable_event_ids.length > 0 ? promoForm.applicable_event_ids : null,
+        applicable_product_ids_json:
+          promoForm.applicable_product_ids.length > 0 ? promoForm.applicable_product_ids : null,
+        applicable_surfaces_json:
+          promoForm.applicable_surfaces.length > 0 ? promoForm.applicable_surfaces : null,
         applicable_user_ids_json:
           promoForm.applicable_user_ids.length > 0 ? promoForm.applicable_user_ids : null,
         valid_from: promoForm.valid_from || null,
@@ -1528,6 +1534,8 @@ export default function AdminCockpit() {
         applicable_age_category: '',
         applicable_group_ids: [],
         applicable_event_ids: [],
+        applicable_product_ids: [],
+        applicable_surfaces: [],
         applicable_user_ids: [],
         valid_from: '',
         expires_at: '',
@@ -2646,6 +2654,74 @@ export default function AdminCockpit() {
                     </div>
                   </div>
                 )}
+                <div className="field">
+                  <span className="field-label">Surfaces autorisées (laisser vide = toutes les surfaces)</span>
+                  <div className="flex-row" style={{ gap: 12, flexWrap: 'wrap', padding: '6px 0' }}>
+                    {[
+                      { id: 'membership', label: 'Adhésions' },
+                      { id: 'event', label: 'Stages & Événements' },
+                      { id: 'shop', label: 'Boutique' },
+                    ].map((surf) => {
+                      const checked = promoForm.applicable_surfaces.includes(surf.id);
+                      return (
+                        <label key={surf.id} className="flex-row" style={{ gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setPromoForm((p) => ({
+                                ...p,
+                                applicable_surfaces: checked
+                                  ? p.applicable_surfaces.filter((s) => s !== surf.id)
+                                  : [...p.applicable_surfaces, surf.id],
+                              }))
+                            }
+                          />
+                          <span>{surf.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                {products.length > 0 && (
+                  <div className="field">
+                    <span className="field-label">Produits boutique ciblés (optionnel)</span>
+                    <div
+                      style={{
+                        maxHeight: 110,
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        padding: 8,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 'var(--radius)',
+                        backgroundColor: 'var(--bg-white)',
+                      }}
+                    >
+                      {products.map((prod) => {
+                        const checked = promoForm.applicable_product_ids.includes(prod.id);
+                        return (
+                          <label key={prod.id} className="flex-row" style={{ gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setPromoForm((p) => ({
+                                  ...p,
+                                  applicable_product_ids: checked
+                                    ? p.applicable_product_ids.filter((id) => id !== prod.id)
+                                    : [...p.applicable_product_ids, prod.id],
+                                }))
+                              }
+                            />
+                            <span>{prod.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 {members.length > 0 && (
                   <div className="field">
                     <span className="field-label">Membres ciblés (optionnel)</span>
@@ -2746,6 +2822,15 @@ export default function AdminCockpit() {
                         <tr key={pr.id}>
                           <td className="font-mono">
                             <strong>{pr.code}</strong>
+                            {(pr.applicable_surfaces || []).length > 0 && (
+                              <div className="flex-row" style={{ gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                                {pr.applicable_surfaces.map((s) => (
+                                  <span key={s} className="badge badge-neutral-light" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
+                                    {s === 'membership' ? 'Adhésion' : s === 'event' ? 'Stage' : 'Boutique'}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </td>
                           <td>{pr.kind}</td>
                           <td className="font-mono">

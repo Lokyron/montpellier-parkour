@@ -207,7 +207,7 @@ eventsRouter.post(
         ? db
             .prepare(
               `SELECT COUNT(*) AS cnt FROM event_registrations
-               WHERE event_id = ? AND user_id = ? AND status IN ('confirmed', 'pending_payment')`
+               WHERE event_id = ? AND user_id = ? AND status = 'confirmed'`
             )
             .get(eventId, req.user.id).cnt
         : 0;
@@ -302,6 +302,7 @@ eventsRouter.post(
         allowedKinds: ['promo'],
         userId: req.user ? req.user.id : null,
         eventId: eventRow.id,
+        surface: 'event',
       });
 
       if (pricing.discount_cents > 0 && subtotalBeforePromo > 0) {

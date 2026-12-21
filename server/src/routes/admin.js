@@ -13,7 +13,9 @@ import { captureMembershipHold, createCheckoutSession, fulfillCheckoutSession } 
 import {
   calculateMembershipPricing,
   normalizeOptionalIdArrayJson,
+  normalizeOptionalStringArrayJson,
   parseIdArrayJson,
+  parseStringArrayJson,
 } from '../lib/pricing.js';
 import { updateSiteContent } from '../lib/siteContent.js';
 import {
@@ -158,6 +160,8 @@ function formatPromoRow(promo) {
     ...promo,
     applicable_group_ids: parseIdArrayJson(promo.applicable_group_ids_json),
     applicable_event_ids: parseIdArrayJson(promo.applicable_event_ids_json),
+    applicable_product_ids: parseIdArrayJson(promo.applicable_product_ids_json),
+    applicable_surfaces: parseStringArrayJson(promo.applicable_surfaces_json),
     applicable_user_ids: parseIdArrayJson(promo.applicable_user_ids_json),
   };
 }
@@ -2130,6 +2134,21 @@ router.post(
           : req.body?.applicable_event_ids,
         'applicable_event_ids_json'
       ) ?? null;
+    const applicableProductIdsJson =
+      normalizeOptionalIdArrayJson(
+        req.body?.applicable_product_ids_json !== undefined
+          ? req.body.applicable_product_ids_json
+          : req.body?.applicable_product_ids,
+        'applicable_product_ids_json'
+      ) ?? null;
+    const applicableSurfacesJson =
+      normalizeOptionalStringArrayJson(
+        req.body?.applicable_surfaces_json !== undefined
+          ? req.body.applicable_surfaces_json
+          : req.body?.applicable_surfaces,
+        ['membership', 'event', 'shop'],
+        'applicable_surfaces_json'
+      ) ?? null;
     const applicableUserIdsJson =
       normalizeOptionalIdArrayJson(
         req.body?.applicable_user_ids_json !== undefined
@@ -2162,9 +2181,10 @@ router.post(
         `INSERT INTO promo_codes (
            code, kind, discount_type, discount_value, max_uses, max_uses_per_user,
            active, valid_from, expires_at,
-           applicable_group_ids_json, applicable_event_ids_json, applicable_user_ids_json, applicable_age_category
+           applicable_group_ids_json, applicable_event_ids_json, applicable_product_ids_json,
+           applicable_surfaces_json, applicable_user_ids_json, applicable_age_category
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         code,
@@ -2178,6 +2198,8 @@ router.post(
         expiresAt,
         applicableGroupIdsJson,
         applicableEventIdsJson,
+        applicableProductIdsJson,
+        applicableSurfacesJson,
         applicableUserIdsJson,
         applicableAgeCategory
       );
@@ -2255,6 +2277,19 @@ router.put(
         : req.body?.applicable_event_ids,
       'applicable_event_ids_json'
     );
+    const nextProductIds = normalizeOptionalIdArrayJson(
+      req.body?.applicable_product_ids_json !== undefined
+        ? req.body.applicable_product_ids_json
+        : req.body?.applicable_product_ids,
+      'applicable_product_ids_json'
+    );
+    const nextSurfaces = normalizeOptionalStringArrayJson(
+      req.body?.applicable_surfaces_json !== undefined
+        ? req.body.applicable_surfaces_json
+        : req.body?.applicable_surfaces,
+      ['membership', 'event', 'shop'],
+      'applicable_surfaces_json'
+    );
     const nextUserIds = normalizeOptionalIdArrayJson(
       req.body?.applicable_user_ids_json !== undefined
         ? req.body.applicable_user_ids_json
@@ -2269,6 +2304,7 @@ router.put(
            active = ?, max_uses = ?, max_uses_per_user = ?,
            valid_from = ?, expires_at = ?,
            applicable_group_ids_json = ?, applicable_event_ids_json = ?,
+           applicable_product_ids_json = ?, applicable_surfaces_json = ?,
            applicable_user_ids_json = ?, applicable_age_category = ?
        WHERE id = ?`
     ).run(
@@ -2282,6 +2318,8 @@ router.put(
       expiresAt,
       nextGroupIds !== undefined ? nextGroupIds : existing.applicable_group_ids_json,
       nextEventIds !== undefined ? nextEventIds : existing.applicable_event_ids_json,
+      nextProductIds !== undefined ? nextProductIds : existing.applicable_product_ids_json,
+      nextSurfaces !== undefined ? nextSurfaces : existing.applicable_surfaces_json,
       nextUserIds !== undefined ? nextUserIds : existing.applicable_user_ids_json,
       nextAgeCategory !== undefined ? nextAgeCategory : existing.applicable_age_category,
       promoId

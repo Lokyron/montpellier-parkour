@@ -67,6 +67,10 @@ export default function Layout({ children }) {
   const [checkoutSuccess, setCheckoutSuccess] = useState('');
   const [failedCartImages, setFailedCartImages] = useState({});
   const [embeddedStripe, setEmbeddedStripe] = useState(null);
+  const [shopPromoInput, setShopPromoInput] = useState('');
+  const [shopPromoApplied, setShopPromoApplied] = useState(null);
+  const [shopPromoError, setShopPromoError] = useState('');
+  const [validatingShopPromo, setValidatingShopPromo] = useState(false);
 
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
   const {
@@ -127,6 +131,43 @@ export default function Layout({ children }) {
     openDrawer();
   };
 
+  const shopSubtotalCents = shopItems.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
+  const membershipTotalCents = membershipItems.reduce((s, m) => s + Number(m.finalPriceCents || 0), 0);
+  const displayTotalCents = shopPromoApplied
+    ? Math.max(0, shopPromoApplied.final_price_cents) + membershipTotalCents
+    : totalCents;
+
+  useEffect(() => {
+    setShopPromoApplied(null);
+    setShopPromoError('');
+  }, [shopSubtotalCents, shopItems.length]);
+
+  const handleApplyShopPromo = async (e) => {
+    e?.preventDefault();
+    const cleaned = shopPromoInput.trim().toUpperCase();
+    if (!cleaned) {
+      setShopPromoApplied(null);
+      setShopPromoError('');
+      return;
+    }
+    setValidatingShopPromo(true);
+    setShopPromoError('');
+    try {
+      const res = await api.post('/api/promos/validate', {
+        code: cleaned,
+        context: 'shop',
+        product_ids: shopItems.map((i) => i.productId),
+        base_price_cents: shopSubtotalCents,
+      });
+      setShopPromoApplied({ code: cleaned, ...res });
+    } catch (err) {
+      setShopPromoApplied(null);
+      setShopPromoError(err.message || 'Code promo invalide pour ce panier.');
+    } finally {
+      setValidatingShopPromo(false);
+    }
+  };
+
   const handleCheckoutAll = async () => {
     if (items.length === 0) return;
 
@@ -149,6 +190,7 @@ export default function Layout({ children }) {
             variant_id: i.variantId,
             quantity: i.quantity,
           })),
+          promo_code: shopPromoApplied?.code || undefined,
         });
 
         if (shopRes?.sessionId?.startsWith('cs_demo_')) {
@@ -613,10 +655,53 @@ export default function Layout({ children }) {
 
             {items.length > 0 && (
               <div className="cart-drawer__footer">
+                {shopItems.length > 0 && (
+                  <div className="mb-3" style={{ borderBottom: '1px solid var(--border-light)', paddingBottom: 12 }}>
+                    <form onSubmit={handleApplyShopPromo} className="flex-row" style={{ gap: 6 }}>
+                      <input
+                        className="input font-mono"
+                        style={{ flex: 1, padding: '6px 10px', fontSize: '0.84rem' }}
+                        placeholder="Code promo boutique"
+                        value={shopPromoInput}
+                        onChange={(e) => setShopPromoInput(e.target.value)}
+                      />
+                      <button
+                        type="submit"
+                        disabled={validatingShopPromo}
+                        className="btn btn-sm btn-outline-light"
+                      >
+                        {validatingShopPromo ? '...' : 'Appliquer'}
+                      </button>
+                    </form>
+                    {shopPromoError && (
+                      <div style={{ color: 'var(--status-danger)', fontSize: '0.78rem', marginTop: 4 }}>
+                        {shopPromoError}
+                      </div>
+                    )}
+                    {shopPromoApplied && (
+                      <div className="flex-between mt-2" style={{ fontSize: '0.82rem', color: '#059669' }}>
+                        <span>
+                          Code <strong>{shopPromoApplied.code}</strong> appliqué (-{formatEur(shopPromoApplied.discount_cents)})
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '2px 6px', fontSize: '0.76rem' }}
+                          onClick={() => {
+                            setShopPromoApplied(null);
+                            setShopPromoInput('');
+                          }}
+                        >
+                          Retirer
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="flex-between mb-2">
                   <span className="text-muted-light">Total à régler</span>
                   <strong className="font-mono text-accent-light" style={{ fontSize: '1.25rem' }}>
-                    {formatEur(totalCents)}
+                    {formatEur(displayTotalCents)}
                   </strong>
                 </div>
                 <button

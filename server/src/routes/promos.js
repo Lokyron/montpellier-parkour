@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { getDb } from '../db.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
-import { calculateMembershipPricing, calculatePricing } from '../lib/pricing.js';
+import { calculateMembershipPricing, calculatePricing, parseIdArrayJson } from '../lib/pricing.js';
 
 const router = Router();
 
@@ -70,6 +70,9 @@ router.post(
     }
 
     const isEventContext = context === 'event' || (event && !group);
+    const resolvedSurface =
+      context === 'shop' ? 'shop' : isEventContext ? 'event' : 'membership';
+    const productIds = parseIdArrayJson(req.body?.product_ids);
     const allowedKinds =
       context === 'shop' || isEventContext
         ? ['promo']
@@ -92,6 +95,8 @@ router.post(
             groupId: group?.id || null,
             group,
             eventId: event?.id || null,
+            surface: resolvedSurface,
+            productIds,
           });
 
     res.json({
