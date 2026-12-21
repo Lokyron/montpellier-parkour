@@ -37,6 +37,15 @@ export function issueEmailVerification(db, userId) {
   const { publicUrl } = getConfig();
   return `${publicUrl}/verifier-email?token=${encodeURIComponent(token)}`;
 }
+
+export function issuePasswordReset(db, userId) {
+  const token = crypto.randomBytes(24).toString('hex');
+  db.prepare(
+    "UPDATE users SET password_reset_token = ?, password_reset_expires_at = datetime('now', '+24 hours') WHERE id = ?"
+  ).run(token, userId);
+  const { publicUrl } = getConfig();
+  return `${publicUrl}/reinitialiser-mot-de-passe?token=${encodeURIComponent(token)}`;
+}
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
 const pending2FAAttempts = new Map();
 const loginFailures = new Map();
@@ -534,6 +543,36 @@ router.post(
     });
 
     res.json({ sent: true, status: mailRes.status, email: userRow.email });
+  })
+);
+
+router.post(
+  '/reset-password',
+  asyncHandler(async (req, res) => {
+    const token = String(req.body?.token || '').trim();
+    const newPassword = String(req.body?.password || '');
+    if (!token) {
+      throw new AppError(400, 'Jeton de réinitialisation manquant.');
+    }
+    validatePasswordPolicy(newPassword);
+
+    const db = getDb();
+    const user = db
+      .prepare(
+        "SELECT id, email FROM users WHERE password_reset_token = ? AND password_reset_expires_at > datetime('now')"
+      )
+      .get(token);
+
+    if (!user) {
+      throw new AppError(400, 'Lien de réinitialisation invalide ou expiré.');
+    }
+
+    const passwordHash = bcrypt.hashSync(newPassword, 10);
+    db.prepare(
+      'UPDATE users SET password_hash = ?, token_version = token_version + 1, password_reset_token = NULL, password_reset_expires_at = NULL WHERE id = ?'
+    ).run(passwordHash, user.id);
+
+    res.json({ ok: true, email: user.email });
   })
 );
 

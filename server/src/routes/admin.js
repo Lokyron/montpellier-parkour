@@ -8,7 +8,7 @@ import { getDb, getSetting, setSetting } from '../db.js';
 import { authenticate, requireRole, ROLES, sanitizeUser } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { escapeHtml, sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
-import { issueEmailVerification } from './auth.js';
+import { issueEmailVerification, issuePasswordReset } from './auth.js';
 import { captureMembershipHold, createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
 import {
   calculateMembershipPricing,
@@ -570,6 +570,151 @@ router.post(
       type,
       email: target.email,
     });
+  })
+);
+
+router.post(
+  '/members/bulk',
+  requireRole('super_admin', 'secretaire'),
+  asyncHandler(async (req, res) => {
+    const rawIds = Array.isArray(req.body?.user_ids) ? req.body.user_ids : [];
+    const userIds = [...new Set(rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))];
+    const action = String(req.body?.action || '').trim();
+
+    if (userIds.length === 0) {
+      throw new AppError(400, 'Sélectionnez au moins un membre.');
+    }
+    if (!['change_group', 'change_role', 'send_email', 'reset_password', 'delete'].includes(action)) {
+      throw new AppError(400, 'Action groupée invalide.');
+    }
+
+    const db = getDb();
+    const { publicUrl } = getConfig();
+    const placeholders = userIds.map(() => '?').join(',');
+    const targets = db
+      .prepare(`SELECT * FROM users WHERE id IN (${placeholders})`)
+      .all(...userIds);
+
+    if (targets.length === 0) {
+      throw new AppError(404, 'Aucun membre trouvé pour cette sélection.');
+    }
+
+    let affectedCount = 0;
+    let skippedCount = 0;
+
+    if (action === 'change_group') {
+      const rawGroup = req.body?.group_id;
+      const groupId =
+        rawGroup === null || rawGroup === undefined || rawGroup === '' ? null : Number(rawGroup);
+      if (groupId !== null) {
+        const group = db.prepare('SELECT id FROM course_groups WHERE id = ?').get(groupId);
+        if (!group) throw new AppError(404, 'Groupe de cours introuvable.');
+      }
+      const stmt = db.prepare('UPDATE users SET assigned_group_id = ? WHERE id = ?');
+      for (const t of targets) {
+        if (t.role === 'super_admin' && req.user.role !== 'super_admin') {
+          skippedCount += 1;
+          continue;
+        }
+        stmt.run(groupId, t.id);
+        affectedCount += 1;
+      }
+      return res.json({ ok: true, action, affectedCount, skippedCount });
+    }
+
+    if (action === 'change_role') {
+      if (req.user.role !== 'super_admin') {
+        throw new AppError(403, 'Seul un Super Admin peut modifier les rôles.');
+      }
+      const nextRole = String(req.body?.role || '').trim();
+      if (!ROLES.includes(nextRole)) {
+        throw new AppError(400, 'Rôle invalide.');
+      }
+      const stmt = db.prepare('UPDATE users SET role = ? WHERE id = ?');
+      for (const t of targets) {
+        if (t.id === req.user.id) {
+          skippedCount += 1;
+          continue;
+        }
+        stmt.run(nextRole, t.id);
+        affectedCount += 1;
+      }
+      return res.json({ ok: true, action, affectedCount, skippedCount });
+    }
+
+    if (action === 'delete') {
+      if (req.user.role !== 'super_admin') {
+        throw new AppError(403, 'Seul un Super Admin peut supprimer des comptes.');
+      }
+      let superAdminsCount = db
+        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin'")
+        .get().c;
+      const delStmt = db.prepare('DELETE FROM users WHERE id = ?');
+      for (const t of targets) {
+        if (t.id === req.user.id) {
+          skippedCount += 1;
+          continue;
+        }
+        if (t.role === 'super_admin') {
+          if (superAdminsCount <= 1) {
+            skippedCount += 1;
+            continue;
+          }
+          superAdminsCount -= 1;
+        }
+        delStmt.run(t.id);
+        affectedCount += 1;
+      }
+      return res.json({ ok: true, action, affectedCount, skippedCount });
+    }
+
+    if (action === 'reset_password') {
+      for (const t of targets) {
+        if (t.role === 'super_admin' && req.user.role !== 'super_admin') {
+          skippedCount += 1;
+          continue;
+        }
+        const resetUrl = issuePasswordReset(db, t.id);
+        await sendTransactionalEmail({
+          to: t.email,
+          subject: 'Réinitialisation de votre mot de passe - Montpellier Parkour (AMP)',
+          templateCode: 'password_reset',
+          html: `<p>Bonjour ${escapeHtml(t.first_name)},</p><p>L’équipe Montpellier Parkour a déclenché une réinitialisation de votre mot de passe.</p><p>Cliquez sur le lien ci-dessous (valable 24h) pour définir un nouveau mot de passe :</p><p><a href="${resetUrl}">Réinitialiser mon mot de passe</a></p>`,
+        });
+        affectedCount += 1;
+      }
+      return res.json({ ok: true, action, affectedCount, skippedCount });
+    }
+
+    // action === 'send_email'
+    const emailType = String(req.body?.email_type || 'welcome').trim();
+    if (!['welcome', 'verify_email', 'dossier_reminder'].includes(emailType)) {
+      throw new AppError(400, 'Type de mail invalide.');
+    }
+    for (const t of targets) {
+      let subject = '';
+      let html = '';
+      let templateCode = emailType;
+      if (emailType === 'welcome') {
+        const verifyLink = !t.email_verified ? issueEmailVerification(db, t.id) : null;
+        subject = 'Bienvenue à Montpellier Parkour (AMP)';
+        html = `<p>Bonjour ${escapeHtml(t.first_name)},</p><p>Votre compte Montpellier Parkour est prêt. Accédez à votre <a href="${publicUrl}/espace-membre">Espace Membre</a>.</p>${
+          verifyLink ? `<p>Confirmez votre adresse e-mail : <a href="${verifyLink}">Confirmer mon adresse e-mail</a></p>` : ''
+        }`;
+      } else if (emailType === 'verify_email') {
+        const verifyLink = issueEmailVerification(db, t.id);
+        subject = 'Confirmez votre adresse e-mail - Montpellier Parkour (AMP)';
+        templateCode = 'email_verification';
+        html = `<p>Bonjour ${escapeHtml(t.first_name)},</p><p>Merci de confirmer votre adresse e-mail : <a href="${verifyLink}">Confirmer mon adresse e-mail</a></p>`;
+      } else {
+        subject = 'Finalisez votre dossier d’adhésion - Montpellier Parkour (AMP)';
+        html = `<p>Bonjour ${escapeHtml(t.first_name)},</p><p>Votre dossier d’adhésion est en attente de finalisation dans votre <a href="${publicUrl}/espace-membre?tab=membership">Espace Membre</a>.</p>`;
+      }
+      await sendTransactionalEmail({ to: t.email, subject, templateCode, html });
+      affectedCount += 1;
+    }
+
+    res.json({ ok: true, action, affectedCount, skippedCount });
   })
 );
 

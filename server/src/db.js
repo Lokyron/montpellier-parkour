@@ -76,6 +76,14 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'email_verification_sent_at',
       sql: 'ALTER TABLE users ADD COLUMN email_verification_sent_at TEXT',
     },
+    {
+      name: 'password_reset_token',
+      sql: 'ALTER TABLE users ADD COLUMN password_reset_token TEXT',
+    },
+    {
+      name: 'password_reset_expires_at',
+      sql: 'ALTER TABLE users ADD COLUMN password_reset_expires_at TEXT',
+    },
   ],
   minors: [
     {

@@ -328,6 +328,11 @@ export default function AdminCockpit() {
   });
   const [savingMemberProfile, setSavingMemberProfile] = useState(false);
   const [sendingMemberEmailType, setSendingMemberEmailType] = useState(null);
+  const [selectedMemberIds, setSelectedMemberIds] = useState([]);
+  const [bulkActionBusy, setBulkActionBusy] = useState(false);
+  const [bulkGroupId, setBulkGroupId] = useState('');
+  const [bulkRole, setBulkRole] = useState('membre');
+  const [bulkEmailType, setBulkEmailType] = useState('welcome');
   const [dossiers, setDossiers] = useState([]);
   const [dossierFilter, setDossierFilter] = useState('');
   const [reviewNotes, setReviewNotes] = useState({});
@@ -1122,6 +1127,45 @@ export default function AdminCockpit() {
       setFeedback({ type: 'danger', text: err.message || 'Erreur lors de l’envoi du mail.' });
     } finally {
       setSendingMemberEmailType(null);
+    }
+  };
+
+  const handleBulkMemberAction = async (action, extra = {}) => {
+    if (selectedMemberIds.length === 0 || bulkActionBusy) return;
+    if (
+      action === 'delete' &&
+      !window.confirm(
+        `Supprimer définitivement ${selectedMemberIds.length} compte(s) sélectionné(s) ? Cette action est irréversible.`
+      )
+    ) {
+      return;
+    }
+    if (
+      action === 'reset_password' &&
+      !window.confirm(
+        `Envoyer un lien de réinitialisation de mot de passe à ${selectedMemberIds.length} membre(s) ?`
+      )
+    ) {
+      return;
+    }
+    setBulkActionBusy(true);
+    try {
+      const res = await api.post('/api/admin/members/bulk', {
+        user_ids: selectedMemberIds,
+        action,
+        ...extra,
+      });
+      const skipMsg = res.skippedCount > 0 ? ` (${res.skippedCount} ignoré(s))` : '';
+      setFeedback({
+        type: 'success',
+        text: `Action groupée effectuée sur ${res.affectedCount} membre(s)${skipMsg}.`,
+      });
+      if (action === 'delete') setSelectedMemberIds([]);
+      await loadTabData('members');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Erreur lors de l’action groupée.' });
+    } finally {
+      setBulkActionBusy(false);
     }
   };
 
@@ -3658,11 +3702,160 @@ export default function AdminCockpit() {
                     </select>
                   </div>
 
+                  {['super_admin', 'secretaire'].includes(role) && selectedMemberIds.length > 0 && (
+                    <div
+                      className="card card-offwhite"
+                      style={{
+                        padding: '12px 16px',
+                        borderColor: 'var(--accent)',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      <div className="flex-row" style={{ gap: 8 }}>
+                        <span className="badge badge-accent-light font-mono">
+                          {selectedMemberIds.length} sélectionné(s)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMemberIds([])}
+                          className="btn btn-sm btn-ghost"
+                        >
+                          Désélectionner
+                        </button>
+                      </div>
+
+                      <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        <div className="flex-row" style={{ gap: 4 }}>
+                          <select
+                            className="select"
+                            style={{ padding: '5px 8px', width: 'auto' }}
+                            value={bulkGroupId}
+                            onChange={(e) => setBulkGroupId(e.target.value)}
+                          >
+                            <option value="">Sans groupe</option>
+                            {courseGroups.map((g) => (
+                              <option key={g.id} value={String(g.id)}>
+                                {g.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={bulkActionBusy}
+                            onClick={() =>
+                              handleBulkMemberAction('change_group', {
+                                group_id: bulkGroupId ? Number(bulkGroupId) : null,
+                              })
+                            }
+                            className="btn btn-sm btn-outline-light"
+                          >
+                            Changer groupe
+                          </button>
+                        </div>
+
+                        <div className="flex-row" style={{ gap: 4 }}>
+                          <select
+                            className="select"
+                            style={{ padding: '5px 8px', width: 'auto' }}
+                            value={bulkEmailType}
+                            onChange={(e) => setBulkEmailType(e.target.value)}
+                          >
+                            <option value="welcome">Mail de bienvenue</option>
+                            <option value="verify_email">Confirmation e-mail</option>
+                            <option value="dossier_reminder">Relance dossier</option>
+                          </select>
+                          <button
+                            type="button"
+                            disabled={bulkActionBusy}
+                            onClick={() =>
+                              handleBulkMemberAction('send_email', { email_type: bulkEmailType })
+                            }
+                            className="btn btn-sm btn-outline-light"
+                          >
+                            Envoyer mail
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={bulkActionBusy}
+                          onClick={() => handleBulkMemberAction('reset_password')}
+                          className="btn btn-sm btn-outline-light"
+                        >
+                          Reset MDP
+                        </button>
+
+                        {role === 'super_admin' && (
+                          <>
+                            <div className="flex-row" style={{ gap: 4 }}>
+                              <select
+                                className="select"
+                                style={{ padding: '5px 8px', width: 'auto' }}
+                                value={bulkRole}
+                                onChange={(e) => setBulkRole(e.target.value)}
+                              >
+                                {ROLES_LIST.map((r) => (
+                                  <option key={r} value={r}>
+                                    {r}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={bulkActionBusy}
+                                onClick={() =>
+                                  handleBulkMemberAction('change_role', { role: bulkRole })
+                                }
+                                className="btn btn-sm btn-outline-light"
+                              >
+                                Changer rôle
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={bulkActionBusy}
+                              onClick={() => handleBulkMemberAction('delete')}
+                              className="btn btn-sm btn-outline-light"
+                              style={{ color: 'var(--status-danger)' }}
+                            >
+                              <Trash2 size={14} />
+                              <span>Supprimer</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Tableau annuaire */}
                   <div className="table-wrap">
                     <table className="table">
                       <thead>
                         <tr>
+                          {['super_admin', 'secretaire'].includes(role) && (
+                            <th style={{ width: 38 }}>
+                              <input
+                                type="checkbox"
+                                aria-label="Tout sélectionner"
+                                checked={
+                                  filteredSortedMembers.length > 0 &&
+                                  filteredSortedMembers.every((m) => selectedMemberIds.includes(m.id))
+                                }
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedMemberIds(filteredSortedMembers.map((m) => m.id));
+                                  } else {
+                                    setSelectedMemberIds([]);
+                                  }
+                                }}
+                              />
+                            </th>
+                          )}
                           <th>Membre</th>
                           <th>Âge / Mineurs</th>
                           <th>Groupe</th>
@@ -3678,6 +3871,22 @@ export default function AdminCockpit() {
                             onClick={() => openMemberSheet(m)}
                             style={{ cursor: 'pointer' }}
                           >
+                            {['super_admin', 'secretaire'].includes(role) && (
+                              <td onClick={(e) => e.stopPropagation()}>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Sélectionner ${m.first_name} ${m.last_name}`}
+                                  checked={selectedMemberIds.includes(m.id)}
+                                  onChange={(e) => {
+                                    setSelectedMemberIds((prev) =>
+                                      e.target.checked
+                                        ? [...new Set([...prev, m.id])]
+                                        : prev.filter((id) => id !== m.id)
+                                    );
+                                  }}
+                                />
+                              </td>
+                            )}
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                                 <div

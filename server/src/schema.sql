@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS users (
   email_verified INTEGER NOT NULL DEFAULT 0,
   email_verification_token TEXT,
   email_verification_sent_at TEXT,
+  password_reset_token TEXT,
+  password_reset_expires_at TEXT,
   brevo_synced_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
