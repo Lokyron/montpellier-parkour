@@ -161,7 +161,7 @@ export default function Association() {
           <div className="grid grid-2" style={{ gap: 36, alignItems: 'center' }}>
             <div>
               <div className="eyebrow eyebrow--light">Histoire &amp; Indépendance</div>
-              <h2 className="display-lg mt-1">+ 15 ans de terrain à Montpellier</h2>
+              <h2 className="display-lg mt-1">15 ans de terrain à Montpellier</h2>
               <p className="text-muted-light mt-2">
                 Née en 2009 de la volonté de traceurs montpelliérains de structurer une pratique
                 responsable et ouverte à tous, l’AMP fonctionne exclusivement grâce à l’engagement

@@ -212,7 +212,7 @@ export default function Layout({ children }) {
         <div className="container t4-topbar__main">
           <Link to="/" className="t4-brand" onClick={() => setMobileOpen(false)}>
             <img
-              src="/assets/official/drive/Logo.png"
+              src="/assets/official/drive/visuel-face.png"
               alt="Logo Association Montpellier Parkour"
               className="t4-brand__logo"
             />
@@ -637,7 +637,7 @@ export default function Layout({ children }) {
               <div className="t4-mobile-drawer__header">
                 <div className="t4-mobile-drawer__brand">
                   <img
-                    src="/assets/official/drive/Logo.png"
+                    src="/assets/official/drive/visuel-face.png"
                     alt="Logo Association Montpellier Parkour"
                     className="t4-mobile-drawer__brand-logo"
                   />
@@ -814,12 +814,15 @@ export default function Layout({ children }) {
             <div>
               <div className="brand-mark">
                 <img
-                  src="/assets/official/drive/visuel-ventre-blanc.png"
+                  src="/assets/official/drive/visuel-face.png"
                   alt="Logo Association Montpellier Parkour"
                   style={{
                     width: 48,
-                    height: 42,
+                    height: 48,
                     objectFit: 'contain',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '50%',
+                    padding: 4,
                   }}
                 />
                 <span>Montpellier Parkour</span>

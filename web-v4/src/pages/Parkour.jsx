@@ -52,8 +52,9 @@ export default function Parkour() {
           <div className="eyebrow">Culture &amp; Philosophie</div>
           <h1 className="display-xl mt-2">C’est quoi le Parkour ?</h1>
           <p className="page-hero__lead">
-            L’art du déplacement : franchir les obstacles urbains ou naturels avec efficacité,
-            fluidité et maîtrise - sans esprit de compétition.
+            À l’origine, il s’agissait simplement d’aller d’un point A à un point B, le plus vite et
+            le plus efficacement possible, en transformant chaque obstacle en opportunité — sans
+            esprit de compétition.
           </p>
         </div>
       </section>
@@ -346,20 +347,49 @@ export default function Parkour() {
             style={{ borderLeft: '4px solid var(--accent)' }}
           >
             <div className="t4-fpk-banner__head">
-              <img
-                src={OFFICIAL_ASSETS.logos?.fpk || '/assets/official/logo-fpk.png'}
-                alt="Logo Fédération de Parkour (FPK)"
+              <div
                 style={{
-                  height: 52,
-                  width: 'auto',
-                  objectFit: 'contain',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 6,
                   backgroundColor: '#FFFFFF',
-                  padding: '6px 10px',
-                  borderRadius: 10,
+                  padding: '10px 14px',
+                  borderRadius: 12,
                   border: '1px solid var(--border-light)',
                   flexShrink: 0,
                 }}
-              />
+              >
+                <img
+                  src={OFFICIAL_ASSETS.logos?.fpk || '/assets/official/logo-fpk.png'}
+                  alt="Logo Fédération de Parkour (FPK)"
+                  style={{
+                    height: 36,
+                    width: 'auto',
+                    objectFit: 'contain',
+                  }}
+                />
+                <span
+                  aria-hidden="true"
+                  style={{
+                    fontWeight: 800,
+                    fontSize: '0.9rem',
+                    lineHeight: 1,
+                    color: 'var(--accent)',
+                  }}
+                >
+                  ×
+                </span>
+                <img
+                  src="/assets/official/drive/visuel-face.png"
+                  alt="Logo Association Montpellier Parkour (AMP)"
+                  style={{
+                    height: 44,
+                    width: 'auto',
+                    objectFit: 'contain',
+                  }}
+                />
+              </div>
               <div>
                 <h2 className="display-md" style={{ margin: 0 }}>
                   Le choix de l’AMP : affiliée à la FPK

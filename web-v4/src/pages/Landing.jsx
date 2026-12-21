@@ -8,12 +8,19 @@ export default function Landing() {
       <section className="t4-hero">
         <div className="container t4-hero__grid">
           <div>
-            <div className="t4-hero__pill">
-              <span className="t4-dot-live" aria-hidden="true" />
-              <span>Inscriptions 2026–2027 ouvertes • 10–14 ans &amp; +15 ans</span>
-            </div>
             <h1>
-              Bouger librement sous le soleil de <em>Montpellier</em>.
+              <span
+                style={{
+                  display: 'block',
+                  fontSize: '0.58em',
+                  fontWeight: 700,
+                  letterSpacing: '0.02em',
+                  marginBottom: 4,
+                }}
+              >
+                Association
+              </span>
+              Montpellier <em>PARKOUR</em>
             </h1>
             <p className="t4-hero__lead">
               Depuis 2009, l&apos;Association Montpellier Parkour (100 % bénévole, affiliée FPK)
