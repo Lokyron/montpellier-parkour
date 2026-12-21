@@ -264,7 +264,7 @@ export default function AppShell({
         </header>
 
         <main className="app-workspace">
-          <div className="app-workspace__inner">{children}</div>
+          <div key={activeTab} className="app-workspace__inner t4-page-enter">{children}</div>
         </main>
       </div>
 

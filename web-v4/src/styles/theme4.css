@@ -2067,3 +2067,74 @@ body {
     max-height: 260px;
   }
 }
+
+/* ==========================================================================
+   TRANSITIONS FLUIDES PAGES & MENUS
+   ========================================================================== */
+@keyframes t4DrawerSlideLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes t4DrawerSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes t4BackdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.t4-nav-tab,
+.t4-dropdown-item,
+.app-nav-item,
+.app-sidebar__action-link,
+.app-sidebar__user-card {
+  transition: background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.t4-nav-tab:active,
+.app-nav-item:active {
+  transform: scale(0.98);
+}
+
+.app-drawer-backdrop,
+.t4-mobile-drawer-backdrop {
+  animation: t4BackdropFade 0.22s ease-out both;
+}
+
+.app-sidebar--mobile {
+  animation: t4DrawerSlideLeft 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.t4-mobile-drawer,
+.cart-drawer {
+  animation: t4DrawerSlideRight 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-drawer-backdrop,
+  .t4-mobile-drawer-backdrop,
+  .app-sidebar--mobile,
+  .t4-mobile-drawer,
+  .cart-drawer {
+    animation: none !important;
+  }
+}
