@@ -173,8 +173,8 @@ export default function Cours() {
           </div>
           <h1 className="display-xl mt-1">Cours &amp; Tarifs</h1>
           <p className="page-hero__lead" style={{ marginTop: 10 }}>
-            Deux entraînements par semaine par groupe, encadrés par nos bénévoles diplômés FPK.
-            Séances en extérieur (accessibles en tramway) et au Palais Universitaire des sports.
+            Deux entraînements par semaine par groupe, encadrés par nos bénévoles diplômés FPK,
+            principalement en extérieur (accessibles en tramway).
           </p>
         </div>
       </section>

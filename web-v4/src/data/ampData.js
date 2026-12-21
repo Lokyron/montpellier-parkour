@@ -26,7 +26,7 @@ export const ACTIVITIES_SHOWCASE = [
     subtitle: '10-14 ans & +15 ans',
     image: OFFICIAL_ASSETS.activities.cours,
     description:
-      'Séances structurées deux fois par semaine en extérieur sur les spots de Montpellier et en gymnase au Palais Universitaire des sports.',
+      'Séances structurées deux fois par semaine en extérieur sur les spots emblématiques de Montpellier.',
   },
   {
     id: 'initiation',

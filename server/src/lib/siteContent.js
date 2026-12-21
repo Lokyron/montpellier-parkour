@@ -10,7 +10,7 @@ export const DEFAULT_SITE_CONTENT = {
   hero_title: 'Association Montpellier Parkour',
   hero_slogan: 'Construis ta confiance, maîtrise ton mouvement.',
   hero_subtitle:
-    'Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires en extérieur et au Palais Universitaire des sports.',
+    'Depuis 2009, Montpellier Parkour forme pratiquants débutants et confirmés à travers une pédagogie 100 % bénévole, sécurisée et fidèle à l’esprit du Parkour. Cours hebdomadaires en extérieur sur les spots de Montpellier.',
   hero_stats: [
     { value: '2009', label: 'Création de l’association à Montpellier' },
     { value: '100 %', label: 'Équipe dirigeante et encadrants bénévoles' },

@@ -229,33 +229,104 @@ body {
   box-shadow: 0 0 0 3px var(--t4-success-soft);
 }
 
-/* Hero Maquette 4 */
+/* Hero Maquette 4 — Carousel pleine largeur */
 .t4-hero {
-  padding: 48px 0 56px;
-  background: radial-gradient(circle at 85% 10%, rgba(2, 132, 199, 0.08), transparent 45%),
-              radial-gradient(circle at 10% 80%, rgba(217, 119, 6, 0.07), transparent 40%),
-              var(--t4-stone);
+  position: relative;
+  overflow: hidden;
+  padding: 64px 0 72px;
+  min-height: 520px;
+  display: flex;
+  align-items: center;
+  background-color: var(--t4-stone);
+  border-bottom: 1px solid var(--t4-border);
 }
 
-.t4-hero__grid {
-  display: grid;
-  grid-template-columns: 1.08fr 0.92fr;
-  gap: 44px;
-  align-items: center;
+.t4-hero__bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
 }
 
-.t4-hero__pill {
-  display: inline-flex;
+.t4-hero__slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 1.1s ease-in-out;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--t4-surface);
-  border: 1px solid var(--t4-border);
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--t4-ink-2);
-  margin-bottom: 18px;
+  justify-content: center;
+}
+
+.t4-hero__slide.is-active {
+  opacity: 1;
+}
+
+.t4-hero__slide-blur {
+  position: absolute;
+  inset: -14px;
+  width: calc(100% + 28px);
+  height: calc(100% + 28px);
+  object-fit: fill;
+  filter: blur(16px) saturate(1.06);
+  opacity: 0.95;
+}
+
+.t4-hero__slide-main {
+  position: relative;
+  left: var(--shift-x, 0);
+  z-index: 1;
+  height: 100%;
+  width: min(100%, 1180px);
+  object-fit: cover;
+  object-position: center 42%;
+  opacity: 1;
+  filter: contrast(1.04) saturate(1.06);
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.45) 14%,
+    #000 30%,
+    #000 70%,
+    rgba(0, 0, 0, 0.45) 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.45) 14%,
+    #000 30%,
+    #000 70%,
+    rgba(0, 0, 0, 0.45) 86%,
+    transparent 100%
+  );
+  transform: scale(1.02);
+  transition: transform 6s ease-out;
+}
+
+.t4-hero__slide.is-active .t4-hero__slide-main {
+  transform: scale(1);
+}
+
+.t4-hero__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(250, 248, 245, 0.56) 0%,
+    rgba(250, 248, 245, 0.44) 34%,
+    rgba(250, 248, 245, 0.08) 60%,
+    rgba(250, 248, 245, 0) 82%
+  );
+}
+
+.t4-hero__content {
+  position: relative;
+  z-index: 2;
+  max-width: 650px;
 }
 
 .t4-hero h1 {
@@ -275,10 +346,14 @@ body {
 
 .t4-hero__lead {
   font-size: 1.04rem;
-  color: var(--t4-ink-2);
+  font-weight: 500;
+  color: var(--t4-ink);
   line-height: 1.65;
   margin-bottom: 24px;
-  max-width: 560px;
+  max-width: 540px;
+  text-shadow:
+    0 1px 16px rgba(250, 248, 245, 0.98),
+    0 0 8px rgba(250, 248, 245, 0.9);
 }
 
 .t4-hero__ctas {
@@ -292,10 +367,12 @@ body {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
+  max-width: 560px;
 }
 
 .t4-kpi-box {
-  background: var(--t4-surface);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--t4-border);
   border-radius: 14px;
   padding: 14px 16px;
@@ -318,41 +395,57 @@ body {
   margin-top: 2px;
 }
 
-.t4-hero__media {
-  position: relative;
-  border-radius: 24px;
-  overflow: hidden;
-  border: 1px solid var(--t4-border);
-  box-shadow: 0 20px 44px rgba(20, 24, 33, 0.12);
-  background: var(--t4-surface);
-}
-
-.t4-hero__media img {
-  width: 100%;
-  height: 430px;
-  object-fit: cover;
-  display: block;
-}
-
-.t4-hero__caption {
+.t4-hero__controls {
+  position: absolute;
+  right: 28px;
+  bottom: 24px;
+  z-index: 3;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 16px 20px;
-  background: var(--t4-surface);
-  border-top: 1px solid var(--t4-border);
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(8px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--t4-border);
 }
 
-.t4-hero__caption strong {
-  display: block;
-  font-size: 0.92rem;
-  color: var(--t4-ink);
+.t4-hero__dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.t4-hero__caption span {
-  font-size: 0.8rem;
-  color: var(--t4-muted);
+.t4-hero__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: none;
+  background: var(--t4-border-strong);
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.25s;
+}
+
+.t4-hero__dot.is-active {
+  width: 22px;
+  background: var(--t4-azure);
+}
+
+.t4-hero__arrow {
+  background: transparent;
+  border: none;
+  color: var(--t4-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.t4-hero__arrow:hover {
+  color: var(--t4-azure);
 }
 
 /* Sections & Cards Maquette 4 */

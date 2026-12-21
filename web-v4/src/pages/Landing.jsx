@@ -1,13 +1,72 @@
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Calendar, UserPlus, MapPin, Sparkles } from 'lucide-react';
+import { ArrowRight, Calendar, UserPlus, MapPin, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { OFFICIAL_ASSETS } from '../data/ampData';
 
+const HERO_SLIDES = [
+  {
+    src: '/assets/official/banniere/DSC6872-scaled.jpg',
+    objectPosition: '54% 78%',
+    shiftX: '0px',
+  },
+  {
+    src: '/assets/official/banniere/cropped-DSC0889-1-scaled-1.jpg',
+    objectPosition: '47% 45%',
+    shiftX: '11%',
+  },
+  {
+    src: '/assets/official/banniere/cropped-DSC0903-scaled-1.jpg',
+    objectPosition: '48% 40%',
+    shiftX: '11%',
+  },
+  {
+    src: '/assets/official/banniere/cropped-DSC7490-scaled-1.jpg',
+    objectPosition: '49% 38%',
+    shiftX: '0px',
+  },
+];
+
 export default function Landing() {
+  const [slideIdx, setSlideIdx] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, []);
+
   return (
     <>
       <section className="t4-hero">
-        <div className="container t4-hero__grid">
-          <div>
+        <div className="t4-hero__bg" aria-hidden="true">
+          {HERO_SLIDES.map((slide, idx) => (
+            <div
+              key={slide.src}
+              className={`t4-hero__slide${idx === slideIdx ? ' is-active' : ''}`}
+            >
+              <img
+                src={slide.src}
+                alt=""
+                className="t4-hero__slide-blur"
+                style={{ objectPosition: slide.objectPosition }}
+              />
+              <img
+                src={slide.src}
+                alt=""
+                className="t4-hero__slide-main"
+                style={{
+                  objectPosition: slide.objectPosition,
+                  '--shift-x': slide.shiftX,
+                }}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="t4-hero__scrim" aria-hidden="true" />
+
+        <div className="container">
+          <div className="t4-hero__content">
             <h1>
               <span
                 style={{
@@ -24,8 +83,8 @@ export default function Landing() {
             </h1>
             <p className="t4-hero__lead">
               Depuis 2009, l&apos;Association Montpellier Parkour (100 % bénévole, affiliée FPK)
-              transmet l&apos;art du déplacement en extérieur et au Palais Universitaire des Sports,
-              dans un esprit d&apos;entraide et de progression durable.
+              transmet la discipline en extérieur dans les rues de Montpellier, dans un esprit
+              d&apos;entraide et de progression durable.
             </p>
             <div className="t4-hero__ctas">
               <Link to="/cours-et-tarifs" className="btn btn-primary">
@@ -57,22 +116,36 @@ export default function Landing() {
               </div>
             </div>
           </div>
+        </div>
 
-          <div className="t4-hero__media">
-            <img
-              src={OFFICIAL_ASSETS.hero || '/assets/official/hero-parkour.jpg'}
-              alt="Entraînement Montpellier Parkour en extérieur"
-            />
-            <div className="t4-hero__caption">
-              <div>
-                <strong>Entraînements encadrés en plein air &amp; gymnase</strong>
-                <span>Antigone, Esplanade, Corum &amp; Palais Universitaire</span>
-              </div>
-              <Link to="/association" className="btn btn-sm btn-outline-light">
-                Voir les spots
-              </Link>
-            </div>
+        <div className="t4-hero__controls" aria-label="Contrôles du diaporama">
+          <button
+            type="button"
+            className="t4-hero__arrow"
+            onClick={() => setSlideIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+            aria-label="Photo précédente"
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <div className="t4-hero__dots">
+            {HERO_SLIDES.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                className={`t4-hero__dot${idx === slideIdx ? ' is-active' : ''}`}
+                onClick={() => setSlideIdx(idx)}
+                aria-label={`Photo ${idx + 1}`}
+              />
+            ))}
           </div>
+          <button
+            type="button"
+            className="t4-hero__arrow"
+            onClick={() => setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length)}
+            aria-label="Photo suivante"
+          >
+            <ChevronRight size={15} />
+          </button>
         </div>
       </section>
 
@@ -107,8 +180,8 @@ export default function Landing() {
               <h2>Une pratique adaptée à chaque envie</h2>
             </div>
             <p>
-              En plein air sur l&apos;architecture montpelliéraine ou en salle équipée, chaque
-              séance privilégie la sécurité et le plaisir.
+              En plein air sur l&apos;architecture montpelliéraine, chaque séance privilégie la
+              sécurité et le plaisir.
             </p>
           </div>
 
@@ -125,8 +198,8 @@ export default function Landing() {
                 </span>
                 <h3>Cours réguliers à l&apos;année</h3>
                 <p>
-                  4 groupes de niveaux (10–14 ans et +15 ans) encadrés deux fois par semaine en
-                  extérieur et au Palais Universitaire.
+                  4 groupes de niveaux (10–14 ans et +15 ans) encadrés deux fois par semaine sur
+                  les spots de Montpellier.
                 </p>
               </div>
             </article>

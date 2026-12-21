@@ -102,12 +102,13 @@ export default function Contact() {
               <div className="card card-offwhite mp-contact-info-card" style={{ flex: 1 }}>
                 <MapPin size={20} className="text-accent-light" />
                 <h2 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
-                  Gymnase &amp; Lieux de rendez-vous
+                  Lieux de rendez-vous
                 </h2>
                 <p className="text-muted-light mt-1" style={{ fontSize: '0.92rem', marginBottom: 0 }}>
-                  Palais Universitaire des sports - 1243 Av. du Pic Saint-Loup, Montpellier (jeudi
-                  soir groupes Avancés) + séances en extérieur dont l’arrêt de tram de rendez-vous
-                  est diffusé via l’espace membre et l’application.
+                  Les séances se déroulent en extérieur sur les spots de Montpellier : l’arrêt de
+                  tram de rendez-vous est diffusé chaque semaine via l’espace membre et
+                  l’application. (Les groupes Avancés disposent également d’un créneau hebdomadaire
+                  au Palais Universitaire des sports le jeudi soir.)
                 </p>
               </div>
 

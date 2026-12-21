@@ -440,17 +440,25 @@ body {
 @media (max-width: 768px) {
   /* Landing: Compact Hero above the fold */
   .t4-hero {
-    padding: 20px 0 24px;
+    padding: 32px 0 56px;
+    min-height: 420px;
   }
 
-  .t4-hero__grid {
-    gap: 18px;
+  .t4-hero__slide-main {
+    left: 0;
   }
 
-  .t4-hero__pill {
-    margin-bottom: 10px;
-    padding: 5px 10px;
-    font-size: 0.74rem;
+  .t4-hero__scrim {
+    background: linear-gradient(
+      180deg,
+      rgba(250, 248, 245, 0.82) 0%,
+      rgba(250, 248, 245, 0.72) 100%
+    );
+  }
+
+  .t4-hero__controls {
+    right: 16px;
+    bottom: 14px;
   }
 
   .t4-hero h1 {
