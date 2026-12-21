@@ -1199,6 +1199,21 @@ export default function AdminCockpit() {
     }
   };
 
+  const handleRevokeMembership = async (memberId, membershipId) => {
+    if (!memberId || !membershipId || assigningMembership) return;
+    if (!window.confirm('Retirer cette adhésion active ? (Restaurable depuis la Corbeille)')) return;
+    setAssigningMembership(true);
+    try {
+      await api.del(`/api/admin/members/${memberId}/memberships/${membershipId}`);
+      setFeedback({ type: 'success', text: 'Adhésion retirée (déplacée dans la corbeille).' });
+      await loadTabData('members');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Impossible de retirer l’adhésion.' });
+    } finally {
+      setAssigningMembership(false);
+    }
+  };
+
   const handleBulkMemberAction = async (action, extra = {}) => {
     if (selectedMemberIds.length === 0 || bulkActionBusy) return;
     if (
@@ -4300,6 +4315,27 @@ export default function AdminCockpit() {
                               {assigningMembership ? 'Attribution...' : 'Attribuer / Activer adhésion'}
                             </span>
                           </button>
+                          {(() => {
+                            const targetMinor = assignMinorId ? Number(assignMinorId) : null;
+                            const activeMs = (selectedMember.memberships || []).find(
+                              (ms) =>
+                                ms.status === 'active' &&
+                                (targetMinor ? Number(ms.minor_id) === targetMinor : !ms.minor_id)
+                            );
+                            if (!activeMs) return null;
+                            return (
+                              <button
+                                type="button"
+                                disabled={assigningMembership}
+                                onClick={() => handleRevokeMembership(selectedMember.id, activeMs.id)}
+                                className="btn btn-sm btn-outline-light"
+                                style={{ color: 'var(--status-danger)' }}
+                              >
+                                <Trash2 size={13} />
+                                <span>Retirer l’adhésion</span>
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -4411,9 +4447,24 @@ export default function AdminCockpit() {
                                 Saison {ms.season} · {(ms.final_price_cents / 100).toFixed(2)} €
                               </div>
                             </div>
-                            <span className={`badge ${ms.status === 'active' ? 'badge-success' : 'badge-neutral-light'}`}>
-                              {ms.status}
-                            </span>
+                            <div className="flex-row" style={{ gap: 8 }}>
+                              <span className={`badge ${ms.status === 'active' ? 'badge-success' : 'badge-neutral-light'}`}>
+                                {ms.status}
+                              </span>
+                              {ms.status === 'active' && (
+                                <button
+                                  type="button"
+                                  disabled={assigningMembership}
+                                  onClick={() => handleRevokeMembership(selectedMember.id, ms.id)}
+                                  className="btn btn-sm btn-outline-light"
+                                  style={{ color: 'var(--status-danger)' }}
+                                  title="Retirer cette adhésion"
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Retirer</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ))
                       )}

@@ -677,6 +677,57 @@ router.post(
   })
 );
 
+router.delete(
+  '/members/:id/memberships/:membershipId',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const targetId = Number(req.params.id);
+    const membershipId = Number(req.params.membershipId);
+    const db = getDb();
+
+    const ms = db
+      .prepare(
+        `SELECT m.*, u.first_name, u.last_name, u.assigned_group_id, cg.name AS group_name
+         FROM memberships m
+         JOIN users u ON u.id = m.user_id
+         LEFT JOIN course_groups cg ON cg.id = m.group_id
+         WHERE m.id = ? AND m.user_id = ?`
+      )
+      .get(membershipId, targetId);
+
+    if (!ms) {
+      throw new AppError(404, 'Adhésion introuvable pour ce membre.');
+    }
+
+    const tx = db.transaction(() => {
+      if (ms.status !== 'rejected') {
+        moveToTrash(db, {
+          entityType: 'dossier_reject',
+          entityId: membershipId,
+          title: `Adhésion retirée : ${ms.first_name} ${ms.last_name} (${ms.group_name || ms.season})`,
+          actionType: 'cancel',
+          snapshot: {
+            previous_status: ms.status,
+            previous_review_note: ms.review_note || null,
+          },
+          user: req.user,
+        });
+      }
+
+      db.prepare(
+        "UPDATE memberships SET status = 'rejected', review_note = 'Adhésion retirée par un administrateur' WHERE id = ?"
+      ).run(membershipId);
+
+      if (!ms.minor_id && Number(ms.assigned_group_id) === Number(ms.group_id)) {
+        db.prepare('UPDATE users SET assigned_group_id = NULL WHERE id = ?').run(targetId);
+      }
+    });
+
+    tx();
+    res.json({ ok: true, revoked_id: membershipId });
+  })
+);
+
 router.post(
   '/members/bulk',
   requireRole('super_admin', 'secretaire'),
@@ -748,6 +799,21 @@ router.post(
               group.annual_price_cents,
               t.birth_date || null
             );
+          }
+        } else {
+          const activeMs = findActiveStmt.get(t.id, season);
+          if (activeMs) {
+            moveToTrash(db, {
+              entityType: 'dossier_reject',
+              entityId: activeMs.id,
+              title: `Adhésion retirée (lot) : ${t.first_name} ${t.last_name}`,
+              actionType: 'cancel',
+              snapshot: { previous_status: 'active', previous_review_note: null },
+              user: req.user,
+            });
+            db.prepare(
+              "UPDATE memberships SET status = 'rejected', review_note = 'Retrait groupé par un administrateur' WHERE id = ?"
+            ).run(activeMs.id);
           }
         }
         affectedCount += 1;
