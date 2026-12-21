@@ -75,12 +75,20 @@ export default function InteractiveMap({
 
     L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      { attribution: 'Tiles &copy; Esri', maxZoom: 19 }
+      { attribution: 'Tiles &copy; Esri', maxZoom: 19, maxNativeZoom: 18 }
     ).addTo(map);
 
     L.tileLayer(
       'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg',
-      { attribution: '&copy; IGN Géoplateforme', maxZoom: 19 }
+      {
+        attribution: '&copy; IGN Géoplateforme',
+        maxZoom: 19,
+        maxNativeZoom: 19,
+        bounds: [
+          [41.2, -5.5],
+          [51.3, 9.8],
+        ],
+      }
     ).addTo(map);
 
     L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
@@ -181,10 +189,17 @@ export default function InteractiveMap({
     const map = mapInstanceRef.current;
     if (!map || mobileView !== 'map') return;
     const id = setTimeout(() => {
-      map.invalidateSize();
-    }, 50);
+      map.invalidateSize({ animate: false });
+      const coords = filteredItems.map((i) => i.coords).filter(Boolean);
+      if (coords.length > 0 && !selectedId) {
+        map.fitBounds(coords, {
+          padding: [40, 40],
+          maxZoom: mode === 'spots' ? 14 : 6,
+        });
+      }
+    }, 60);
     return () => clearTimeout(id);
-  }, [mobileView]);
+  }, [mobileView, filteredItems, mode, selectedId]);
 
   const handleSelectItem = (item) => {
     setSelectedId(item.id);

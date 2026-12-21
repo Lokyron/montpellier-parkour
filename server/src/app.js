@@ -51,7 +51,7 @@ export function createApp() {
           scriptSrc: ["'self'", 'https://js.stripe.com'],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-          imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://*.basemaps.cartocdn.com', 'https://server.arcgisonline.com', 'https://unpkg.com'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://*.basemaps.cartocdn.com', 'https://server.arcgisonline.com', 'https://data.geopf.fr', 'https://unpkg.com'],
           mediaSrc: ["'self'", 'blob:'],
           connectSrc: ["'self'", 'https://api.stripe.com', 'https://checkout.stripe.com'],
           frameSrc: ["'self'", 'https://js.stripe.com', 'https://checkout.stripe.com'],
