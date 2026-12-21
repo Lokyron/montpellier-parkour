@@ -45,7 +45,7 @@ function OrgNode({ member, isBureau, onSelect }) {
 
 export default function Association() {
   const { user, isAdmin, hasRole } = useAuth();
-  const canEditContent = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere');
+  const canEditContent = isAdmin && hasRole('super_admin', 'secretaire');
   const [team, setTeam] = useState([]);
   const [teamLoaded, setTeamLoaded] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);

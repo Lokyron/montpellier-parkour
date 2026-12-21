@@ -8,7 +8,7 @@ import { getDb, getSetting, setSetting } from '../db.js';
 import { authenticate, requireRole, ROLES, sanitizeUser } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
-import { captureMembershipHold, createCheckoutSession } from '../lib/stripe.js';
+import { captureMembershipHold, createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
 import {
   calculateMembershipPricing,
   normalizeOptionalIdArrayJson,
@@ -238,6 +238,31 @@ router.get(
 );
 
 router.get(
+  '/events/:id/registrations',
+  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
+  (req, res) => {
+    const eventId = Number(req.params.id);
+    const db = getDb();
+    const ev = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
+    if (!ev) {
+      throw new AppError(404, 'Événement introuvable.');
+    }
+    const registrations = db
+      .prepare(
+        `SELECT r.id, r.event_id, r.user_id, r.participant_name, r.ticket_code, r.status,
+                r.amount_paid_cents, r.discount_cents, r.promo_code, r.checked_in_at, r.created_at,
+                u.email AS user_email
+         FROM event_registrations r
+         LEFT JOIN users u ON u.id = r.user_id
+         WHERE r.event_id = ?
+         ORDER BY r.created_at DESC, r.id DESC`
+      )
+      .all(eventId);
+    res.json({ registrations });
+  }
+);
+
+router.get(
   '/members',
   requireRole('super_admin', 'secretaire', 'tresoriere'),
   (_req, res) => {
@@ -281,6 +306,7 @@ router.get(
     const rows = db
       .prepare(
         `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role,
+                u.birth_date, u.gender,
                 u.assigned_group_id, u.is_group_admin,
                 u.avatar_url, u.team_title, u.team_pole, u.team_bio, u.parkour_since, u.show_in_team,
                 ag.name AS assigned_group_name,
@@ -299,6 +325,7 @@ router.get(
         const activeOrLatestMs =
           userMemberships.find((m) => m.status === 'active') || userMemberships[0] || null;
         const birthDate =
+          u.birth_date ||
           userMemberships.find((m) => m.birth_date)?.birth_date ||
           userMinors.find((mi) => mi.birth_date)?.birth_date ||
           null;
@@ -652,6 +679,30 @@ router.put(
 
     const updated = db.prepare('SELECT * FROM membership_campaigns WHERE id = ?').get(id);
     res.json({ campaign: getCampaignStats(db, updated) });
+  })
+);
+
+router.delete(
+  '/campaigns/:id',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM membership_campaigns WHERE id = ?').get(id);
+    if (!existing) {
+      throw new AppError(404, 'Campagne introuvable.');
+    }
+    if (existing.is_active) {
+      throw new AppError(400, 'Impossible de supprimer la campagne active.');
+    }
+    const countRow = db
+      .prepare('SELECT COUNT(*) AS cnt FROM memberships WHERE season = ?')
+      .get(existing.season);
+    if (Number(countRow?.cnt || 0) > 0) {
+      throw new AppError(409, 'Impossible de supprimer une campagne contenant déjà des adhésions.');
+    }
+    db.prepare('DELETE FROM membership_campaigns WHERE id = ?').run(id);
+    res.json({ deleted: true, id });
   })
 );
 
@@ -1238,6 +1289,31 @@ router.get(
         absence_rate: absenceRate,
       },
     });
+  }
+);
+
+router.get(
+  '/events/:id/registrations',
+  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
+  (req, res) => {
+    const eventId = Number(req.params.id);
+    const db = getDb();
+    const ev = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
+    if (!ev) {
+      throw new AppError(404, 'Événement introuvable.');
+    }
+    const registrations = db
+      .prepare(
+        `SELECT r.id, r.event_id, r.user_id, r.participant_name, r.ticket_code, r.status,
+                r.amount_paid_cents, r.discount_cents, r.promo_code, r.checked_in_at, r.created_at,
+                u.email AS user_email
+         FROM event_registrations r
+         LEFT JOIN users u ON u.id = r.user_id
+         WHERE r.event_id = ?
+         ORDER BY r.created_at DESC, r.id DESC`
+      )
+      .all(eventId);
+    res.json({ registrations });
   }
 );
 
@@ -2204,6 +2280,31 @@ router.get(
   }
 );
 
+router.get(
+  '/events/:id/registrations',
+  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
+  (req, res) => {
+    const eventId = Number(req.params.id);
+    const db = getDb();
+    const ev = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
+    if (!ev) {
+      throw new AppError(404, 'Événement introuvable.');
+    }
+    const registrations = db
+      .prepare(
+        `SELECT r.id, r.event_id, r.user_id, r.participant_name, r.ticket_code, r.status,
+                r.amount_paid_cents, r.discount_cents, r.promo_code, r.checked_in_at, r.created_at,
+                u.email AS user_email
+         FROM event_registrations r
+         LEFT JOIN users u ON u.id = r.user_id
+         WHERE r.event_id = ?
+         ORDER BY r.created_at DESC, r.id DESC`
+      )
+      .all(eventId);
+    res.json({ registrations });
+  }
+);
+
 router.put(
   '/settings',
   requireRole('super_admin', 'tresoriere'),
@@ -2270,6 +2371,31 @@ router.put(
         })(),
       },
     });
+  }
+);
+
+router.get(
+  '/events/:id/registrations',
+  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
+  (req, res) => {
+    const eventId = Number(req.params.id);
+    const db = getDb();
+    const ev = db.prepare('SELECT id, title FROM events WHERE id = ?').get(eventId);
+    if (!ev) {
+      throw new AppError(404, 'Événement introuvable.');
+    }
+    const registrations = db
+      .prepare(
+        `SELECT r.id, r.event_id, r.user_id, r.participant_name, r.ticket_code, r.status,
+                r.amount_paid_cents, r.discount_cents, r.promo_code, r.checked_in_at, r.created_at,
+                u.email AS user_email
+         FROM event_registrations r
+         LEFT JOIN users u ON u.id = r.user_id
+         WHERE r.event_id = ?
+         ORDER BY r.created_at DESC, r.id DESC`
+      )
+      .all(eventId);
+    res.json({ registrations });
   }
 );
 
@@ -2480,7 +2606,9 @@ router.get(
       .prepare(
         `SELECT r.id, r.created_at AS date, COALESCE(u.email, 'invite') AS email,
                 r.participant_name AS payeur, e.title AS libelle,
-                r.amount_paid_cents AS base_price_cents, 0 AS discount_cents, 0 AS stripe_fee_cents,
+                (r.amount_paid_cents + COALESCE(r.discount_cents, 0)) AS base_price_cents,
+                COALESCE(r.discount_cents, 0) AS discount_cents,
+                0 AS stripe_fee_cents,
                 r.amount_paid_cents AS final_price_cents, r.status
          FROM event_registrations r
          JOIN events e ON e.id = r.event_id
@@ -2560,8 +2688,8 @@ router.get(
           ev.payeur,
           ev.libelle,
           (ev.base_price_cents / 100).toFixed(2),
-          '0.00',
-          '0.00',
+          (ev.discount_cents / 100).toFixed(2),
+          (ev.stripe_fee_cents / 100).toFixed(2),
           (ev.final_price_cents / 100).toFixed(2),
           '',
           ev.status,
@@ -2780,6 +2908,34 @@ router.post(
 
     const membershipId = info.lastInsertRowid;
 
+    if (pricing.final_price_cents === 0) {
+      await fulfillCheckoutSession({
+        type: 'membership',
+        entityId: membershipId,
+        sessionId: 'free_0',
+      });
+      const row = db
+        .prepare(
+          `SELECT m.*,
+                  u.email AS user_email, u.first_name AS user_first_name, u.last_name AS user_last_name,
+                  cg.slug AS group_slug, cg.name AS group_name, cg.age_category, cg.level, cg.schedule_json,
+                  mi.first_name AS minor_first_name, mi.last_name AS minor_last_name, mi.birth_date AS minor_birth_date
+           FROM memberships m
+           JOIN users u ON u.id = m.user_id
+           JOIN course_groups cg ON cg.id = m.group_id
+           LEFT JOIN minors mi ON mi.id = m.minor_id
+           WHERE m.id = ?`
+        )
+        .get(membershipId);
+
+      return res.status(201).json({
+        membership: formatMembershipRow(row),
+        mode: 'free',
+        activated: true,
+        pricing,
+      });
+    }
+
     let checkout;
     try {
       checkout = await createCheckoutSession({
@@ -2788,6 +2944,7 @@ router.post(
         title: `Adhésion AMP ${season} - ${group.name}`,
         description: 'Cotisation annuelle, assurance, licence FPK et t-shirt AMP inclus.',
         amountCents: pricing.final_price_cents,
+        uiMode: 'hosted',
         customerEmail: user.email,
         successPath: `/espace-membre?payment=success&membership_id=${membershipId}`,
         cancelPath: `/espace-membre?payment=cancelled&membership_id=${membershipId}`,

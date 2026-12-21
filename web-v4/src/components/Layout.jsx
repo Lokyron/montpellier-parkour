@@ -26,6 +26,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { api } from '../lib/api';
 import ChatDrawer from './ChatDrawer';
+import StripeEmbeddedModal from './StripeEmbeddedModal';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Accueil', end: true },
@@ -65,6 +66,7 @@ export default function Layout({ children }) {
   const [checkoutError, setCheckoutError] = useState('');
   const [checkoutSuccess, setCheckoutSuccess] = useState('');
   const [failedCartImages, setFailedCartImages] = useState({});
+  const [embeddedStripe, setEmbeddedStripe] = useState(null);
 
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
   const {
@@ -157,6 +159,17 @@ export default function Layout({ children }) {
           });
           clearShopItems();
           completedLabels.push(`Commande boutique #${shopRes.order?.id || 'AMP'}`);
+        } else if (shopRes?.clientSecret) {
+          clearShopItems();
+          closeDrawer();
+          setEmbeddedStripe({
+            clientSecret: shopRes.clientSecret,
+            sessionId: shopRes.sessionId,
+            title: `Boutique AMP — Commande #${shopRes.order?.id || ''}`,
+            subtitle: 'Paiement sécurisé par carte',
+            label: `Commande boutique #${shopRes.order?.id || 'AMP'}`,
+          });
+          return;
         } else if (shopRes?.checkoutUrl) {
           clearShopItems();
           window.location.href = shopRes.checkoutUrl;
@@ -182,6 +195,17 @@ export default function Layout({ children }) {
           });
           removeMembershipItem(m.membershipId);
           completedLabels.push(`Adhésion ${m.groupName}`);
+        } else if (mRes?.clientSecret) {
+          removeMembershipItem(m.membershipId);
+          closeDrawer();
+          setEmbeddedStripe({
+            clientSecret: mRes.clientSecret,
+            sessionId: mRes.sessionId,
+            title: `Adhésion ${m.groupName}`,
+            subtitle: 'Paiement sécurisé par carte',
+            label: `Adhésion ${m.groupName}`,
+          });
+          return;
         } else if (mRes?.checkoutUrl) {
           removeMembershipItem(m.membershipId);
           window.location.href = mRes.checkoutUrl;
@@ -990,6 +1014,22 @@ export default function Layout({ children }) {
           </div>
         </div>
       </footer>
+      <StripeEmbeddedModal
+        isOpen={Boolean(embeddedStripe)}
+        clientSecret={embeddedStripe?.clientSecret}
+        sessionId={embeddedStripe?.sessionId}
+        title={embeddedStripe?.title}
+        subtitle={embeddedStripe?.subtitle}
+        onClose={() => setEmbeddedStripe(null)}
+        onCompleted={() => {
+          const label = embeddedStripe?.label || 'Paiement';
+          setEmbeddedStripe(null);
+          setCheckoutSuccess(
+            `Paiement validé avec succès (${label}). Retrouvez vos suivis dans votre Espace Membre.`
+          );
+          openDrawer();
+        }}
+      />
     </div>
   );
 }

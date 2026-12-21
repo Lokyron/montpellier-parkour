@@ -12,8 +12,8 @@ export function escapeHtml(str) {
 }
 
 export function isBrevoConfigured() {
-  const { brevoApiKey, smtpHost, smtpUser } = getConfig();
-  return Boolean(brevoApiKey || (smtpHost && smtpUser));
+  const { brevoApiKey, smtpHost, smtpUser, smtpPass } = getConfig();
+  return Boolean(brevoApiKey || (smtpHost && smtpUser && smtpPass));
 }
 
 function logEmail({ recipient, subject, templateCode, status, error = null }) {
@@ -27,14 +27,68 @@ function logEmail({ recipient, subject, templateCode, status, error = null }) {
   return info.lastInsertRowid;
 }
 
+function parseSender(rawFrom) {
+  const str = String(rawFrom || '').trim();
+  const match = str.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) {
+    const name = match[1].replace(/^["']|["']$/g, '').trim();
+    const email = match[2].trim();
+    return name ? { name, email } : { email };
+  }
+  return { email: str || 'noreply@montpellier-parkour.com' };
+}
+
 /**
- * Send a transactional email via Nodemailer SMTP (Brevo) or record a clean dry-run log.
+ * Send a transactional email via Brevo HTTP API v3 (BREVO_API_KEY),
+ * falling back to Nodemailer SMTP if configured, or recording a dry-run log.
  */
 export async function sendTransactionalEmail({ to, subject, html, text, templateCode = 'generic' }) {
-  const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getConfig();
+  const { brevoApiKey, smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getConfig();
 
   if (!to) {
     return { status: 'skipped', reason: 'missing_recipient' };
+  }
+
+  if (brevoApiKey) {
+    try {
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: parseSender(smtpFrom),
+          to: [{ email: to }],
+          subject,
+          htmlContent: html || `<p>${escapeHtml(subject)}</p>`,
+          textContent: text || subject,
+        }),
+      });
+
+      if (!response.ok) {
+        const errText = await response.text().catch(() => '');
+        throw new Error(`Brevo API ${response.status}: ${errText.slice(0, 200)}`);
+      }
+
+      const logId = logEmail({
+        recipient: to,
+        subject,
+        templateCode,
+        status: 'sent',
+      });
+      return { status: 'sent', logId };
+    } catch (err) {
+      const logId = logEmail({
+        recipient: to,
+        subject,
+        templateCode,
+        status: 'failed',
+        error: err?.message || 'Brevo API error',
+      });
+      return { status: 'failed', logId, error: err?.message };
+    }
   }
 
   if (!smtpHost || !smtpUser || !smtpPass) {

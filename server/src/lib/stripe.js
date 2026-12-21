@@ -29,6 +29,7 @@ export async function createCheckoutSession({
   customerEmail,
   metadata = {},
   captureMethod = 'automatic',
+  uiMode = 'embedded',
   successPath = '/espace-membre?payment=success',
   cancelPath = '/espace-membre?payment=cancelled',
 }) {
@@ -41,15 +42,24 @@ export async function createCheckoutSession({
     return {
       mode: 'demo',
       simulated: true,
+      uiMode,
       sessionId,
+      clientSecret: null,
       checkoutUrl: `${publicUrl}/checkout/demo?session_id=${encodeURIComponent(
         sessionId
       )}&type=${encodeURIComponent(type)}&entity_id=${encodeURIComponent(String(entityId))}`,
     };
   }
 
+  const returnUrl = `${publicUrl}${successPath}${
+    successPath.includes('?') ? '&' : '?'
+  }session_id={CHECKOUT_SESSION_ID}`;
+
+  const isEmbedded = uiMode === 'embedded';
+
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
+    ui_mode: isEmbedded ? 'embedded' : 'hosted',
     payment_method_types: ['card'],
     customer_email: customerEmail || undefined,
     ...(captureMethod === 'manual'
@@ -82,17 +92,53 @@ export async function createCheckoutSession({
       entity_id: String(entityId),
       ...metadata,
     },
-    success_url: `${publicUrl}${successPath}${
-      successPath.includes('?') ? '&' : '?'
-    }session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${publicUrl}${cancelPath}`,
+    ...(isEmbedded
+      ? {
+          return_url: returnUrl,
+          redirect_on_completion: 'if_required',
+        }
+      : {
+          success_url: returnUrl,
+          cancel_url: `${publicUrl}${cancelPath}`,
+        }),
   });
 
   return {
     mode: 'stripe',
     simulated: false,
+    uiMode: isEmbedded ? 'embedded' : 'hosted',
     sessionId: session.id,
-    checkoutUrl: session.url,
+    clientSecret: session.client_secret || null,
+    checkoutUrl: session.url || null,
+  };
+}
+
+/**
+ * Retrieve a Stripe Checkout Session status and idempotently fulfill it if complete.
+ */
+export async function getCheckoutSessionStatus(sessionId) {
+  const stripe = getStripeClient();
+  if (!stripe) {
+    return { mode: 'demo', status: 'open', paymentStatus: 'unpaid', fulfilled: null };
+  }
+
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+  let fulfilled = null;
+
+  if (session.status === 'complete' && session.metadata?.type) {
+    fulfilled = await fulfillCheckoutSession({
+      type: session.metadata.type,
+      entityId: session.metadata.entity_id,
+      sessionId: session.id,
+      paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
+    });
+  }
+
+  return {
+    mode: 'stripe',
+    status: session.status,
+    paymentStatus: session.payment_status,
+    fulfilled,
   };
 }
 

@@ -19,6 +19,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { EventsSkeleton } from '../components/Skeleton';
+import StripeEmbeddedModal from '../components/StripeEmbeddedModal';
 
 const CATEGORY_LABELS = {
   all: 'Tous',
@@ -98,6 +99,7 @@ export default function Stages() {
   const [ticketResult, setTicketResult] = useState(null);
   const [demoPayment, setDemoPayment] = useState(null);
   const [confirmingDemo, setConfirmingDemo] = useState(false);
+  const [embeddedStripe, setEmbeddedStripe] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -246,6 +248,18 @@ export default function Stages() {
           sessionId: res.sessionId,
           registration: firstReg,
           finalCents: res.final_cents ?? firstReg.amount_paid_cents ?? 0,
+        });
+        return;
+      }
+
+      if (res?.clientSecret && firstReg) {
+        setEmbeddedStripe({
+          clientSecret: res.clientSecret,
+          sessionId: res.sessionId,
+          title: `Inscription — ${selectedEvent.title}`,
+          subtitle: `${((res.final_cents ?? firstReg.amount_paid_cents ?? 0) / 100).toFixed(2)} €`,
+          firstReg,
+          eventTitle: selectedEvent.title,
         });
         return;
       }
@@ -840,6 +854,33 @@ export default function Stages() {
           document.body
         );
       })()}
+      <StripeEmbeddedModal
+        isOpen={Boolean(embeddedStripe)}
+        clientSecret={embeddedStripe?.clientSecret}
+        sessionId={embeddedStripe?.sessionId}
+        title={embeddedStripe?.title}
+        subtitle={embeddedStripe?.subtitle}
+        onClose={() => setEmbeddedStripe(null)}
+        onCompleted={async () => {
+          const info = embeddedStripe;
+          setEmbeddedStripe(null);
+          if (info?.firstReg) {
+            setTicketResult({
+              code: info.firstReg.ticket_code,
+              qrPayload: info.firstReg.qr_payload,
+              eventTitle: info.eventTitle,
+              participantName: info.firstReg.participant_name,
+            });
+          }
+          try {
+            const refreshed = await api.get('/api/events');
+            const list = Array.isArray(refreshed) ? refreshed : refreshed?.events;
+            if (Array.isArray(list)) setEvents(list);
+          } catch {
+            // ignore refresh failure
+          }
+        }}
+      />
     </>
   );
 }

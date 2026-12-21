@@ -33,6 +33,7 @@ import AppShell from '../components/AppShell';
 import { useToast } from '../components/Toast';
 import { MemberPortalSkeleton } from '../components/Skeleton';
 import { RELATIONSHIP_OPTIONS } from '../data/ampData';
+import StripeEmbeddedModal from '../components/StripeEmbeddedModal';
 
 const MEMBER_TABS = [
   { id: 'overview', label: 'Tableau de bord', icon: LayoutDashboard, group: 'Mon Espace' },
@@ -137,6 +138,7 @@ export default function MemberPortal() {
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
   const [pwBusy, setPwBusy] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const [embeddedStripe, setEmbeddedStripe] = useState(null);
 
   useEffect(() => {
     if (user) {
@@ -550,6 +552,17 @@ export default function MemberPortal() {
           entityId: membership.id,
           sessionId: res.sessionId,
           label: `Adhésion ${membership.group_name} (${formatEuros(membership.final_price_cents)})`,
+        });
+        return;
+      }
+      if (res?.clientSecret) {
+        setEmbeddedStripe({
+          clientSecret: res.clientSecret,
+          sessionId: res.sessionId,
+          title: `Adhésion ${membership.group_name}`,
+          subtitle: membership.capture_status === 'pending_auth' || membership.discount_cents > 0
+            ? 'Empreinte bancaire sécurisée (aucun débit immédiat)'
+            : `${formatEuros(membership.final_price_cents)}`,
         });
         return;
       }
@@ -2131,6 +2144,19 @@ export default function MemberPortal() {
         </div>,
         document.body
       )}
+      <StripeEmbeddedModal
+        isOpen={Boolean(embeddedStripe)}
+        clientSecret={embeddedStripe?.clientSecret}
+        sessionId={embeddedStripe?.sessionId}
+        title={embeddedStripe?.title}
+        subtitle={embeddedStripe?.subtitle}
+        onClose={() => setEmbeddedStripe(null)}
+        onCompleted={async () => {
+          setEmbeddedStripe(null);
+          notify({ type: 'success', text: 'Paiement / empreinte Stripe enregistré(e) !' });
+          await loadAll();
+        }}
+      />
     </AppShell>
   );
 }
