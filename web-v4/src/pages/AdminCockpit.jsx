@@ -39,6 +39,7 @@ import {
   MessageSquare,
   Send,
   Crosshair,
+  RotateCcw,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -108,6 +109,13 @@ const ADMIN_TABS = [
     icon: Image,
     group: 'Communication & Site',
     roles: ['super_admin', 'secretaire'],
+  },
+  {
+    id: 'trash',
+    label: 'Corbeille',
+    icon: Trash2,
+    group: 'Communication & Site',
+    roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
 ];
 
@@ -333,6 +341,10 @@ export default function AdminCockpit() {
   const [bulkGroupId, setBulkGroupId] = useState('');
   const [bulkRole, setBulkRole] = useState('membre');
   const [bulkEmailType, setBulkEmailType] = useState('welcome');
+  const [trashItems, setTrashItems] = useState([]);
+  const [trashFilter, setTrashFilter] = useState('all');
+  const [trashShowRestored, setTrashShowRestored] = useState(false);
+  const [trashBusyId, setTrashBusyId] = useState(null);
   const [dossiers, setDossiers] = useState([]);
   const [dossierFilter, setDossierFilter] = useState('');
   const [reviewNotes, setReviewNotes] = useState({});
@@ -681,6 +693,9 @@ export default function AdminCockpit() {
           initiation_img: c.initiation_img || '',
           histoire_img: c.histoire_img || '',
         });
+      } else if (tabId === 'trash') {
+        const res = await api.get(`/api/admin/trash?include_restored=${trashShowRestored ? '1' : '0'}`);
+        setTrashItems(res.items || []);
       }
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message || 'Erreur de chargement.' });
@@ -692,6 +707,49 @@ export default function AdminCockpit() {
   useEffect(() => {
     loadTabData(activeTab);
   }, [activeTab, loadTabData]);
+
+  const handleEmptyTrash = async () => {
+    if (!window.confirm('Vider définitivement toute la corbeille ? Cette action est irréversible.')) {
+      return;
+    }
+    setTrashBusyId('all');
+    try {
+      const res = await api.del('/api/admin/trash');
+      setFeedback({ type: 'success', text: `Corbeille vidée (${res.count || 0} élément(s)).` });
+      await loadTabData('trash');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message });
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handleRestoreTrash = async (trashId) => {
+    setTrashBusyId(trashId);
+    try {
+      const res = await api.post(`/api/admin/trash/${trashId}/restore`);
+      setFeedback({ type: 'success', text: `Élément restauré : ${res.item?.title || ''}` });
+      await loadTabData('trash');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Impossible de restaurer cet élément.' });
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handlePurgeTrashItem = async (trashId) => {
+    if (!window.confirm('Supprimer définitivement cet élément de la corbeille ?')) return;
+    setTrashBusyId(trashId);
+    try {
+      await api.del(`/api/admin/trash/${trashId}`);
+      setFeedback({ type: 'success', text: 'Élément supprimé définitivement.' });
+      await loadTabData('trash');
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message });
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
 
   // Handlers
   const handleAdminGeolocate = () => {
@@ -5742,6 +5800,176 @@ export default function AdminCockpit() {
               </div>
             </div>
           )}
+
+      {/* TAB: CORBEILLE (trash) */}
+      {activeTab === 'trash' && (() => {
+        const filteredTrash = trashItems.filter((it) => {
+          if (trashFilter === 'all') return true;
+          if (trashFilter === 'members') return ['user', 'dossier_reject'].includes(it.entity_type);
+          if (trashFilter === 'shop') return ['product', 'order_cancel'].includes(it.entity_type);
+          if (trashFilter === 'events') return it.entity_type === 'event';
+          if (trashFilter === 'finance') return ['promo', 'campaign', 'course_group'].includes(it.entity_type);
+          if (trashFilter === 'spots') return it.entity_type === 'spot';
+          return true;
+        });
+
+        const typeLabels = {
+          user: 'Membre',
+          dossier_reject: 'Dossier refusé',
+          product: 'Produit',
+          order_cancel: 'Commande annulée',
+          event: 'Événement / Séance',
+          promo: 'Code promo',
+          campaign: 'Campagne',
+          course_group: 'Groupe de cours',
+          spot: 'Spot carte',
+        };
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <h2 className="display-md" style={{ margin: 0, fontSize: '1.25rem' }}>
+                  Corbeille &amp; Restauration ({filteredTrash.length})
+                </h2>
+                <p className="text-muted-light" style={{ margin: '2px 0 0', fontSize: '0.86rem' }}>
+                  Annulez une suppression, un refus de dossier ou une annulation de commande en 1 clic.
+                </p>
+              </div>
+              <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <label className="flex-row" style={{ gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={trashShowRestored}
+                    onChange={async (e) => {
+                      const next = e.target.checked;
+                      setTrashShowRestored(next);
+                      try {
+                        const res = await api.get(`/api/admin/trash?include_restored=${next ? '1' : '0'}`);
+                        setTrashItems(res.items || []);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                  />
+                  <span>Afficher les éléments déjà restaurés</span>
+                </label>
+                {role === 'super_admin' && trashItems.some((i) => !i.restored_at) && (
+                  <button
+                    type="button"
+                    disabled={trashBusyId === 'all'}
+                    onClick={handleEmptyTrash}
+                    className="btn btn-sm btn-outline-light"
+                    style={{ color: 'var(--status-danger)' }}
+                  >
+                    <Trash2 size={14} />
+                    <span>Vider la corbeille</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {[
+                { id: 'all', label: 'Tout' },
+                { id: 'members', label: 'Membres & Dossiers' },
+                { id: 'shop', label: 'Boutique & Commandes' },
+                { id: 'events', label: 'Événements & Séances' },
+                { id: 'finance', label: 'Promos / Groupes / Campagnes' },
+                { id: 'spots', label: 'Spots carte' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setTrashFilter(f.id)}
+                  className={`btn btn-sm ${trashFilter === f.id ? 'btn-dark' : 'btn-outline-light'}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="card">
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Élément</th>
+                      <th>Action par</th>
+                      <th>Date</th>
+                      <th>Statut</th>
+                      <th style={{ textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTrash.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="text-muted-light" style={{ textAlign: 'center', padding: 24 }}>
+                          La corbeille est vide pour ce filtre.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTrash.map((it) => (
+                        <tr key={it.id}>
+                          <td>
+                            <span className="badge badge-neutral-light font-mono">
+                              {typeLabels[it.entity_type] || it.entity_type}
+                            </span>
+                          </td>
+                          <td>
+                            <strong>{it.title}</strong>
+                          </td>
+                          <td className="text-muted-light" style={{ fontSize: '0.84rem' }}>
+                            {it.deleted_by_name || 'Système'}
+                          </td>
+                          <td className="font-mono text-muted-light" style={{ fontSize: '0.78rem' }}>
+                            {it.deleted_at}
+                          </td>
+                          <td>
+                            {it.restored_at ? (
+                              <span className="badge badge-success">Restauré</span>
+                            ) : (
+                              <span className="badge badge-warning">En corbeille</span>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <div className="flex-row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                              {!it.restored_at && ['super_admin', 'secretaire'].includes(role) && (
+                                <button
+                                  type="button"
+                                  disabled={trashBusyId === it.id}
+                                  onClick={() => handleRestoreTrash(it.id)}
+                                  className="btn btn-sm btn-primary"
+                                >
+                                  <RotateCcw size={13} />
+                                  <span>{trashBusyId === it.id ? '...' : 'Restaurer'}</span>
+                                </button>
+                              )}
+                              {role === 'super_admin' && (
+                                <button
+                                  type="button"
+                                  disabled={trashBusyId === it.id}
+                                  onClick={() => handlePurgeTrashItem(it.id)}
+                                  className="btn btn-sm btn-outline-light"
+                                  style={{ color: 'var(--status-danger)' }}
+                                  title="Supprimer définitivement"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TAB: CONTENT & PHOTOS (super_admin & secretaire) */}
       {activeTab === 'content' && (

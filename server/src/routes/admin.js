@@ -9,6 +9,7 @@ import { authenticate, requireRole, ROLES, sanitizeUser } from '../middleware/au
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { escapeHtml, sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
 import { issueEmailVerification, issuePasswordReset } from './auth.js';
+import { buildUserSnapshot, moveToTrash, restoreFromTrash } from '../lib/trash.js';
 import { captureMembershipHold, createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
 import {
   calculateMembershipPricing,
@@ -513,6 +514,15 @@ router.delete(
       }
     }
 
+    moveToTrash(db, {
+      entityType: 'user',
+      entityId: targetId,
+      title: `${user.first_name} ${user.last_name} (${user.email})`,
+      actionType: 'delete',
+      snapshot: buildUserSnapshot(db, user),
+      user: req.user,
+    });
+
     db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
     res.json({ ok: true, deleted_id: targetId });
   })
@@ -662,6 +672,14 @@ router.post(
           }
           superAdminsCount -= 1;
         }
+        moveToTrash(db, {
+          entityType: 'user',
+          entityId: t.id,
+          title: `${t.first_name} ${t.last_name} (${t.email})`,
+          actionType: 'delete',
+          snapshot: buildUserSnapshot(db, t),
+          user: req.user,
+        });
         delStmt.run(t.id);
         affectedCount += 1;
       }
@@ -907,6 +925,14 @@ router.delete(
     if (Number(countRow?.cnt || 0) > 0) {
       throw new AppError(409, 'Impossible de supprimer une campagne contenant déjà des adhésions.');
     }
+    moveToTrash(db, {
+      entityType: 'campaign',
+      entityId: id,
+      title: `Campagne ${existing.season}`,
+      actionType: 'delete',
+      snapshot: { campaign: existing },
+      user: req.user,
+    });
     db.prepare('DELETE FROM membership_campaigns WHERE id = ?').run(id);
     res.json({ deleted: true, id });
   })
@@ -1036,6 +1062,20 @@ router.put(
         ).run(req.user.id, membershipId);
       } else if (!['pending_docs', 'pending_payment', 'active', 'rejected'].includes(status)) {
         throw new AppError(400, 'Statut de validation de dossier invalide.');
+      }
+
+      if (nextStatus === 'rejected' && membership.status !== 'rejected') {
+        moveToTrash(db, {
+          entityType: 'dossier_reject',
+          entityId: membershipId,
+          title: `Dossier refusé : ${membership.first_name} (${membership.group_name})`,
+          actionType: 'reject',
+          snapshot: {
+            previous_status: membership.status,
+            previous_review_note: membership.review_note || null,
+          },
+          user: req.user,
+        });
       }
 
       db.prepare(
@@ -1954,6 +1994,19 @@ router.delete(
       throw new AppError(403, 'Un encadrant ne peut supprimer que des créneaux de cours.');
     }
 
+    const linkedSession = existing.linked_session_id
+      ? db.prepare('SELECT * FROM planning_sessions WHERE id = ?').get(existing.linked_session_id)
+      : null;
+
+    moveToTrash(db, {
+      entityType: 'event',
+      entityId: eventId,
+      title: `${existing.title} (${existing.start_date})`,
+      actionType: 'delete',
+      snapshot: { event: existing, session: linkedSession },
+      user: req.user,
+    });
+
     const tx = db.transaction(() => {
       db.prepare('DELETE FROM events WHERE id = ?').run(eventId);
       if (existing.linked_session_id) {
@@ -2128,9 +2181,27 @@ router.delete(
       .get(productId).c;
 
     if (orderCount > 0) {
+      moveToTrash(db, {
+        entityType: 'product',
+        entityId: productId,
+        title: `Produit archivé : ${existing.name}`,
+        actionType: 'archive',
+        snapshot: { archived: true, product: existing },
+        user: req.user,
+      });
       db.prepare('UPDATE products SET active = 0 WHERE id = ?').run(productId);
       return res.json({ ok: true, archived: true });
     }
+
+    const variants = db.prepare('SELECT * FROM product_variants WHERE product_id = ?').all(productId);
+    moveToTrash(db, {
+      entityType: 'product',
+      entityId: productId,
+      title: `Produit : ${existing.name}`,
+      actionType: 'delete',
+      snapshot: { archived: false, product: existing, variants },
+      user: req.user,
+    });
 
     const tx = db.transaction(() => {
       db.prepare('DELETE FROM product_variants WHERE product_id = ?').run(productId);
@@ -2210,6 +2281,14 @@ router.put(
       }
 
       if (nextStatus === 'cancelled' && order.status !== 'cancelled') {
+        moveToTrash(db, {
+          entityType: 'order_cancel',
+          entityId: orderId,
+          title: `Commande #${orderId} annulée (${order.first_name})`,
+          actionType: 'cancel',
+          snapshot: { previous_status: order.status },
+          user: req.user,
+        });
         const items = db
           .prepare('SELECT variant_id, quantity FROM order_items WHERE order_id = ?')
           .all(orderId);
@@ -2483,10 +2562,19 @@ router.delete(
       throw new AppError(400, 'Identifiant de code promo invalide.');
     }
     const db = getDb();
-    const resDel = db.prepare('DELETE FROM promo_codes WHERE id = ?').run(promoId);
-    if (resDel.changes === 0) {
+    const existing = db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(promoId);
+    if (!existing) {
       throw new AppError(404, 'Code promo introuvable.');
     }
+    moveToTrash(db, {
+      entityType: 'promo',
+      entityId: promoId,
+      title: `Code promo : ${existing.code}`,
+      actionType: 'delete',
+      snapshot: { promo: existing },
+      user: req.user,
+    });
+    db.prepare('DELETE FROM promo_codes WHERE id = ?').run(promoId);
     res.json({ ok: true });
   })
 );
@@ -2789,7 +2877,7 @@ router.delete(
 
     const db = getDb();
     const tx = db.transaction(() => {
-      const existing = db.prepare('SELECT id FROM course_groups WHERE id = ?').get(id);
+      const existing = db.prepare('SELECT * FROM course_groups WHERE id = ?').get(id);
       if (!existing) {
         throw new AppError(404, 'Groupe de cours introuvable.');
       }
@@ -2803,6 +2891,15 @@ router.delete(
           `Impossible de supprimer ce groupe de cours : ${membershipsCount} adhésion(s) y sont rattachée(s).`
         );
       }
+
+      moveToTrash(db, {
+        entityType: 'course_group',
+        entityId: id,
+        title: `Groupe : ${existing.name}`,
+        actionType: 'delete',
+        snapshot: { group: existing },
+        user: req.user,
+      });
 
       db.prepare('DELETE FROM course_groups WHERE id = ?').run(id);
     });
@@ -3222,6 +3319,58 @@ router.post(
       pricing,
     });
   })
+);
+
+router.get(
+  '/trash',
+  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  (req, res) => {
+    const db = getDb();
+    const includeRestored = req.query?.include_restored === '1';
+    const items = db
+      .prepare(
+        `SELECT id, entity_type, entity_id, title, action_type, deleted_by, deleted_by_name, deleted_at, restored_at, restored_by
+         FROM trash_items
+         ${includeRestored ? '' : 'WHERE restored_at IS NULL'}
+         ORDER BY deleted_at DESC, id DESC
+         LIMIT 200`
+      )
+      .all();
+    res.json({ items });
+  }
+);
+
+router.post(
+  '/trash/:id/restore',
+  requireRole('super_admin', 'secretaire'),
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const restored = restoreFromTrash(db, req.params.id, req.user);
+    res.json({ restored: true, item: restored });
+  })
+);
+
+router.delete(
+  '/trash/:id',
+  requireRole('super_admin'),
+  (req, res) => {
+    const db = getDb();
+    const info = db.prepare('DELETE FROM trash_items WHERE id = ?').run(Number(req.params.id));
+    if (info.changes === 0) {
+      throw new AppError(404, 'Élément introuvable dans la corbeille.');
+    }
+    res.json({ deleted: true });
+  }
+);
+
+router.delete(
+  '/trash',
+  requireRole('super_admin'),
+  (_req, res) => {
+    const db = getDb();
+    const info = db.prepare('DELETE FROM trash_items WHERE restored_at IS NULL').run();
+    res.json({ emptied: true, count: info.changes });
+  }
 );
 
 export default router;

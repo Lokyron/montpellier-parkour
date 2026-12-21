@@ -294,6 +294,20 @@ function ensureSchemaMigrations(db) {
 
   // Interactive Map Spots & Voyages table + initial seed from KMZ data
   db.exec(`
+    CREATE TABLE IF NOT EXISTS trash_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_type TEXT NOT NULL,
+      entity_id INTEGER,
+      title TEXT NOT NULL,
+      action_type TEXT NOT NULL DEFAULT 'delete',
+      snapshot_json TEXT NOT NULL,
+      deleted_by INTEGER,
+      deleted_by_name TEXT,
+      deleted_at TEXT NOT NULL DEFAULT (datetime('now')),
+      restored_at TEXT,
+      restored_by INTEGER
+    );
+
     CREATE TABLE IF NOT EXISTS map_spots (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       category TEXT NOT NULL DEFAULT 'spots' CHECK(category IN ('spots','voyages')),

@@ -7,6 +7,7 @@ import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
+import { moveToTrash } from '../lib/trash.js';
 
 const router = Router();
 const STAFF_ROLES = ['super_admin', 'secretaire', 'tresoriere', 'encadrant'];
@@ -240,10 +241,19 @@ router.delete(
   asyncHandler(async (req, res) => {
     const spotId = Number(req.params.id);
     const db = getDb();
-    const info = db.prepare('DELETE FROM map_spots WHERE id = ?').run(spotId);
-    if (info.changes === 0) {
+    const existing = db.prepare('SELECT * FROM map_spots WHERE id = ?').get(spotId);
+    if (!existing) {
       throw new AppError(404, 'Spot introuvable.');
     }
+    moveToTrash(db, {
+      entityType: 'spot',
+      entityId: spotId,
+      title: `Spot : ${existing.name}`,
+      actionType: 'delete',
+      snapshot: { spot: existing },
+      user: req.user,
+    });
+    db.prepare('DELETE FROM map_spots WHERE id = ?').run(spotId);
     res.json({ deleted: true });
   })
 );
