@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slug TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
-  event_type TEXT NOT NULL CHECK(event_type IN ('cours','sortie','stage','evenement_special','interclub','voyage','ag','autre')),
+  event_type TEXT NOT NULL CHECK(event_type IN ('cours','sortie','stage','evenement_special')),
   description TEXT,
   start_date TEXT NOT NULL,
   end_date TEXT,

@@ -66,6 +66,7 @@ export function getInvitedEventsForUser(db, userId, userGroupIds = null) {
                WHERE r.event_id = e.id AND r.status IN ('confirmed', 'pending_payment')) AS reserved_count
        FROM events e
        WHERE e.active = 1
+         AND e.event_type != 'cours'
        ORDER BY e.start_date ASC, e.id ASC`
     )
     .all();
@@ -184,6 +185,30 @@ eventsRouter.post(
         .get(eventId);
       if (!eventRow) {
         throw new AppError(404, 'Événement introuvable ou inactif.');
+      }
+      if (eventRow.registration_mode === 'none') {
+        throw new AppError(400, 'Les inscriptions ne sont pas ouvertes pour cet événement.');
+      }
+      if (eventRow.event_type === 'sortie' || !eventRow.is_public) {
+        if (!req.user) {
+          throw new AppError(401, 'Connexion requise : cet événement est réservé aux membres de l’association.');
+        }
+        const isStaffUser = ['super_admin', 'secretaire', 'tresoriere', 'encadrant'].includes(req.user.role);
+        const hasAnyMembership = Boolean(
+          db
+            .prepare(
+              `SELECT m.id
+               FROM memberships m
+               LEFT JOIN minors mi ON mi.id = m.minor_id
+               WHERE (m.user_id = ? OR mi.parent_user_id = ?)
+                 AND m.status IN ('active', 'pending_docs', 'pending_payment')
+               LIMIT 1`
+            )
+            .get(req.user.id, req.user.id)
+        );
+        if (!isStaffUser && !hasAnyMembership) {
+          throw new AppError(403, 'Cet événement est réservé aux membres de l’association.');
+        }
       }
 
       const reserved = db
@@ -519,5 +544,33 @@ ticketsRouter.get(
     );
 
     res.json({ tickets });
+  })
+);
+
+eventsRouter.delete(
+  '/:id/register',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const eventId = Number(req.params.id);
+    const db = getDb();
+    const result = db
+      .prepare(
+        `UPDATE event_registrations
+         SET status = 'cancelled'
+         WHERE event_id = ?
+           AND amount_paid_cents = 0
+           AND status IN ('confirmed', 'pending_payment')
+           AND (
+             user_id = ?
+             OR minor_id IN (SELECT id FROM minors WHERE parent_user_id = ?)
+           )`
+      )
+      .run(eventId, req.user.id, req.user.id);
+
+    if (result.changes === 0) {
+      throw new AppError(404, 'Aucune inscription gratuite annulable trouvée.');
+    }
+
+    res.json({ cancelled: true, count: result.changes });
   })
 );

@@ -26,6 +26,7 @@ import {
   parseBooleanFlag,
 } from './memberships.js';
 import { formatEventRow } from './events.js';
+import { generateRecurringDates } from '../lib/schoolHolidays.js';
 
 const router = Router();
 
@@ -1495,7 +1496,7 @@ router.post(
     if (!title || !startDate || !location) {
       throw new AppError(400, 'Titre, date de début et lieu sont obligatoires.');
     }
-    if (!['stage', 'interclub', 'voyage', 'ag', 'autre'].includes(eventType)) {
+    if (!CALENDAR_EVENT_TYPES.includes(eventType)) {
       throw new AppError(400, 'Type d’événement invalide.');
     }
 
@@ -1635,16 +1636,8 @@ router.put(
   })
 );
 
-const CALENDAR_EVENT_TYPES = [
-  'cours',
-  'sortie',
-  'stage',
-  'evenement_special',
-  'interclub',
-  'voyage',
-  'ag',
-  'autre',
-];
+const CALENDAR_EVENT_TYPES = ['cours', 'sortie', 'stage', 'evenement_special'];
+const COACH_ALLOWED_EVENT_TYPES = ['cours', 'sortie', 'stage'];
 
 function resolveSessionGroupId(db, explicitGroupId, targetGroupIds) {
   if (explicitGroupId !== null && explicitGroupId !== undefined && Number(explicitGroupId) > 0) {
@@ -1745,8 +1738,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const title = String(req.body?.title || '').trim();
     const eventType = String(req.body?.event_type || 'stage').trim();
-    if (req.user.role === 'encadrant' && eventType !== 'cours') {
-      throw new AppError(403, 'Un encadrant ne peut créer que des créneaux de cours.');
+    if (req.user.role === 'encadrant' && !COACH_ALLOWED_EVENT_TYPES.includes(eventType)) {
+      throw new AppError(403, 'Un encadrant ne peut créer que des cours, sorties ou stages.');
     }
     if (req.user.role === 'encadrant' && parseBooleanFlag(req.body?.notify_email)) {
       throw new AppError(403, 'Seuls le bureau et les administrateurs peuvent envoyer un email groupé.');
@@ -1758,31 +1751,47 @@ router.post(
     const endTime = req.body?.end_time ? String(req.body.end_time).trim() : null;
     const location = String(req.body?.location || '').trim();
     const locationType = String(req.body?.location_type || 'outdoor').trim();
+    // Règles strictes par type :
+    // - cours : toujours privé (non public), appel obligatoire (1), sans inscription ('none')
+    // - sortie : réservée aux membres (is_public = option info uniquement, pas de tarif non-adhérent)
+    // - stage : public par défaut, billetterie ou RSVP
+    // - evenement_special : entièrement paramétrable
     const isPublic =
-      req.body?.is_public !== undefined
-        ? parseBooleanFlag(req.body.is_public)
-          ? 1
-          : 0
-        : eventType === 'cours'
-          ? 0
-          : 1;
-    const registrationMode = req.body?.registration_mode
-      ? String(req.body.registration_mode).trim()
-      : eventType === 'cours'
+      eventType === 'cours'
+        ? 0
+        : req.body?.is_public !== undefined
+          ? parseBooleanFlag(req.body.is_public)
+            ? 1
+            : 0
+          : eventType === 'sortie'
+            ? 0
+            : 1;
+    const registrationMode =
+      eventType === 'cours'
         ? 'none'
-        : 'ticket';
+        : req.body?.registration_mode
+          ? String(req.body.registration_mode).trim()
+          : eventType === 'sortie'
+            ? 'rsvp'
+            : 'ticket';
     const enableAttendance =
-      req.body?.enable_attendance !== undefined
-        ? parseBooleanFlag(req.body.enable_attendance) || eventType === 'cours'
-          ? 1
-          : 0
-        : eventType === 'cours'
-          ? 1
-          : 0;
+      eventType === 'cours'
+        ? 1
+        : req.body?.enable_attendance !== undefined
+          ? parseBooleanFlag(req.body.enable_attendance)
+            ? 1
+            : 0
+          : eventType === 'sortie'
+            ? 1
+            : 0;
     const capacity = Number(req.body?.capacity ?? 30);
-    const priceMemberCents = Number(req.body?.price_member_cents ?? 0);
-    const priceNonMemberCents = Number(req.body?.price_non_member_cents ?? 0);
-    const familyDiscountPercent = Number(req.body?.family_discount_percent ?? 0);
+    const priceMemberCents = registrationMode === 'ticket' ? Number(req.body?.price_member_cents ?? 0) : 0;
+    const priceNonMemberCents =
+      registrationMode === 'ticket' && eventType !== 'sortie'
+        ? Number(req.body?.price_non_member_cents ?? 0)
+        : 0;
+    const familyDiscountPercent =
+      registrationMode === 'ticket' ? Number(req.body?.family_discount_percent ?? 0) : 0;
     const requiresAuthorization = req.body?.requires_authorization ? 1 : 0;
     const imageUrl =
       req.body?.image_url !== undefined && req.body?.image_url !== null
@@ -1813,9 +1822,10 @@ router.post(
     const baseSlug = slugify(req.body?.slug || title) || `event-${Date.now()}`;
     const isRecurring = eventType === 'cours' && parseBooleanFlag(req.body?.is_recurring);
     const frequency = req.body?.recurrence_frequency === 'biweekly' ? 'biweekly' : 'weekly';
-    const stepDays = frequency === 'biweekly' ? 14 : 7;
     const recurrenceUntil = req.body?.recurrence_until ? String(req.body.recurrence_until).trim().slice(0, 10) : '';
     const requestedCount = Math.min(52, Math.max(1, Number(req.body?.recurrence_count || 10)));
+    const skipHolidays = isRecurring && parseBooleanFlag(req.body?.skip_holidays);
+    const holidayZone = ['A', 'B', 'C'].includes(req.body?.holiday_zone) ? req.body.holiday_zone : 'C';
 
     const addDaysIso = (isoStr, daysToAdd) => {
       const [y, m, d] = isoStr.split('-').map(Number);
@@ -1830,20 +1840,18 @@ router.post(
       return Number.isFinite(a) && Number.isFinite(b) && b > a ? Math.round((b - a) / 86400000) : 0;
     })();
 
-    const occurrenceDates = [startDate];
-    if (isRecurring) {
-      if (recurrenceUntil && recurrenceUntil > startDate) {
-        let nextDate = addDaysIso(startDate, stepDays);
-        while (nextDate <= recurrenceUntil && occurrenceDates.length < 52) {
-          occurrenceDates.push(nextDate);
-          nextDate = addDaysIso(nextDate, stepDays);
-        }
-      } else {
-        while (occurrenceDates.length < requestedCount) {
-          occurrenceDates.push(addDaysIso(startDate, occurrenceDates.length * stepDays));
-        }
-      }
-    }
+    const recurringPlan = isRecurring
+      ? generateRecurringDates({
+          startDate,
+          frequency,
+          recurrenceUntil,
+          recurrenceCount: requestedCount,
+          skipHolidays,
+          holidayZone,
+        })
+      : { dates: [startDate], skipped: [] };
+    const occurrenceDates = recurringPlan.dates;
+    const skippedHolidaysCount = recurringPlan.skipped.length;
 
     const sessionGroupId = resolveSessionGroupId(db, explicitGroupId, targetGroupIds);
     const storedGroupId = explicitGroupId || (eventType === 'cours' ? sessionGroupId : null);
@@ -1975,6 +1983,7 @@ ${description ? `<p>${description}</p>` : ''}`,
     res.status(201).json({
       item: formatEventRow(item),
       createdCount: createdEventIds.length,
+      skippedHolidaysCount,
     });
   })
 );
@@ -1989,8 +1998,8 @@ router.put(
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
     }
-    if (req.user.role === 'encadrant' && existing.event_type !== 'cours') {
-      throw new AppError(403, 'Un encadrant ne peut modifier que des créneaux de cours.');
+    if (req.user.role === 'encadrant' && !COACH_ALLOWED_EVENT_TYPES.includes(existing.event_type)) {
+      throw new AppError(403, 'Un encadrant ne peut modifier que des cours, sorties ou stages.');
     }
 
     const targetGroupIdsRaw =
@@ -2009,8 +2018,8 @@ router.put(
     if (!CALENDAR_EVENT_TYPES.includes(nextEventType)) {
       throw new AppError(400, 'Type d’événement invalide.');
     }
-    if (req.user.role === 'encadrant' && nextEventType !== 'cours') {
-      throw new AppError(403, 'Un encadrant ne peut pas changer le type vers un événement ou stage.');
+    if (req.user.role === 'encadrant' && !COACH_ALLOWED_EVENT_TYPES.includes(nextEventType)) {
+      throw new AppError(403, 'Un encadrant ne peut pas changer le type vers un événement spécial.');
     }
 
     const nextLocationType =
@@ -2032,11 +2041,29 @@ router.put(
         : existing.group_id;
 
     const nextEnableAttendance =
-      req.body?.enable_attendance !== undefined
-        ? parseBooleanFlag(req.body.enable_attendance)
-          ? 1
-          : 0
-        : existing.enable_attendance;
+      nextEventType === 'cours'
+        ? 1
+        : req.body?.enable_attendance !== undefined
+          ? parseBooleanFlag(req.body.enable_attendance)
+            ? 1
+            : 0
+          : existing.enable_attendance;
+
+    const nextIsPublic =
+      nextEventType === 'cours'
+        ? 0
+        : req.body?.is_public !== undefined
+          ? parseBooleanFlag(req.body.is_public)
+            ? 1
+            : 0
+          : existing.is_public;
+
+    const nextRegistrationMode =
+      nextEventType === 'cours'
+        ? 'none'
+        : req.body?.registration_mode !== undefined
+          ? String(req.body.registration_mode).trim()
+          : existing.registration_mode;
 
     const fields = {
       title: req.body?.title !== undefined ? String(req.body.title).trim() : existing.title,
@@ -2079,16 +2106,8 @@ router.put(
       location:
         req.body?.location !== undefined ? String(req.body.location).trim() : existing.location,
       location_type: nextLocationType,
-      is_public:
-        req.body?.is_public !== undefined
-          ? parseBooleanFlag(req.body.is_public)
-            ? 1
-            : 0
-          : existing.is_public,
-      registration_mode:
-        req.body?.registration_mode !== undefined
-          ? String(req.body.registration_mode).trim()
-          : existing.registration_mode,
+      is_public: nextIsPublic,
+      registration_mode: nextRegistrationMode,
       enable_attendance: nextEnableAttendance,
       group_id: nextGroupId,
       capacity:
@@ -2237,8 +2256,8 @@ router.delete(
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
     }
-    if (req.user.role === 'encadrant' && existing.event_type !== 'cours') {
-      throw new AppError(403, 'Un encadrant ne peut supprimer que des créneaux de cours.');
+    if (req.user.role === 'encadrant' && !COACH_ALLOWED_EVENT_TYPES.includes(existing.event_type)) {
+      throw new AppError(403, 'Un encadrant ne peut supprimer que des cours, sorties ou stages.');
     }
 
     const targets =

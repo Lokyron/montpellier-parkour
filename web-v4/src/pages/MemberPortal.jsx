@@ -284,6 +284,46 @@ export default function MemberPortal() {
   const [disableCode, setDisableCode] = useState('');
   const [twoFaBusy, setTwoFaBusy] = useState(false);
 
+  const EVENT_TYPE_LABELS = {
+    cours: 'Cours',
+    sortie: 'Sortie',
+    stage: 'Stage',
+    evenement_special: 'Événement spécial',
+  };
+
+  const handleMemberEventRegister = async (ev) => {
+    try {
+      const fullName = `${user?.first_name || ''} ${user?.last_name || ''}`.trim() || user?.email;
+      const res = await api.post(`/api/events/${ev.id}/register`, {
+        participant_name: fullName,
+        authorization_accepted: true,
+      });
+      if (res?.clientSecret) {
+        setEmbeddedStripe({
+          clientSecret: res.clientSecret,
+          sessionId: res.sessionId,
+          title: ev.title,
+          subtitle: `${((ev.price_member_cents || 0) / 100).toFixed(2)} €`,
+        });
+        return;
+      }
+      notify({ type: 'success', text: `Inscription confirmée pour « ${ev.title} » !` });
+      await loadAll();
+    } catch (err) {
+      notify({ type: 'danger', text: err.message || 'Impossible de vous inscrire.' });
+    }
+  };
+
+  const handleMemberEventCancel = async (ev) => {
+    try {
+      await api.del(`/api/events/${ev.id}/register`);
+      notify({ type: 'success', text: `Désinscription effectuée pour « ${ev.title} ».` });
+      await loadAll();
+    } catch (err) {
+      notify({ type: 'danger', text: err.message || 'Impossible d’annuler cette inscription.' });
+    }
+  };
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -1670,8 +1710,8 @@ export default function MemberPortal() {
                             style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
                           >
                             <div className="flex-between" style={{ gap: 8 }}>
-                              <span className="badge badge-accent-light font-mono" style={{ textTransform: 'uppercase' }}>
-                                {ev.event_type}
+                              <span className="badge badge-accent-light font-mono">
+                                {EVENT_TYPE_LABELS[ev.event_type] || ev.event_type}
                               </span>
                               <span className="font-mono text-muted-light" style={{ fontSize: '0.78rem' }}>
                                 {ev.start_date}
@@ -1682,16 +1722,48 @@ export default function MemberPortal() {
                               <MapPin size={13} />
                               <span>{ev.location}</span>
                             </div>
-                            <div className="flex-between mt-1">
-                              {ev.is_registered ? (
+                            <div className="flex-between mt-1" style={{ gap: 8, flexWrap: 'wrap' }}>
+                              {ev.registration_mode === 'none' ? (
+                                <span className="badge badge-neutral-light">Information</span>
+                              ) : ev.is_registered ? (
                                 <span className="badge badge-success">Inscrit</span>
                               ) : (
-                                <span className="badge badge-neutral-light">Ouvert</span>
+                                <span className="badge badge-neutral-light">
+                                  {ev.registration_mode === 'ticket' && Number(ev.price_member_cents) > 0
+                                    ? `${(Number(ev.price_member_cents) / 100).toFixed(2)} € (adhérent)`
+                                    : 'Gratuit'}
+                                </span>
                               )}
-                              <Link to="/stages-et-evenements" className="btn btn-sm btn-dark">
-                                <span>Voir / S’inscrire</span>
-                                <ExternalLink size={13} />
-                              </Link>
+                              <div className="flex-row" style={{ gap: 6 }}>
+                                {ev.is_registered && ev.registration_mode === 'rsvp' && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-light"
+                                    onClick={() => handleMemberEventCancel(ev)}
+                                  >
+                                    <span>Se désinscrire</span>
+                                  </button>
+                                )}
+                                {!ev.is_registered && ev.registration_mode !== 'none' && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-primary"
+                                    onClick={() => handleMemberEventRegister(ev)}
+                                  >
+                                    <span>
+                                      {ev.registration_mode === 'ticket' && Number(ev.price_member_cents) > 0
+                                        ? `S’inscrire (${(Number(ev.price_member_cents) / 100).toFixed(2)} €)`
+                                        : 'Je participe'}
+                                    </span>
+                                  </button>
+                                )}
+                                {ev.is_public && (
+                                  <Link to="/stages-et-evenements" className="btn btn-sm btn-dark">
+                                    <span>Détails</span>
+                                    <ExternalLink size={13} />
+                                  </Link>
+                                )}
+                              </div>
                             </div>
                           </div>
                         ))}

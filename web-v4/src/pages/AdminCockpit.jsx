@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
+import { generateRecurringDates, SCHOOL_HOLIDAY_ZONES } from '../utils/schoolHolidays';
 import {
   BarChart3,
   Award,
@@ -1300,6 +1301,8 @@ export default function AdminCockpit() {
       recurrence_frequency: 'weekly',
       recurrence_until: '',
       recurrence_count: 10,
+      skip_holidays: true,
+      holiday_zone: 'C',
       series_id: null,
       image_url: '/assets/official/activite-demo.jpg',
       registrations_count: 0,
@@ -1307,7 +1310,6 @@ export default function AdminCockpit() {
       absent_count: 0,
       excused_count: 0,
     });
-    setCalendarEditScope('single');
     setCalendarEditScope('single');
     setAttendanceModal(null);
     setAttendanceDraft({});
@@ -1431,6 +1433,8 @@ export default function AdminCockpit() {
               recurrence_frequency: calendarForm.recurrence_frequency || 'weekly',
               recurrence_until: calendarForm.recurrence_until || undefined,
               recurrence_count: Number(calendarForm.recurrence_count || 10),
+              skip_holidays: Boolean(calendarForm.skip_holidays),
+              holiday_zone: calendarForm.holiday_zone || 'C',
             }
           : {}),
       };
@@ -1451,9 +1455,13 @@ export default function AdminCockpit() {
       } else {
         const res = await api.post('/api/admin/calendar', payload);
         const count = res?.createdCount || 1;
+        const skippedCount = res?.skippedHolidaysCount || 0;
         setFeedback({
           type: 'success',
-          text: count > 1 ? `${count} séances de cours récurrentes créées.` : 'Événement créé au calendrier.',
+          text:
+            count > 1
+              ? `${count} séances de cours récurrentes créées${skippedCount > 0 ? ` (${skippedCount} date(s) de vacances ignorée(s))` : ''}.`
+              : 'Événement créé au calendrier.',
         });
       }
       setCalendarModalOpen(false);
@@ -7010,46 +7018,106 @@ export default function AdminCockpit() {
                       </span>
                     </label>
                     {calendarForm.is_recurring && (
-                      <div className="grid grid-3" style={{ gap: 10 }}>
-                        <label className="field">
-                          <span className="field-label">Fréquence</span>
-                          <select
-                            className="select"
-                            value={calendarForm.recurrence_frequency || 'weekly'}
-                            onChange={(e) =>
-                              setCalendarForm((p) => ({ ...p, recurrence_frequency: e.target.value }))
-                            }
-                          >
-                            <option value="weekly">Toutes les semaines</option>
-                            <option value="biweekly">Toutes les 2 semaines</option>
-                          </select>
-                        </label>
-                        <label className="field">
-                          <span className="field-label">Jusqu’au (optionnel)</span>
-                          <input
-                            type="date"
-                            className="input"
-                            min={calendarForm.start_date || undefined}
-                            value={calendarForm.recurrence_until || ''}
-                            onChange={(e) =>
-                              setCalendarForm((p) => ({ ...p, recurrence_until: e.target.value }))
-                            }
-                          />
-                        </label>
-                        <label className="field">
-                          <span className="field-label">Ou nb de séances (max 52)</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={52}
-                            disabled={Boolean(calendarForm.recurrence_until)}
-                            className="input font-mono"
-                            value={calendarForm.recurrence_count ?? 10}
-                            onChange={(e) =>
-                              setCalendarForm((p) => ({ ...p, recurrence_count: e.target.value }))
-                            }
-                          />
-                        </label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div className="grid grid-3" style={{ gap: 10 }}>
+                          <label className="field">
+                            <span className="field-label">Fréquence</span>
+                            <select
+                              className="select"
+                              value={calendarForm.recurrence_frequency || 'weekly'}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, recurrence_frequency: e.target.value }))
+                              }
+                            >
+                              <option value="weekly">Toutes les semaines</option>
+                              <option value="biweekly">Toutes les 2 semaines</option>
+                            </select>
+                          </label>
+                          <label className="field">
+                            <span className="field-label">Jusqu’au (optionnel)</span>
+                            <input
+                              type="date"
+                              className="input"
+                              min={calendarForm.start_date || undefined}
+                              value={calendarForm.recurrence_until || ''}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, recurrence_until: e.target.value }))
+                              }
+                            />
+                          </label>
+                          <label className="field">
+                            <span className="field-label">Ou nb de séances (max 52)</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={52}
+                              disabled={Boolean(calendarForm.recurrence_until)}
+                              className="input font-mono"
+                              value={calendarForm.recurrence_count ?? 10}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, recurrence_count: e.target.value }))
+                              }
+                            />
+                          </label>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            paddingTop: 6,
+                            borderTop: '1px dashed var(--border-light)',
+                          }}
+                        >
+                          <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
+                            <input
+                              type="checkbox"
+                              checked={calendarForm.skip_holidays !== false}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, skip_holidays: e.target.checked }))
+                              }
+                            />
+                            <span>Exclure les vacances scolaires</span>
+                          </label>
+                          {calendarForm.skip_holidays !== false && (
+                            <select
+                              className="select"
+                              style={{ maxWidth: 260 }}
+                              value={calendarForm.holiday_zone || 'C'}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, holiday_zone: e.target.value }))
+                              }
+                            >
+                              {Object.entries(SCHOOL_HOLIDAY_ZONES).map(([zoneKey, zoneMeta]) => (
+                                <option key={zoneKey} value={zoneKey}>
+                                  {zoneMeta.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+
+                        {calendarForm.start_date && (() => {
+                          const preview = generateRecurringDates({
+                            startDate: calendarForm.start_date,
+                            frequency: calendarForm.recurrence_frequency || 'weekly',
+                            recurrenceUntil: calendarForm.recurrence_until || '',
+                            recurrenceCount: calendarForm.recurrence_count ?? 10,
+                            skipHolidays: calendarForm.skip_holidays !== false,
+                            holidayZone: calendarForm.holiday_zone || 'C',
+                          });
+                          return (
+                            <div className="font-mono text-muted-light" style={{ fontSize: '0.74rem' }}>
+                              Aperçu : <strong>{preview.dates.length}</strong> séance(s) créée(s)
+                              {preview.skipped.length > 0
+                                ? ` · ${preview.skipped.length} date(s) ignorée(s) (vacances Zone ${calendarForm.holiday_zone || 'C'})`
+                                : ''}
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>
@@ -7120,25 +7188,47 @@ export default function AdminCockpit() {
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
-                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
+                      {calendarForm.event_type !== 'cours' ? (
+                        <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={calendarForm.is_public}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({ ...p, is_public: e.target.checked }))
+                            }
+                          />
+                          <span>
+                            {calendarForm.event_type === 'sortie'
+                              ? 'Afficher sur le site public (info uniquement)'
+                              : 'Visible sur le site public'}
+                          </span>
+                        </label>
+                      ) : (
+                        <div className="text-muted-light" style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center' }}>
+                          Cours : réservé aux membres (non public)
+                        </div>
+                      )}
+                      <label
+                        className="flex-row"
+                        style={{
+                          gap: 8,
+                          cursor: calendarForm.event_type === 'cours' ? 'not-allowed' : 'pointer',
+                          fontSize: '0.84rem',
+                        }}
+                      >
                         <input
                           type="checkbox"
-                          checked={calendarForm.is_public}
-                          onChange={(e) =>
-                            setCalendarForm((p) => ({ ...p, is_public: e.target.checked }))
-                          }
-                        />
-                        <span>Visible sur le site public</span>
-                      </label>
-                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
-                        <input
-                          type="checkbox"
-                          checked={calendarForm.enable_attendance}
+                          disabled={calendarForm.event_type === 'cours'}
+                          checked={calendarForm.event_type === 'cours' ? true : calendarForm.enable_attendance}
                           onChange={(e) =>
                             setCalendarForm((p) => ({ ...p, enable_attendance: e.target.checked }))
                           }
                         />
-                        <span>Feuille d’appel / émargement</span>
+                        <span>
+                          {calendarForm.event_type === 'cours'
+                            ? 'Feuille d’appel (obligatoire)'
+                            : 'Feuille d’appel le jour J'}
+                        </span>
                       </label>
                       <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
                         <input
@@ -7159,44 +7249,57 @@ export default function AdminCockpit() {
                               setCalendarForm((p) => ({ ...p, notify_email: e.target.checked }))
                             }
                           />
-                          <span>Notifier par e-mail</span>
+                          <span>
+                            {calendarForm.event_type === 'evenement_special'
+                              ? 'Envoyer une convocation / invitation par e-mail'
+                              : 'Notifier par e-mail'}
+                          </span>
                         </label>
                       )}
                     </div>
 
-                    <div className="grid grid-2" style={{ gap: 10 }}>
-                      <label className="field">
-                        <span className="field-label">Inscription &amp; Tarif</span>
-                        <select
-                          className="select"
-                          value={calendarForm.registration_mode}
-                          onChange={(e) =>
-                            setCalendarForm((p) => ({ ...p, registration_mode: e.target.value }))
-                          }
-                        >
-                          <option value="none">Sans inscription (créneau / libre)</option>
-                          <option value="rsvp">Inscription gratuite (RSVP)</option>
-                          <option value="ticket">Billetterie QR &amp; Tarif</option>
-                        </select>
-                      </label>
-                      {calendarForm.registration_mode !== 'none' && (
+                    {calendarForm.event_type !== 'cours' && (
+                      <div className="grid grid-2" style={{ gap: 10 }}>
                         <label className="field">
-                          <span className="field-label">Capacité max</span>
-                          <input
-                            type="number"
-                            min={1}
-                            className="input font-mono"
-                            value={calendarForm.capacity}
+                          <span className="field-label">Inscription &amp; Tarif</span>
+                          <select
+                            className="select"
+                            value={calendarForm.registration_mode}
                             onChange={(e) =>
-                              setCalendarForm((p) => ({ ...p, capacity: e.target.value }))
+                              setCalendarForm((p) => ({ ...p, registration_mode: e.target.value }))
                             }
-                          />
+                          >
+                            <option value="none">Sans inscription (information libre)</option>
+                            <option value="rsvp">Inscription gratuite (RSVP)</option>
+                            <option value="ticket">
+                              {calendarForm.event_type === 'sortie'
+                                ? 'Participation payante (membres uniquement)'
+                                : 'Billetterie QR & Tarif'}
+                            </option>
+                          </select>
                         </label>
-                      )}
-                    </div>
+                        {calendarForm.registration_mode !== 'none' && (
+                          <label className="field">
+                            <span className="field-label">Capacité max</span>
+                            <input
+                              type="number"
+                              min={1}
+                              className="input font-mono"
+                              value={calendarForm.capacity}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, capacity: e.target.value }))
+                              }
+                            />
+                          </label>
+                        )}
+                      </div>
+                    )}
 
-                    {calendarForm.registration_mode === 'ticket' && (
-                      <div className="grid grid-3" style={{ gap: 10 }}>
+                    {calendarForm.event_type !== 'cours' && calendarForm.registration_mode === 'ticket' && (
+                      <div
+                        className={`grid ${calendarForm.event_type === 'sortie' ? 'grid-2' : 'grid-3'}`}
+                        style={{ gap: 10 }}
+                      >
                         <label className="field">
                           <span className="field-label">Tarif adhérent (€)</span>
                           <input
@@ -7210,19 +7313,21 @@ export default function AdminCockpit() {
                             }
                           />
                         </label>
-                        <label className="field">
-                          <span className="field-label">Tarif non-adhérent (€)</span>
-                          <input
-                            type="number"
-                            min={0}
-                            step="0.5"
-                            className="input font-mono"
-                            value={calendarForm.price_non_member_eur}
-                            onChange={(e) =>
-                              setCalendarForm((p) => ({ ...p, price_non_member_eur: e.target.value }))
-                            }
-                          />
-                        </label>
+                        {calendarForm.event_type !== 'sortie' && (
+                          <label className="field">
+                            <span className="field-label">Tarif public / non-adhérent (€)</span>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.5"
+                              className="input font-mono"
+                              value={calendarForm.price_non_member_eur}
+                              onChange={(e) =>
+                                setCalendarForm((p) => ({ ...p, price_non_member_eur: e.target.value }))
+                              }
+                            />
+                          </label>
+                        )}
                         <label className="field">
                           <span className="field-label">Remise famille (%)</span>
                           <input

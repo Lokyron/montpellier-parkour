@@ -366,20 +366,27 @@ function ensureSchemaMigrations(db) {
     }
   }
 
-  // Widen events.event_type CHECK constraint on existing databases if needed
+  // Normalize legacy event_type values and tighten CHECK constraint on existing databases
   const eventsTable = db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'")
     .get();
-  if (eventsTable?.sql && !eventsTable.sql.includes("'cours'")) {
+  if (
+    eventsTable?.sql &&
+    (!eventsTable.sql.includes("'cours'") || eventsTable.sql.includes("'interclub'"))
+  ) {
     db.pragma('foreign_keys = OFF');
     try {
       db.transaction(() => {
         db.exec(`
+          UPDATE events
+          SET event_type = 'evenement_special'
+          WHERE event_type IN ('interclub', 'voyage', 'ag', 'autre');
+
           CREATE TABLE events_migrated (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             slug TEXT NOT NULL UNIQUE,
             title TEXT NOT NULL,
-            event_type TEXT NOT NULL CHECK(event_type IN ('cours','sortie','stage','evenement_special','interclub','voyage','ag','autre')),
+            event_type TEXT NOT NULL CHECK(event_type IN ('cours','sortie','stage','evenement_special')),
             description TEXT,
             start_date TEXT NOT NULL,
             end_date TEXT,
@@ -400,6 +407,7 @@ function ensureSchemaMigrations(db) {
             active INTEGER NOT NULL DEFAULT 1,
             image_url TEXT,
             target_group_ids_json TEXT,
+            series_id TEXT,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
           );
           INSERT INTO events_migrated (
@@ -407,14 +415,14 @@ function ensureSchemaMigrations(db) {
             location, location_type, is_public, registration_mode, enable_attendance, group_id,
             linked_session_id, capacity, price_member_cents, price_non_member_cents,
             family_discount_percent, requires_authorization, active, image_url,
-            target_group_ids_json, created_at
+            target_group_ids_json, series_id, created_at
           )
           SELECT
             id, slug, title, event_type, description, start_date, end_date, start_time, end_time,
             location, location_type, is_public, registration_mode, enable_attendance, group_id,
             linked_session_id, capacity, price_member_cents, price_non_member_cents,
             family_discount_percent, requires_authorization, active, image_url,
-            target_group_ids_json, created_at
+            target_group_ids_json, series_id, created_at
           FROM events;
           DROP TABLE events;
           ALTER TABLE events_migrated RENAME TO events;

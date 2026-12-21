@@ -1896,7 +1896,7 @@ test('Event group targeting, member feed (/api/planning/sessions?mine=1) & legac
   const evMatchedRes = await admin.request('POST', '/api/admin/events', {
     body: {
       title: 'Session Spéciale 15+ Débutant',
-      event_type: 'autre',
+      event_type: 'evenement_special',
       start_date: '2027-07-01',
       location: 'Antigone',
       target_group_ids_json: [g15Deb.id],
@@ -1908,7 +1908,7 @@ test('Event group targeting, member feed (/api/planning/sessions?mine=1) & legac
   const evOtherRes = await admin.request('POST', '/api/admin/events', {
     body: {
       title: 'Session Élite 15+ Avancé',
-      event_type: 'autre',
+      event_type: 'evenement_special',
       start_date: '2027-07-02',
       location: 'Palais Universitaire',
       target_group_ids_json: [g15Av.id],
@@ -1921,7 +1921,7 @@ test('Event group targeting, member feed (/api/planning/sessions?mine=1) & legac
   const evOpenRes = await admin.request('POST', '/api/admin/events', {
     body: {
       title: 'Jam Ouverte à Tous',
-      event_type: 'interclub',
+      event_type: 'evenement_special',
       start_date: '2027-07-03',
       location: 'Esplanade',
     },

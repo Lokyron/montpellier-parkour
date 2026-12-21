@@ -24,20 +24,22 @@ import StripeEmbeddedModal from '../components/StripeEmbeddedModal';
 const CATEGORY_LABELS = {
   all: 'Tous',
   stage: 'Stages',
-  evenement: 'Événements',
-  voyage: 'Voyages AMP',
+  evenement_special: 'Événements spéciaux',
+  sortie: 'Sorties (info)',
 };
 
 const CATEGORY_META = {
   stage: { label: 'Stage', dot: '#0284C7', bg: '#E0F2FE', color: '#0369A1' },
-  evenement: { label: 'Événement', dot: '#EA580C', bg: '#FFEDD5', color: '#C2410C' },
-  voyage: { label: 'Voyage AMP', dot: '#059669', bg: '#D1FAE5', color: '#047857' },
+  evenement_special: { label: 'Événement spécial', dot: '#9333EA', bg: '#F3E8FF', color: '#7E22CE' },
+  sortie: { label: 'Sortie (info membres)', dot: '#059669', bg: '#D1FAE5', color: '#047857' },
 };
 
 function getEventTypeKey(ev) {
   const raw = String(ev?.event_type || ev?.category || 'stage').toLowerCase();
-  if (raw.includes('voyage')) return 'voyage';
-  if (raw.includes('evenement') || raw.includes('événement') || raw.includes('jam')) return 'evenement';
+  if (raw === 'sortie') return 'sortie';
+  if (raw === 'evenement_special' || raw.includes('evenement') || raw.includes('événement') || raw.includes('voyage') || raw === 'ag' || raw === 'interclub') {
+    return 'evenement_special';
+  }
   return 'stage';
 }
 
@@ -160,7 +162,7 @@ export default function Stages() {
   const filteredEvents = useMemo(() => {
     return filter === 'all'
       ? sortedEvents
-      : sortedEvents.filter((e) => (e.event_type || e.category || 'stage') === filter);
+      : sortedEvents.filter((e) => getEventTypeKey(e) === filter);
   }, [sortedEvents, filter]);
 
   const eventsByDate = useMemo(() => {
@@ -725,35 +727,60 @@ export default function Stages() {
                 </p>
               )}
 
-              <div
-                className="grid grid-2 mt-3"
-                style={{
-                  gap: 10,
-                  padding: 12,
-                  background: 'var(--bg-offwhite)',
-                  border: '1px solid var(--border-light)',
-                  borderRadius: 10,
-                }}
-              >
-                <div>
-                  <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
-                    TARIF ADHÉRENT
+              {selectedEvent.event_type !== 'sortie' && selectedEvent.registration_mode === 'ticket' && (
+                <div
+                  className="grid grid-2 mt-3"
+                  style={{
+                    gap: 10,
+                    padding: 12,
+                    background: 'var(--bg-offwhite)',
+                    border: '1px solid var(--border-light)',
+                    borderRadius: 10,
+                  }}
+                >
+                  <div>
+                    <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
+                      TARIF ADHÉRENT
+                    </div>
+                    <div className="font-mono text-accent-light" style={{ fontWeight: 700, fontSize: '1.1rem' }}>
+                      {memberPrice === 0 ? 'Gratuit' : `${memberPrice} €`}
+                    </div>
                   </div>
-                  <div className="font-mono text-accent-light" style={{ fontWeight: 700, fontSize: '1.1rem' }}>
-                    {memberPrice === 0 ? 'Gratuit' : `${memberPrice} €`}
+                  <div>
+                    <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
+                      TARIF NON-ADHÉRENT
+                    </div>
+                    <div className="font-mono" style={{ fontWeight: 700, fontSize: '1.1rem' }}>
+                      {nonMemberPrice === 0 ? 'Gratuit' : `${nonMemberPrice} €`}
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
-                    TARIF NON-ADHÉRENT
-                  </div>
-                  <div className="font-mono" style={{ fontWeight: 700, fontSize: '1.1rem' }}>
-                    {nonMemberPrice === 0 ? 'Gratuit' : `${nonMemberPrice} €`}
-                  </div>
-                </div>
-              </div>
+              )}
 
-              {demoPayment ? (
+              {selectedEvent.event_type === 'sortie' ? (
+                <div className="mt-3" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="alert alert-info">
+                    <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                    <div>
+                      <strong>Sortie réservée aux membres :</strong> cet affichage est purement
+                      informatif. Les inscriptions (si activées) se font directement depuis votre Espace Membre.
+                    </div>
+                  </div>
+                  <Link to="/espace-membre" className="btn btn-primary">
+                    <span>Accéder à mon Espace Membre</span>
+                    <ArrowRight size={15} />
+                  </Link>
+                </div>
+              ) : selectedEvent.registration_mode === 'none' ? (
+                <div className="mt-3">
+                  <div className="alert alert-info">
+                    <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                    <span>
+                      <strong>Entrée libre :</strong> aucune inscription n’est requise pour cet événement.
+                    </span>
+                  </div>
+                </div>
+              ) : demoPayment ? (
                 <div className="mt-3">
                   <div className="alert alert-info mb-3">
                     <AlertCircle size={18} style={{ flexShrink: 0 }} />

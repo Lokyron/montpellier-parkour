@@ -450,7 +450,7 @@ export function seedDatabase() {
       {
         slug: 'sortie-inter-clubs',
         title: 'Sortie Inter-clubs Grand Sud',
-        event_type: 'interclub',
+        event_type: 'evenement_special',
         description:
           'Journée de rassemblement avec les associations de Parkour de Toulouse, Nîmes et Marseille sur les meilleurs spots de Montpellier.',
         image_url: '/assets/official/activite-demo.jpg',
@@ -466,7 +466,7 @@ export function seedDatabase() {
       {
         slug: 'voyage-amp',
         title: 'Voyage AMP - Lisses & Évry (Berceau du Parkour)',
-        event_type: 'voyage',
+        event_type: 'evenement_special',
         description:
           'Week-end associatif exceptionnel sur les spots historiques du Parkour français. Transport, hébergement et encadrement inclus.',
         image_url: '/assets/official/parkour-histoire.jpg',
@@ -482,7 +482,7 @@ export function seedDatabase() {
       {
         slug: 'assemblee-generale-amp',
         title: 'Assemblée Générale Annuelle AMP',
-        event_type: 'ag',
+        event_type: 'evenement_special',
         description:
           'Bilan moral et financier de l’association, projets de la saison et verre de l’amitié ouvert à tous les adhérents et parents.',
         image_url: '/assets/official/groupe-amp.jpg',
