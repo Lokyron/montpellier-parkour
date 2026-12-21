@@ -814,15 +814,12 @@ export default function Layout({ children }) {
             <div>
               <div className="brand-mark">
                 <img
-                  src="/assets/official/drive/visuel-face.png"
+                  src="/assets/official/drive/visuel-face-n-modified.png"
                   alt="Logo Association Montpellier Parkour"
                   style={{
-                    width: 48,
-                    height: 48,
+                    width: 52,
+                    height: 44,
                     objectFit: 'contain',
-                    backgroundColor: '#FFFFFF',
-                    borderRadius: '50%',
-                    padding: 4,
                   }}
                 />
                 <span>Montpellier Parkour</span>
