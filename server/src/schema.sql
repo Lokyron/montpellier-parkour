@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS events (
   active INTEGER NOT NULL DEFAULT 1,
   image_url TEXT,
   target_group_ids_json TEXT,
+  series_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

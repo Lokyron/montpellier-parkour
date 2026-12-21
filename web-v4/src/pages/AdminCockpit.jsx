@@ -361,9 +361,11 @@ export default function AdminCockpit() {
   const [upcomingModalClosing, setUpcomingModalClosing] = useState(false);
   const [selectedUpcomingId, setSelectedUpcomingId] = useState(null);
   const [calendarModalTab, setCalendarModalTab] = useState('settings'); // 'settings' | 'attendance' | 'registrations' | 'chat'
+  const [calendarEditScope, setCalendarEditScope] = useState('single'); // 'single' | 'following' | 'all'
   const [calendarSaving, setCalendarSaving] = useState(false);
   const [calendarForm, setCalendarForm] = useState({
     id: null,
+    series_id: null,
     linked_session_id: null,
     event_type: 'cours',
     title: '',
@@ -1298,12 +1300,15 @@ export default function AdminCockpit() {
       recurrence_frequency: 'weekly',
       recurrence_until: '',
       recurrence_count: 10,
+      series_id: null,
       image_url: '/assets/official/activite-demo.jpg',
       registrations_count: 0,
       present_count: 0,
       absent_count: 0,
       excused_count: 0,
     });
+    setCalendarEditScope('single');
+    setCalendarEditScope('single');
     setAttendanceModal(null);
     setAttendanceDraft({});
     setCheckinCode('');
@@ -1317,6 +1322,7 @@ export default function AdminCockpit() {
     const targetIds = Array.isArray(item.target_group_ids) ? item.target_group_ids : [];
     setCalendarForm({
       id: item.id,
+      series_id: item.series_id || null,
       linked_session_id: item.linked_session_id || null,
       event_type: item.event_type || 'stage',
       title: item.title || '',
@@ -1344,6 +1350,7 @@ export default function AdminCockpit() {
       absent_count: Number(item.absent_count || 0),
       excused_count: Number(item.excused_count || 0),
     });
+    setCalendarEditScope('single');
     setAttendanceModal(null);
     setAttendanceDraft({});
     setCheckinCode('');
@@ -1429,8 +1436,18 @@ export default function AdminCockpit() {
       };
 
       if (calendarForm.id) {
-        await api.put(`/api/admin/calendar/${calendarForm.id}`, payload);
-        setFeedback({ type: 'success', text: 'Événement mis à jour.' });
+        const res = await api.put(`/api/admin/calendar/${calendarForm.id}`, {
+          ...payload,
+          edit_scope: calendarForm.series_id ? calendarEditScope : 'single',
+        });
+        const updatedCount = res?.updatedCount || 1;
+        setFeedback({
+          type: 'success',
+          text:
+            updatedCount > 1
+              ? `${updatedCount} créneaux de la série mis à jour.`
+              : 'Événement mis à jour.',
+        });
       } else {
         const res = await api.post('/api/admin/calendar', payload);
         const count = res?.createdCount || 1;
@@ -1450,10 +1467,18 @@ export default function AdminCockpit() {
 
   const handleDeleteCalendarItem = async (id) => {
     try {
-      await api.del(`/api/admin/calendar/${id}`);
+      const scope = calendarForm.series_id ? calendarEditScope : 'single';
+      const res = await api.del(`/api/admin/calendar/${id}?scope=${encodeURIComponent(scope)}`);
       setCalendarModalOpen(false);
       setAttendanceModal(null);
-      setFeedback({ type: 'success', text: 'Événement supprimé.' });
+      const deletedCount = res?.deletedCount || 1;
+      setFeedback({
+        type: 'success',
+        text:
+          deletedCount > 1
+            ? `${deletedCount} créneaux déplacés dans la corbeille.`
+            : 'Événement supprimé.',
+      });
       await loadTabData('calendar');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
@@ -6777,6 +6802,59 @@ export default function AdminCockpit() {
                   </label>
                 </div>
 
+                {calendarForm.id && calendarForm.series_id && (
+                  <div
+                    className="card card-offwhite"
+                    style={{
+                      padding: '10px 12px',
+                      borderLeft: '3px solid var(--accent)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div className="font-mono" style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent)' }}>
+                      COURS RÉCURRENT — PORTÉE DE L’ACTION (MODIFIER / SUPPRIMER)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      {[
+                        { value: 'single', label: 'Ce créneau uniquement' },
+                        { value: 'following', label: 'Ce créneau et les suivants' },
+                        { value: 'all', label: 'Tous les créneaux' },
+                      ].map((opt) => (
+                        <label
+                          key={opt.value}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '5px 10px',
+                            borderRadius: 'var(--radius)',
+                            border:
+                              calendarEditScope === opt.value
+                                ? '1px solid var(--accent)'
+                                : '1px solid var(--border-light)',
+                            backgroundColor:
+                              calendarEditScope === opt.value ? 'rgba(0, 148, 255, 0.08)' : '#fff',
+                            fontSize: '0.82rem',
+                            fontWeight: calendarEditScope === opt.value ? 600 : 400,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name="calendarEditScope"
+                            value={opt.value}
+                            checked={calendarEditScope === opt.value}
+                            onChange={() => setCalendarEditScope(opt.value)}
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-4" style={{ gap: 10 }}>
                   <label className="field">
                     <span className="field-label">Date début</span>
@@ -6858,33 +6936,20 @@ export default function AdminCockpit() {
                   </label>
                 </div>
 
-                <label className="field">
-                  <span className="field-label">Description / Consignes</span>
-                  <textarea
-                    rows={2}
-                    className="textarea"
-                    placeholder="Infos pratiques, matériel, consignes coach..."
-                    value={calendarForm.description}
-                    onChange={(e) =>
-                      setCalendarForm((p) => ({ ...p, description: e.target.value }))
-                    }
-                  />
-                </label>
-
                 <div className="field">
                   <span className="field-label">Groupes ciblés</span>
                   <div
                     style={{
                       display: 'flex',
                       flexWrap: 'wrap',
-                      gap: 10,
-                      padding: 10,
+                      gap: 8,
+                      padding: '8px 10px',
                       border: '1px solid var(--border-light)',
                       borderRadius: 'var(--radius)',
                       backgroundColor: 'var(--bg-offwhite)',
                     }}
                   >
-                    <label className="flex-row" style={{ gap: 6, cursor: 'pointer', fontSize: '0.84rem' }}>
+                    <label className="flex-row" style={{ gap: 6, cursor: 'pointer', fontSize: '0.83rem' }}>
                       <input
                         type="checkbox"
                         checked={calendarForm.target_group_ids.length === 0}
@@ -6893,7 +6958,7 @@ export default function AdminCockpit() {
                         }
                       />
                       <span>
-                        <strong>Tous les groupes</strong>
+                        <strong>Tous</strong>
                       </span>
                     </label>
                     {courseGroups.map((g) => {
@@ -6902,7 +6967,7 @@ export default function AdminCockpit() {
                         <label
                           key={g.id}
                           className="flex-row"
-                          style={{ gap: 6, cursor: 'pointer', fontSize: '0.84rem' }}
+                          style={{ gap: 6, cursor: 'pointer', fontSize: '0.83rem' }}
                         >
                           <input
                             type="checkbox"
@@ -6927,231 +6992,257 @@ export default function AdminCockpit() {
                   </div>
                 </div>
 
-                {/* Options paramétrables */}
-                <div
-                  className="card card-offwhite"
-                  style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
-                >
-                  <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
-                    OPTIONS PARAMÉTRABLES
-                  </div>
-
-                  <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={calendarForm.is_public}
-                      onChange={(e) =>
-                        setCalendarForm((p) => ({ ...p, is_public: e.target.checked }))
-                      }
-                    />
-                    <span>Visible sur le site public (Stages &amp; Événements)</span>
-                  </label>
-
-                  <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={calendarForm.enable_attendance}
-                      onChange={(e) =>
-                        setCalendarForm((p) => ({ ...p, enable_attendance: e.target.checked }))
-                      }
-                    />
-                    <span>Activer la feuille d’appel / émargement</span>
-                  </label>
-
-                  <div className="grid grid-2" style={{ gap: 10 }}>
-                    <label className="field">
-                      <span className="field-label">Inscription &amp; Tarif</span>
-                      <select
-                        className="select"
-                        value={calendarForm.registration_mode}
-                        onChange={(e) =>
-                          setCalendarForm((p) => ({ ...p, registration_mode: e.target.value }))
-                        }
-                      >
-                        <option value="none">Sans inscription (créneau / libre)</option>
-                        <option value="rsvp">Inscription gratuite (RSVP)</option>
-                        <option value="ticket">Billetterie QR &amp; Tarif</option>
-                      </select>
-                    </label>
-                    {calendarForm.registration_mode !== 'none' && (
-                      <label className="field">
-                        <span className="field-label">Capacité max</span>
-                        <input
-                          type="number"
-                          min={1}
-                          className="input font-mono"
-                          value={calendarForm.capacity}
-                          onChange={(e) =>
-                            setCalendarForm((p) => ({ ...p, capacity: e.target.value }))
-                          }
-                        />
-                      </label>
-                    )}
-                  </div>
-
-                  {calendarForm.registration_mode === 'ticket' && (
-                    <div className="grid grid-3" style={{ gap: 10 }}>
-                      <label className="field">
-                        <span className="field-label">Tarif adhérent (€)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.5"
-                          className="input font-mono"
-                          value={calendarForm.price_member_eur}
-                          onChange={(e) =>
-                            setCalendarForm((p) => ({ ...p, price_member_eur: e.target.value }))
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span className="field-label">Tarif non-adhérent (€)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.5"
-                          className="input font-mono"
-                          value={calendarForm.price_non_member_eur}
-                          onChange={(e) =>
-                            setCalendarForm((p) => ({ ...p, price_non_member_eur: e.target.value }))
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span className="field-label">Remise famille (%)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          className="input font-mono"
-                          value={calendarForm.family_discount_percent}
-                          onChange={(e) =>
-                            setCalendarForm((p) => ({
-                              ...p,
-                              family_discount_percent: e.target.value,
-                            }))
-                          }
-                        />
-                      </label>
-                    </div>
-                  )}
-
-                  {!calendarForm.id && calendarForm.event_type === 'cours' && (
-                    <div
-                      className="card card-light"
-                      style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
-                    >
-                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
-                        <input
-                          type="checkbox"
-                          checked={Boolean(calendarForm.is_recurring)}
-                          onChange={(e) =>
-                            setCalendarForm((p) => ({ ...p, is_recurring: e.target.checked }))
-                          }
-                        />
-                        <span>
-                          <strong>Cours récurrent</strong> (répéter automatiquement chaque semaine)
-                        </span>
-                      </label>
-                      {calendarForm.is_recurring && (
-                        <div className="grid grid-3" style={{ gap: 10 }}>
-                          <label className="field">
-                            <span className="field-label">Fréquence</span>
-                            <select
-                              className="select"
-                              value={calendarForm.recurrence_frequency || 'weekly'}
-                              onChange={(e) =>
-                                setCalendarForm((p) => ({ ...p, recurrence_frequency: e.target.value }))
-                              }
-                            >
-                              <option value="weekly">Toutes les semaines</option>
-                              <option value="biweekly">Toutes les 2 semaines</option>
-                            </select>
-                          </label>
-                          <label className="field">
-                            <span className="field-label">Jusqu’au (optionnel)</span>
-                            <input
-                              type="date"
-                              className="input"
-                              min={calendarForm.start_date || undefined}
-                              value={calendarForm.recurrence_until || ''}
-                              onChange={(e) =>
-                                setCalendarForm((p) => ({ ...p, recurrence_until: e.target.value }))
-                              }
-                            />
-                          </label>
-                          <label className="field">
-                            <span className="field-label">Ou nb de séances (max 52)</span>
-                            <input
-                              type="number"
-                              min={1}
-                              max={52}
-                              disabled={Boolean(calendarForm.recurrence_until)}
-                              className="input font-mono"
-                              value={calendarForm.recurrence_count ?? 10}
-                              onChange={(e) =>
-                                setCalendarForm((p) => ({ ...p, recurrence_count: e.target.value }))
-                              }
-                            />
-                          </label>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {!calendarForm.id && (
-                    <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}>
+                {!calendarForm.id && calendarForm.event_type === 'cours' && (
+                  <div
+                    className="card card-offwhite"
+                    style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}
+                  >
+                    <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.86rem' }}>
                       <input
                         type="checkbox"
-                        checked={calendarForm.notify_email}
+                        checked={Boolean(calendarForm.is_recurring)}
                         onChange={(e) =>
-                          setCalendarForm((p) => ({ ...p, notify_email: e.target.checked }))
+                          setCalendarForm((p) => ({ ...p, is_recurring: e.target.checked }))
                         }
                       />
-                      <span>Envoyer une invitation par e-mail aux membres ciblés</span>
+                      <span>
+                        <strong>Répéter ce cours</strong> (créer une série récurrente)
+                      </span>
                     </label>
-                  )}
-                  <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.86rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(calendarForm.requires_authorization)}
-                      onChange={(e) =>
-                        setCalendarForm((p) => ({ ...p, requires_authorization: e.target.checked }))
-                      }
-                    />
-                    <span>Autorisation parentale requise (pour les mineurs)</span>
-                  </label>
-                </div>
-
-                <div className="field">
-                  <span className="field-label">Visuel de l’événement</span>
-                  <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                    <select
-                      className="select"
-                      style={{ maxWidth: 260 }}
-                      value={OFFICIAL_EVENT_PHOTOS.some((o) => o.url === calendarForm.image_url) ? calendarForm.image_url : ''}
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          setCalendarForm((p) => ({ ...p, image_url: e.target.value }));
-                        }
-                      }}
-                    >
-                      <option value="">-- Photo officielle --</option>
-                      {OFFICIAL_EVENT_PHOTOS.map((opt) => (
-                        <option key={opt.url} value={opt.url}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      className="input font-mono"
-                      style={{ flex: 1, minWidth: 180 }}
-                      placeholder="/assets/official/... ou URL"
-                      value={calendarForm.image_url || ''}
-                      onChange={(e) => setCalendarForm((p) => ({ ...p, image_url: e.target.value }))}
-                    />
+                    {calendarForm.is_recurring && (
+                      <div className="grid grid-3" style={{ gap: 10 }}>
+                        <label className="field">
+                          <span className="field-label">Fréquence</span>
+                          <select
+                            className="select"
+                            value={calendarForm.recurrence_frequency || 'weekly'}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({ ...p, recurrence_frequency: e.target.value }))
+                            }
+                          >
+                            <option value="weekly">Toutes les semaines</option>
+                            <option value="biweekly">Toutes les 2 semaines</option>
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Jusqu’au (optionnel)</span>
+                          <input
+                            type="date"
+                            className="input"
+                            min={calendarForm.start_date || undefined}
+                            value={calendarForm.recurrence_until || ''}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({ ...p, recurrence_until: e.target.value }))
+                            }
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Ou nb de séances (max 52)</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={52}
+                            disabled={Boolean(calendarForm.recurrence_until)}
+                            className="input font-mono"
+                            value={calendarForm.recurrence_count ?? 10}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({ ...p, recurrence_count: e.target.value }))
+                            }
+                          />
+                        </label>
+                      </div>
+                    )}
                   </div>
-                </div>
+                )}
+
+                <details className="card card-offwhite" style={{ padding: '10px 12px' }}>
+                  <summary
+                    className="font-mono"
+                    style={{
+                      cursor: 'pointer',
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      color: 'var(--text-dark)',
+                      userSelect: 'none',
+                    }}
+                  >
+                    OPTIONS AVANCÉES ({calendarForm.is_public ? 'Public' : 'Interne'} ·{' '}
+                    {calendarForm.registration_mode === 'ticket'
+                      ? 'Billetterie'
+                      : calendarForm.registration_mode === 'rsvp'
+                        ? 'RSVP'
+                        : 'Libre'}
+                    {calendarForm.enable_attendance ? ' · Appel' : ''})
+                  </summary>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
+                    <label className="field">
+                      <span className="field-label">Description / Consignes</span>
+                      <textarea
+                        rows={2}
+                        className="textarea"
+                        placeholder="Infos pratiques, matériel, consignes coach..."
+                        value={calendarForm.description}
+                        onChange={(e) =>
+                          setCalendarForm((p) => ({ ...p, description: e.target.value }))
+                        }
+                      />
+                    </label>
+
+                    <div className="field">
+                      <span className="field-label">Visuel de l’événement</span>
+                      <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        <select
+                          className="select"
+                          style={{ maxWidth: 240 }}
+                          value={OFFICIAL_EVENT_PHOTOS.some((o) => o.url === calendarForm.image_url) ? calendarForm.image_url : ''}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setCalendarForm((p) => ({ ...p, image_url: e.target.value }));
+                            }
+                          }}
+                        >
+                          <option value="">-- Photo officielle --</option>
+                          {OFFICIAL_EVENT_PHOTOS.map((opt) => (
+                            <option key={opt.url} value={opt.url}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="input font-mono"
+                          style={{ flex: 1, minWidth: 160 }}
+                          placeholder="/assets/official/... ou URL"
+                          value={calendarForm.image_url || ''}
+                          onChange={(e) => setCalendarForm((p) => ({ ...p, image_url: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={calendarForm.is_public}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({ ...p, is_public: e.target.checked }))
+                          }
+                        />
+                        <span>Visible sur le site public</span>
+                      </label>
+                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={calendarForm.enable_attendance}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({ ...p, enable_attendance: e.target.checked }))
+                          }
+                        />
+                        <span>Feuille d’appel / émargement</span>
+                      </label>
+                      <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(calendarForm.requires_authorization)}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({ ...p, requires_authorization: e.target.checked }))
+                          }
+                        />
+                        <span>Autorisation parentale (mineurs)</span>
+                      </label>
+                      {!calendarForm.id && (
+                        <label className="flex-row" style={{ gap: 8, cursor: 'pointer', fontSize: '0.84rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={calendarForm.notify_email}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({ ...p, notify_email: e.target.checked }))
+                            }
+                          />
+                          <span>Notifier par e-mail</span>
+                        </label>
+                      )}
+                    </div>
+
+                    <div className="grid grid-2" style={{ gap: 10 }}>
+                      <label className="field">
+                        <span className="field-label">Inscription &amp; Tarif</span>
+                        <select
+                          className="select"
+                          value={calendarForm.registration_mode}
+                          onChange={(e) =>
+                            setCalendarForm((p) => ({ ...p, registration_mode: e.target.value }))
+                          }
+                        >
+                          <option value="none">Sans inscription (créneau / libre)</option>
+                          <option value="rsvp">Inscription gratuite (RSVP)</option>
+                          <option value="ticket">Billetterie QR &amp; Tarif</option>
+                        </select>
+                      </label>
+                      {calendarForm.registration_mode !== 'none' && (
+                        <label className="field">
+                          <span className="field-label">Capacité max</span>
+                          <input
+                            type="number"
+                            min={1}
+                            className="input font-mono"
+                            value={calendarForm.capacity}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({ ...p, capacity: e.target.value }))
+                            }
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    {calendarForm.registration_mode === 'ticket' && (
+                      <div className="grid grid-3" style={{ gap: 10 }}>
+                        <label className="field">
+                          <span className="field-label">Tarif adhérent (€)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.5"
+                            className="input font-mono"
+                            value={calendarForm.price_member_eur}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({ ...p, price_member_eur: e.target.value }))
+                            }
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Tarif non-adhérent (€)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.5"
+                            className="input font-mono"
+                            value={calendarForm.price_non_member_eur}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({ ...p, price_non_member_eur: e.target.value }))
+                            }
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Remise famille (%)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            className="input font-mono"
+                            value={calendarForm.family_discount_percent}
+                            onChange={(e) =>
+                              setCalendarForm((p) => ({
+                                ...p,
+                                family_discount_percent: e.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </details>
 
                 <div className="flex-between mt-2" style={{ gap: 10 }}>
                   {calendarForm.id ? (
@@ -7162,7 +7253,13 @@ export default function AdminCockpit() {
                       style={{ color: 'var(--status-danger)' }}
                     >
                       <Trash2 size={14} />
-                      <span>Supprimer</span>
+                      <span>
+                        {calendarForm.series_id && calendarEditScope === 'all'
+                          ? 'Supprimer la série'
+                          : calendarForm.series_id && calendarEditScope === 'following'
+                            ? 'Supprimer (et suivants)'
+                            : 'Supprimer'}
+                      </span>
                     </button>
                   ) : (
                     <span />

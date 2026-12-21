@@ -1847,6 +1847,10 @@ router.post(
 
     const sessionGroupId = resolveSessionGroupId(db, explicitGroupId, targetGroupIds);
     const storedGroupId = explicitGroupId || (eventType === 'cours' ? sessionGroupId : null);
+    const seriesId =
+      isRecurring && occurrenceDates.length > 1
+        ? `ser_${crypto.randomBytes(6).toString('hex')}`
+        : null;
 
     const createdEventIds = [];
     const tx = db.transaction(() => {
@@ -1887,8 +1891,8 @@ router.post(
                 start_date, end_date, start_time, end_time, location, location_type,
                 is_public, registration_mode, enable_attendance, group_id, linked_session_id,
                 capacity, price_member_cents, price_non_member_cents, family_discount_percent,
-                requires_authorization, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+                requires_authorization, series_id, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
           )
           .run(
             occSlug,
@@ -1912,7 +1916,8 @@ router.post(
             Math.max(0, priceMemberCents),
             Math.max(0, priceNonMemberCents),
             Math.min(100, Math.max(0, familyDiscountPercent)),
-            requiresAuthorization
+            requiresAuthorization,
+            seriesId
           );
         createdEventIds.push(Number(info.lastInsertRowid));
       }
@@ -2110,92 +2115,112 @@ router.put(
         req.body?.active !== undefined ? (parseBooleanFlag(req.body.active) ? 1 : 0) : existing.active,
     };
 
+    const editScope = ['single', 'following', 'all'].includes(req.body?.edit_scope)
+      ? req.body.edit_scope
+      : 'single';
+    const targetOccurrences =
+      existing.series_id && editScope !== 'single'
+        ? editScope === 'following'
+          ? db
+              .prepare('SELECT * FROM events WHERE series_id = ? AND start_date >= ? ORDER BY start_date ASC')
+              .all(existing.series_id, existing.start_date)
+          : db
+              .prepare('SELECT * FROM events WHERE series_id = ? ORDER BY start_date ASC')
+              .all(existing.series_id)
+        : [existing];
+
     const tx = db.transaction(() => {
-      let linkedSessionId = existing.linked_session_id;
       const sessionGroupId = resolveSessionGroupId(db, fields.group_id, nextTargetGroupIds);
 
-      if (linkedSessionId) {
-        const existingSession = db
-          .prepare('SELECT * FROM planning_sessions WHERE id = ?')
-          .get(linkedSessionId);
-        if (existingSession) {
-          db.prepare(
-            `UPDATE planning_sessions
-             SET group_id = ?, title = ?, session_date = ?, start_time = ?, end_time = ?,
-                 location_type = ?, meeting_point = ?, notes = ?
-             WHERE id = ?`
-          ).run(
-            sessionGroupId || existingSession.group_id,
-            fields.title,
-            fields.start_date,
-            fields.start_time || existingSession.start_time || '18:00',
-            fields.end_time || existingSession.end_time || '20:00',
-            fields.location_type,
-            fields.location,
-            fields.description,
-            linkedSessionId
-          );
-        }
-      } else if ((fields.enable_attendance || fields.event_type === 'cours') && sessionGroupId) {
-        const sessionInfo = db
-          .prepare(
-            `INSERT INTO planning_sessions
-               (group_id, title, session_date, start_time, end_time, location_type, meeting_point, notes, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .run(
-            sessionGroupId,
-            fields.title,
-            fields.start_date,
-            fields.start_time || '18:00',
-            fields.end_time || '20:00',
-            fields.location_type,
-            fields.location,
-            fields.description,
-            req.user.id
-          );
-        linkedSessionId = Number(sessionInfo.lastInsertRowid);
-      }
+      for (const occ of targetOccurrences) {
+        const isCurrent = occ.id === eventId;
+        const occStartDate = isCurrent ? fields.start_date : occ.start_date;
+        const occEndDate = isCurrent ? fields.end_date : occ.end_date;
+        let linkedSessionId = occ.linked_session_id;
 
-      db.prepare(
-        `UPDATE events
-         SET title = ?, event_type = ?, description = ?, image_url = ?, target_group_ids_json = ?,
-             start_date = ?, end_date = ?, start_time = ?, end_time = ?, location = ?, location_type = ?,
-             is_public = ?, registration_mode = ?, enable_attendance = ?, group_id = ?, linked_session_id = ?,
-             capacity = ?, price_member_cents = ?, price_non_member_cents = ?,
-             family_discount_percent = ?, requires_authorization = ?, active = ?
-         WHERE id = ?`
-      ).run(
-        fields.title,
-        fields.event_type,
-        fields.description,
-        fields.image_url,
-        fields.target_group_ids_json,
-        fields.start_date,
-        fields.end_date,
-        fields.start_time,
-        fields.end_time,
-        fields.location,
-        fields.location_type,
-        fields.is_public,
-        fields.registration_mode,
-        fields.enable_attendance,
-        fields.group_id,
-        linkedSessionId,
-        fields.capacity,
-        fields.price_member_cents,
-        fields.price_non_member_cents,
-        fields.family_discount_percent,
-        fields.requires_authorization,
-        fields.active,
-        eventId
-      );
+        if (linkedSessionId) {
+          const existingSession = db
+            .prepare('SELECT * FROM planning_sessions WHERE id = ?')
+            .get(linkedSessionId);
+          if (existingSession) {
+            db.prepare(
+              `UPDATE planning_sessions
+               SET group_id = ?, title = ?, session_date = ?, start_time = ?, end_time = ?,
+                   location_type = ?, meeting_point = ?, notes = ?
+               WHERE id = ?`
+            ).run(
+              sessionGroupId || existingSession.group_id,
+              fields.title,
+              occStartDate,
+              fields.start_time || existingSession.start_time || '18:00',
+              fields.end_time || existingSession.end_time || '20:00',
+              fields.location_type,
+              fields.location,
+              fields.description,
+              linkedSessionId
+            );
+          }
+        } else if ((fields.enable_attendance || fields.event_type === 'cours') && sessionGroupId) {
+          const sessionInfo = db
+            .prepare(
+              `INSERT INTO planning_sessions
+                 (group_id, title, session_date, start_time, end_time, location_type, meeting_point, notes, created_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(
+              sessionGroupId,
+              fields.title,
+              occStartDate,
+              fields.start_time || '18:00',
+              fields.end_time || '20:00',
+              fields.location_type,
+              fields.location,
+              fields.description,
+              req.user.id
+            );
+          linkedSessionId = Number(sessionInfo.lastInsertRowid);
+        }
+
+        db.prepare(
+          `UPDATE events
+           SET title = ?, event_type = ?, description = ?, image_url = ?, target_group_ids_json = ?,
+               start_date = ?, end_date = ?, start_time = ?, end_time = ?, location = ?, location_type = ?,
+               is_public = ?, registration_mode = ?, enable_attendance = ?, group_id = ?, linked_session_id = ?,
+               capacity = ?, price_member_cents = ?, price_non_member_cents = ?,
+               family_discount_percent = ?, requires_authorization = ?, active = ?
+           WHERE id = ?`
+        ).run(
+          fields.title,
+          fields.event_type,
+          fields.description,
+          fields.image_url,
+          fields.target_group_ids_json,
+          occStartDate,
+          occEndDate,
+          fields.start_time,
+          fields.end_time,
+          fields.location,
+          fields.location_type,
+          fields.is_public,
+          fields.registration_mode,
+          fields.enable_attendance,
+          fields.group_id,
+          linkedSessionId,
+          fields.capacity,
+          fields.price_member_cents,
+          fields.price_non_member_cents,
+          fields.family_discount_percent,
+          fields.requires_authorization,
+          fields.active,
+          occ.id
+        );
+      }
     });
 
     tx();
 
     const item = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
-    res.json({ item: formatEventRow(item) });
+    res.json({ item: formatEventRow(item), updatedCount: targetOccurrences.length });
   })
 );
 
@@ -2204,6 +2229,9 @@ router.delete(
   requireRole('super_admin', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const eventId = Number(req.params.id);
+    const scope = ['single', 'following', 'all'].includes(req.query?.scope)
+      ? req.query.scope
+      : 'single';
     const db = getDb();
     const existing = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
     if (!existing) {
@@ -2213,28 +2241,37 @@ router.delete(
       throw new AppError(403, 'Un encadrant ne peut supprimer que des créneaux de cours.');
     }
 
-    const linkedSession = existing.linked_session_id
-      ? db.prepare('SELECT * FROM planning_sessions WHERE id = ?').get(existing.linked_session_id)
-      : null;
-
-    moveToTrash(db, {
-      entityType: 'event',
-      entityId: eventId,
-      title: `${existing.title} (${existing.start_date})`,
-      actionType: 'delete',
-      snapshot: { event: existing, session: linkedSession },
-      user: req.user,
-    });
+    const targets =
+      existing.series_id && scope !== 'single'
+        ? scope === 'following'
+          ? db
+              .prepare('SELECT * FROM events WHERE series_id = ? AND start_date >= ?')
+              .all(existing.series_id, existing.start_date)
+          : db.prepare('SELECT * FROM events WHERE series_id = ?').all(existing.series_id)
+        : [existing];
 
     const tx = db.transaction(() => {
-      db.prepare('DELETE FROM events WHERE id = ?').run(eventId);
-      if (existing.linked_session_id) {
-        db.prepare('DELETE FROM planning_sessions WHERE id = ?').run(existing.linked_session_id);
+      for (const occ of targets) {
+        const linkedSession = occ.linked_session_id
+          ? db.prepare('SELECT * FROM planning_sessions WHERE id = ?').get(occ.linked_session_id)
+          : null;
+        moveToTrash(db, {
+          entityType: 'event',
+          entityId: occ.id,
+          title: `${occ.title} (${occ.start_date})`,
+          actionType: 'delete',
+          snapshot: { event: occ, session: linkedSession },
+          user: req.user,
+        });
+        db.prepare('DELETE FROM events WHERE id = ?').run(occ.id);
+        if (occ.linked_session_id) {
+          db.prepare('DELETE FROM planning_sessions WHERE id = ?').run(occ.linked_session_id);
+        }
       }
     });
     tx();
 
-    res.json({ deleted: true, id: eventId });
+    res.json({ deleted: true, id: eventId, deletedCount: targets.length });
   })
 );
 

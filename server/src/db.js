@@ -213,6 +213,10 @@ const TABLE_COLUMN_MIGRATIONS = {
   ],
   events: [
     {
+      name: 'series_id',
+      sql: 'ALTER TABLE events ADD COLUMN series_id TEXT',
+    },
+    {
       name: 'image_url',
       sql: 'ALTER TABLE events ADD COLUMN image_url TEXT',
     },

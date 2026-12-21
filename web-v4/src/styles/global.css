@@ -1474,6 +1474,37 @@ h4,
   pointer-events: none;
 }
 
+.app-sidebar--desktop:not(.is-expanded) .app-sidebar__user-meta,
+.app-sidebar--desktop:not(.is-expanded) .app-sidebar__user-cog,
+.app-sidebar--desktop:not(.is-expanded) .app-sidebar__logout-icon-btn {
+  width: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  flex: 0 0 0;
+}
+
+.app-sidebar--desktop:not(.is-expanded) .app-sidebar__user-card {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0 auto;
+  gap: 0;
+  justify-content: center;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.app-sidebar--desktop:not(.is-expanded) .app-sidebar__user-trigger {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+
 .app-sidebar--desktop.is-expanded .app-sidebar__brand-text,
 .app-sidebar--desktop.is-expanded .app-sidebar__group-label,
 .app-sidebar--desktop.is-expanded .app-sidebar__tab-left > span,
@@ -1489,6 +1520,7 @@ h4,
 
 .app-sidebar--desktop .app-sidebar__user-card {
   padding: 6px;
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s ease, border-radius 0.24s ease;
 }
 
 .app-sidebar__inner {
@@ -1497,6 +1529,7 @@ h4,
   flex-direction: column;
   padding: 20px 14px;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .app-sidebar__brand {
