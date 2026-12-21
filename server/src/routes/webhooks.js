@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
 import { authenticate } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
@@ -11,6 +12,14 @@ import {
 
 export const webhooksRouter = Router();
 export const paymentsRouter = Router();
+
+paymentsRouter.get('/config', (_req, res) => {
+  const { stripePublishableKey } = getConfig();
+  res.json({
+    publishableKey: stripePublishableKey || '',
+    configured: isStripeConfigured(),
+  });
+});
 
 webhooksRouter.post(
   '/stripe',

@@ -41,6 +41,8 @@ export function getConfig() {
     publicUrl: process.env.PUBLIC_URL || 'http://localhost:5173',
     stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
     stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
+    stripePublishableKey:
+      process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || '',
     brevoApiKey: process.env.BREVO_API_KEY || '',
     brevoListId: process.env.BREVO_LIST_ID ? Number(process.env.BREVO_LIST_ID) : null,
     smtpHost: process.env.SMTP_HOST || '',

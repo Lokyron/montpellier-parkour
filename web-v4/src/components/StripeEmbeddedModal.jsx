@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { loadStripe } from '@stripe/stripe-js';
 import { EmbeddedCheckout, EmbeddedCheckoutProvider } from '@stripe/react-stripe-js';
 import { X, Lock, AlertCircle } from 'lucide-react';
 import { api } from '../lib/api';
 
-const publishableKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '';
-const stripePromise = publishableKey ? loadStripe(publishableKey) : null;
+const buildPublishableKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '';
+let cachedStripePromise = buildPublishableKey ? loadStripe(buildPublishableKey) : null;
+let cachedKey = buildPublishableKey;
 
 export default function StripeEmbeddedModal({
   isOpen,
@@ -19,6 +20,39 @@ export default function StripeEmbeddedModal({
 }) {
   const [completing, setCompleting] = useState(false);
   const [error, setError] = useState('');
+  const [stripeInstance, setStripeInstance] = useState(() => cachedStripePromise);
+  const [loadingConfig, setLoadingConfig] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || stripeInstance || cachedStripePromise) {
+      if (cachedStripePromise && !stripeInstance) setStripeInstance(cachedStripePromise);
+      return;
+    }
+    let active = true;
+    setLoadingConfig(true);
+    api
+      .get('/api/payments/config')
+      .then((res) => {
+        if (!active) return;
+        const pk = String(res?.publishableKey || '').trim();
+        if (pk) {
+          if (pk !== cachedKey || !cachedStripePromise) {
+            cachedKey = pk;
+            cachedStripePromise = loadStripe(pk);
+          }
+          setStripeInstance(cachedStripePromise);
+        }
+      })
+      .catch(() => {
+        // handled by missing stripeInstance alert
+      })
+      .finally(() => {
+        if (active) setLoadingConfig(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, stripeInstance]);
 
   const options = useMemo(() => {
     if (!clientSecret) return null;
@@ -117,13 +151,17 @@ export default function StripeEmbeddedModal({
             </div>
           )}
 
-          {!stripePromise ? (
+          {loadingConfig ? (
+            <div className="text-muted-light" style={{ padding: '24px 0', textAlign: 'center' }}>
+              Chargement du module de paiement sécurisé...
+            </div>
+          ) : !stripeInstance ? (
             <div className="alert alert-warning">
-              Clé publique Stripe manquante : ajoute <code>VITE_STRIPE_PUBLISHABLE_KEY</code> dans le fichier{' '}
-              <code>.env</code> à la racine puis redémarre le serveur frontend.
+              Clé publique Stripe manquante : vérifie <code>VITE_STRIPE_PUBLISHABLE_KEY</code> (ou{' '}
+              <code>STRIPE_PUBLISHABLE_KEY</code>) dans le fichier <code>.env</code> puis redémarre le serveur.
             </div>
           ) : (
-            <EmbeddedCheckoutProvider stripe={stripePromise} options={options}>
+            <EmbeddedCheckoutProvider stripe={stripeInstance} options={options}>
               <EmbeddedCheckout />
             </EmbeddedCheckoutProvider>
           )}
