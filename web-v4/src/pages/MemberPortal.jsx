@@ -25,6 +25,7 @@ import {
   ChevronRight,
   Award,
   Camera,
+  Mail,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../lib/api';
@@ -137,8 +138,26 @@ export default function MemberPortal() {
   const [profileBusy, setProfileBusy] = useState(false);
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
   const [pwBusy, setPwBusy] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
   const [embeddedStripe, setEmbeddedStripe] = useState(null);
+
+  const handleResendVerification = async () => {
+    setResendingVerification(true);
+    try {
+      const res = await api.post('/api/auth/resend-verification');
+      if (res?.alreadyVerified) {
+        notify({ type: 'success', text: 'Votre adresse e-mail est déjà vérifiée.' });
+        await refreshAuth();
+      } else {
+        notify({ type: 'success', text: `E-mail de confirmation envoyé à ${res?.email || user?.email}.` });
+      }
+    } catch (err) {
+      notify({ type: 'danger', text: err.message || 'Impossible d’envoyer l’e-mail de confirmation.' });
+    } finally {
+      setResendingVerification(false);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -665,6 +684,26 @@ export default function MemberPortal() {
         </div>
       }
     >
+      {user && !user.email_verified && (
+        <div className="alert alert-warning mb-3 flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="flex-row" style={{ gap: 8 }}>
+            <Mail size={17} style={{ flexShrink: 0 }} />
+            <span>
+              Votre adresse e-mail (<strong>{user.email}</strong>) n’est pas encore confirmée.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={resendingVerification}
+            onClick={handleResendVerification}
+            className="btn btn-sm btn-primary"
+          >
+            <Mail size={14} />
+            <span>{resendingVerification ? 'Envoi...' : 'Renvoyer le mail de confirmation'}</span>
+          </button>
+        </div>
+      )}
+
       {feedback.text && (
         <div
           className={`alert ${
@@ -1812,6 +1851,35 @@ export default function MemberPortal() {
               {/* TAB 7: SECURITY & PASSWORD */}
               {activeTab === 'security' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 620 }}>
+                  <div className="card card-offwhite">
+                    <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                      <div>
+                        <h2 className="display-md mb-1">Adresse e-mail</h2>
+                        <div className="text-muted-light" style={{ fontSize: '0.9rem' }}>
+                          {user?.email}
+                        </div>
+                      </div>
+                      {user?.email_verified ? (
+                        <span className="badge badge-success">E-mail vérifié</span>
+                      ) : (
+                        <span className="badge badge-warning">En attente de confirmation</span>
+                      )}
+                    </div>
+                    {!user?.email_verified && (
+                      <button
+                        type="button"
+                        disabled={resendingVerification}
+                        onClick={handleResendVerification}
+                        className="btn btn-primary btn-sm mt-3"
+                      >
+                        <Mail size={14} />
+                        <span>
+                          {resendingVerification ? 'Envoi...' : 'Renvoyer le mail de confirmation'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
                   <div className="card card-offwhite">
                     <h2 className="display-md mb-1">Changer mon mot de passe</h2>
                     <p className="text-muted-light" style={{ fontSize: '0.9rem', marginTop: 0 }}>

@@ -7,7 +7,8 @@ import { getConfig } from '../config.js';
 import { getDb, getSetting, setSetting } from '../db.js';
 import { authenticate, requireRole, ROLES, sanitizeUser } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
-import { sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
+import { escapeHtml, sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
+import { issueEmailVerification } from './auth.js';
 import { captureMembershipHold, createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
 import {
   calculateMembershipPricing,
@@ -310,7 +311,7 @@ router.get(
                 u.assigned_group_id, u.is_group_admin,
                 u.avatar_url, u.team_title, u.team_pole, u.team_bio, u.parkour_since, u.show_in_team,
                 ag.name AS assigned_group_name,
-                u.totp_enabled, u.brevo_synced_at, u.created_at,
+                u.totp_enabled, u.email_verified, u.brevo_synced_at, u.created_at,
                 (SELECT COUNT(*) FROM minors mi WHERE mi.parent_user_id = u.id) AS minors_count,
                 (SELECT COUNT(*) FROM memberships m WHERE m.user_id = u.id AND m.status = 'active') AS active_memberships_count,
                 (SELECT COUNT(*) FROM memberships m WHERE m.user_id = u.id) AS total_memberships_count
@@ -332,6 +333,7 @@ router.get(
         return {
           ...u,
           totp_enabled: Boolean(u.totp_enabled),
+          email_verified: Boolean(u.email_verified),
           is_group_admin: Boolean(u.is_group_admin),
           show_in_team: u.show_in_team === undefined ? true : Boolean(u.show_in_team),
           primary_group_id: u.assigned_group_id || activeOrLatestMs?.group_id || null,
@@ -509,6 +511,61 @@ router.delete(
 
     db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
     res.json({ ok: true, deleted_id: targetId });
+  })
+);
+
+router.post(
+  '/members/:id/send-email',
+  requireRole('super_admin', 'secretaire'),
+  asyncHandler(async (req, res) => {
+    const targetId = Number(req.params.id);
+    const type = String(req.body?.type || '').trim();
+    if (!['welcome', 'verify_email', 'dossier_reminder'].includes(type)) {
+      throw new AppError(400, 'Type de mail invalide (welcome, verify_email, dossier_reminder).');
+    }
+
+    const db = getDb();
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    if (!target) {
+      throw new AppError(404, 'Adhérent introuvable.');
+    }
+
+    const { publicUrl } = getConfig();
+    let subject = '';
+    let html = '';
+    let templateCode = type;
+
+    if (type === 'welcome') {
+      const verifyLink = !target.email_verified ? issueEmailVerification(db, target.id) : null;
+      subject = 'Bienvenue à Montpellier Parkour (AMP)';
+      html = `<p>Bonjour ${escapeHtml(target.first_name)},</p><p>Votre compte Montpellier Parkour est prêt. Accédez à votre <a href="${publicUrl}/espace-membre">Espace Membre</a> pour suivre votre adhésion, vos séances et vos billets événements.</p>${
+        verifyLink
+          ? `<p>Pensez à confirmer votre adresse e-mail : <a href="${verifyLink}">Confirmer mon adresse e-mail</a></p>`
+          : ''
+      }`;
+    } else if (type === 'verify_email') {
+      const verifyLink = issueEmailVerification(db, target.id);
+      subject = 'Confirmez votre adresse e-mail - Montpellier Parkour (AMP)';
+      templateCode = 'email_verification';
+      html = `<p>Bonjour ${escapeHtml(target.first_name)},</p><p>L’équipe Montpellier Parkour vous invite à confirmer votre adresse e-mail en cliquant sur le lien ci-dessous :</p><p><a href="${verifyLink}">Confirmer mon adresse e-mail</a></p>`;
+    } else {
+      subject = 'Finalisez votre dossier d’adhésion - Montpellier Parkour (AMP)';
+      html = `<p>Bonjour ${escapeHtml(target.first_name)},</p><p>Votre dossier d’adhésion Montpellier Parkour est en attente de finalisation (pièces justificatives ou règlement).</p><p>Rendez-vous dans votre <a href="${publicUrl}/espace-membre?tab=membership">Espace Membre</a> pour le compléter.</p>`;
+    }
+
+    const mailRes = await sendTransactionalEmail({
+      to: target.email,
+      subject,
+      templateCode,
+      html,
+    });
+
+    res.json({
+      sent: mailRes.status === 'sent' || mailRes.status === 'dry_run',
+      status: mailRes.status,
+      type,
+      email: target.email,
+    });
   })
 );
 

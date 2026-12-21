@@ -28,6 +28,15 @@ function normalizeGender(raw) {
 }
 
 const router = Router();
+
+export function issueEmailVerification(db, userId) {
+  const token = crypto.randomBytes(24).toString('hex');
+  db.prepare(
+    "UPDATE users SET email_verification_token = ?, email_verification_sent_at = datetime('now') WHERE id = ?"
+  ).run(token, userId);
+  const { publicUrl } = getConfig();
+  return `${publicUrl}/verifier-email?token=${encodeURIComponent(token)}`;
+}
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
 const pending2FAAttempts = new Map();
 const loginFailures = new Map();
@@ -129,6 +138,7 @@ router.post(
       )
       .run(email, passwordHash, firstName, lastName, phone, birthDate, gender);
 
+    const verifyUrl = issueEmailVerification(db, info.lastInsertRowid);
     const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
     const token = signSessionToken(userRow);
     setAuthCookie(res, token);
@@ -137,7 +147,7 @@ router.post(
       to: userRow.email,
       subject: 'Bienvenue à Montpellier Parkour (AMP)',
       templateCode: 'welcome',
-      html: `<p>Bonjour ${escapeHtml(userRow.first_name)},</p><p>Votre compte Montpellier Parkour est créé. Vous pouvez maintenant déposer un dossier d’adhésion, rattacher vos mineurs ou réserver vos billets événements.</p>`,
+      html: `<p>Bonjour ${escapeHtml(userRow.first_name)},</p><p>Votre compte Montpellier Parkour est créé. Vous pouvez maintenant déposer un dossier d’adhésion, rattacher vos mineurs ou réserver vos billets événements.</p><p>Pour confirmer votre adresse e-mail, cliquez sur le lien ci-dessous :</p><p><a href="${verifyUrl}">Confirmer mon adresse e-mail</a></p>`,
     });
 
     res.status(201).json({ user: sanitizeUser(userRow) });
@@ -474,6 +484,56 @@ router.put(
 
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
     res.json({ user: sanitizeUser(updated) });
+  })
+);
+
+router.get(
+  '/verify-email',
+  asyncHandler(async (req, res) => {
+    const token = String(req.query?.token || '').trim();
+    if (!token) {
+      throw new AppError(400, 'Jeton de vérification manquant.');
+    }
+
+    const db = getDb();
+    const user = db
+      .prepare('SELECT id, email, first_name FROM users WHERE email_verification_token = ?')
+      .get(token);
+
+    if (!user) {
+      throw new AppError(400, 'Lien de vérification invalide ou déjà utilisé.');
+    }
+
+    db.prepare(
+      'UPDATE users SET email_verified = 1, email_verification_token = NULL WHERE id = ?'
+    ).run(user.id);
+
+    res.json({ verified: true, email: user.email });
+  })
+);
+
+router.post(
+  '/resend-verification',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!userRow) {
+      throw new AppError(404, 'Utilisateur introuvable.');
+    }
+    if (userRow.email_verified) {
+      return res.json({ alreadyVerified: true, email: userRow.email });
+    }
+
+    const verifyUrl = issueEmailVerification(db, userRow.id);
+    const mailRes = await sendTransactionalEmail({
+      to: userRow.email,
+      subject: 'Confirmez votre adresse e-mail - Montpellier Parkour (AMP)',
+      templateCode: 'email_verification',
+      html: `<p>Bonjour ${escapeHtml(userRow.first_name)},</p><p>Merci de confirmer votre adresse e-mail en cliquant sur le lien ci-dessous :</p><p><a href="${verifyUrl}">Confirmer mon adresse e-mail</a></p>`,
+    });
+
+    res.json({ sent: true, status: mailRes.status, email: userRow.email });
   })
 );
 

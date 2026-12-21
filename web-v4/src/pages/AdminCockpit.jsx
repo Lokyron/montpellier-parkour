@@ -327,6 +327,7 @@ export default function AdminCockpit() {
     show_in_team: true,
   });
   const [savingMemberProfile, setSavingMemberProfile] = useState(false);
+  const [sendingMemberEmailType, setSendingMemberEmailType] = useState(null);
   const [dossiers, setDossiers] = useState([]);
   const [dossierFilter, setDossierFilter] = useState('');
   const [reviewNotes, setReviewNotes] = useState({});
@@ -540,18 +541,6 @@ export default function AdminCockpit() {
 
   const loadTabData = useCallback(async (tabId) => {
     setLoading(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       if (tabId === 'overview') {
         const [statsRes, ordRes, prodRes, dosRes, sessRes, evRes] = await Promise.all([
@@ -724,18 +713,6 @@ export default function AdminCockpit() {
   const handleAdminCreateSpot = async (e) => {
     e.preventDefault();
     setSavingNewSpot(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       let imageUrl = null;
       if (adminSpotPhotoFile) {
@@ -765,18 +742,6 @@ export default function AdminCockpit() {
   };
 
   const handleReviewSpot = async (spotDbId, status) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.put(`/api/spots/${spotDbId}/review`, { status });
       setFeedback({
@@ -790,18 +755,6 @@ export default function AdminCockpit() {
   };
 
   const handleDeleteSpot = async (spotDbId) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.del(`/api/spots/${spotDbId}`);
       setFeedback({ type: 'success', text: 'Spot supprimé de la carte.' });
@@ -814,18 +767,6 @@ export default function AdminCockpit() {
   const handleSaveCalculatorSettings = async (e) => {
     e.preventDefault();
     setSavingCalcSettings(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const res = await api.put('/api/admin/settings', {
         aid_reference_season: calcDraft.aid_reference_season.trim() || '2026-2027',
@@ -866,18 +807,6 @@ export default function AdminCockpit() {
 
   const handleToggleStripeFees = async () => {
     const currentVal = stats?.settings?.stripe_pass_fees ?? adminSettings.stripe_pass_fees;
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const next = !currentVal;
       const res = await api.put('/api/admin/settings', { stripe_pass_fees: next });
@@ -898,18 +827,6 @@ export default function AdminCockpit() {
     e.preventDefault();
     setCreatingGroup(true);
     setFeedback({ type: '', text: '' });
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const parsedEuros = Number(String(newGroupForm.priceEuros).replace(',', '.'));
       if (Number.isNaN(parsedEuros) || parsedEuros < 0) {
@@ -943,18 +860,6 @@ export default function AdminCockpit() {
     if (!draft) return;
     setSavingGroupId(groupId);
     setFeedback({ type: '', text: '' });
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const parsedEuros = Number(String(draft.priceEuros).replace(',', '.'));
       if (Number.isNaN(parsedEuros) || parsedEuros < 0) {
@@ -980,18 +885,6 @@ export default function AdminCockpit() {
   const handleDeleteCourseGroup = async (groupId) => {
     setDeletingGroupId(groupId);
     setFeedback({ type: '', text: '' });
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.del(`/api/admin/course-groups/${groupId}`);
       setFeedback({ type: 'success', text: 'Formule supprimée.' });
@@ -1007,18 +900,6 @@ export default function AdminCockpit() {
     e.preventDefault();
     setSavingSettings(true);
     setFeedback({ type: '', text: '' });
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const res = await api.put('/api/admin/settings', {
         current_season: seasonDraft.trim(),
@@ -1036,18 +917,6 @@ export default function AdminCockpit() {
   };
 
   const handleChangeRole = async (memberId, newRole) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.put(`/api/admin/members/${memberId}/role`, { role: newRole });
       setFeedback({ type: 'success', text: 'Rôle mis à jour.' });
@@ -1079,18 +948,6 @@ export default function AdminCockpit() {
     e.preventDefault();
     if (!selectedMemberId) return;
     setSavingMemberProfile(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.put(`/api/admin/members/${selectedMemberId}/profile`, {
         first_name: memberDraft.first_name,
@@ -1120,18 +977,6 @@ export default function AdminCockpit() {
   const handleDeleteMember = async (member) => {
     if (!member) return;
     if (!window.confirm(`Supprimer définitivement le compte de ${member.first_name} ${member.last_name} ? Cette action le retirera également de l'organigramme.`)) {
-      return;
-    }
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
       return;
     }
     try {
@@ -1197,18 +1042,6 @@ export default function AdminCockpit() {
   }, [members, memberSearch, memberGroupFilter, memberRoleFilter, memberQuickFilter, memberSort]);
 
   const handleReviewDoc = async (membershipId, documentId, status) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const note = reviewNotes[`doc-${documentId}`] || '';
       await api.put(`/api/admin/dossiers/${membershipId}/review`, {
@@ -1224,18 +1057,6 @@ export default function AdminCockpit() {
   };
 
   const handleReviewDossier = async (membershipId, status) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const note = reviewNotes[`dos-${membershipId}`] || '';
       await api.put(`/api/admin/dossiers/${membershipId}/review`, {
@@ -1251,18 +1072,6 @@ export default function AdminCockpit() {
 
   const handleChangeDossierGroup = async (membershipId, groupId) => {
     if (!groupId) return;
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.put(`/api/admin/dossiers/${membershipId}/group`, {
         group_id: Number(groupId),
@@ -1275,18 +1084,6 @@ export default function AdminCockpit() {
   };
 
   const handleCaptureHold = async (membershipId, action) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.post(`/api/admin/memberships/${membershipId}/capture`, { action });
       setFeedback({
@@ -1304,20 +1101,30 @@ export default function AdminCockpit() {
     }
   };
 
+  const handleSendMemberEmail = async (memberId, type) => {
+    if (!memberId || sendingMemberEmailType) return;
+    setSendingMemberEmailType(type);
+    try {
+      const res = await api.post(`/api/admin/members/${memberId}/send-email`, { type });
+      const label =
+        type === 'welcome'
+          ? 'Mail de bienvenue'
+          : type === 'verify_email'
+          ? 'Mail de confirmation d’adresse'
+          : 'Relance dossier';
+      setFeedback({
+        type: 'success',
+        text: `${label} envoyé à ${res.email}${res.status === 'dry_run' ? ' (mode dry-run)' : ''}.`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'danger', text: err.message || 'Erreur lors de l’envoi du mail.' });
+    } finally {
+      setSendingMemberEmailType(null);
+    }
+  };
+
   const uploadMediaFile = async (file) => {
     setUploadingMedia(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const fd = new FormData();
       fd.append('file', file);
@@ -1412,19 +1219,7 @@ export default function AdminCockpit() {
     setCalendarModalOpen(true);
 
     if (item.enable_attendance && item.linked_session_id) {
-      if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
-    try {
+      try {
         const res = await api.get(`/api/planning/sessions/${item.linked_session_id}/attendance`);
         const draft = {};
         for (const a of res.attendance || []) {
@@ -1461,18 +1256,6 @@ export default function AdminCockpit() {
     e.preventDefault();
     if (calendarSaving) return;
     setCalendarSaving(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const isTicket = calendarForm.registration_mode === 'ticket';
       const payload = {
@@ -1520,18 +1303,6 @@ export default function AdminCockpit() {
   };
 
   const handleDeleteCalendarItem = async (id) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.del(`/api/admin/calendar/${id}`);
       setCalendarModalOpen(false);
@@ -1563,18 +1334,6 @@ export default function AdminCockpit() {
       return;
     }
 
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.post(`/api/planning/sessions/${attendanceModal.session.id}/attendance`, {
         entries,
@@ -1592,18 +1351,6 @@ export default function AdminCockpit() {
     e.preventDefault();
     if (!calendarForm.id) return;
     setCheckinResult(null);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const res = await api.post(`/api/events/${calendarForm.id}/checkin`, {
         ticket_code: checkinCode.trim().toUpperCase(),
@@ -1621,18 +1368,6 @@ export default function AdminCockpit() {
     const trimmed = calendarChatContent.trim();
     if (!trimmed || sendingCalendarChat || !calendarForm.id) return;
     setSendingCalendarChat(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       if (calendarForm.event_type === 'cours' && calendarForm.linked_session_id) {
         await api.post(`/api/chat/sessions/${calendarForm.linked_session_id}/message`, {
@@ -1654,18 +1389,6 @@ export default function AdminCockpit() {
 
   const handleCreateProduct = async (e) => {
     e.preventDefault();
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.post('/api/admin/products', {
         name: productForm.name,
@@ -1715,18 +1438,6 @@ export default function AdminCockpit() {
     e.preventDefault();
     if (!editProductModal) return;
     setSavingProduct(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.put(`/api/admin/products/${editProductModal.id}`, {
         name: editProductModal.name.trim(),
@@ -1756,18 +1467,6 @@ export default function AdminCockpit() {
   const handleDeleteProduct = async (productId, productName) => {
     if (!window.confirm(`Supprimer le produit "${productName}" du catalogue ?`)) return;
     setDeletingProductId(productId);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const res = await api.del(`/api/admin/products/${productId}`);
       setFeedback({
@@ -1785,18 +1484,6 @@ export default function AdminCockpit() {
   };
 
   const handleOrderStatus = async (orderId, status) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.put(`/api/admin/orders/${orderId}/status`, { status });
       setFeedback({ type: 'success', text: `Commande #${orderId} mise à jour (${status}).` });
@@ -1808,18 +1495,6 @@ export default function AdminCockpit() {
 
   const handleCreatePromo = async (e) => {
     e.preventDefault();
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const rawVal = Number(promoForm.discount_value);
       const discountValue =
@@ -1869,18 +1544,6 @@ export default function AdminCockpit() {
     setCreatingManual(true);
     setManualResult(null);
     setCopiedCheckout(false);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const res = await api.post('/api/admin/memberships/manual', {
         user_id: Number(manualForm.user_id),
@@ -1900,18 +1563,6 @@ export default function AdminCockpit() {
   const handleSaveSiteContent = async (e) => {
     e.preventDefault();
     setSavingContent(true);
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const res = await api.put('/api/admin/site-content', siteContentDraft);
       if (res?.content) {
@@ -1949,18 +1600,6 @@ export default function AdminCockpit() {
   };
 
   const handleTogglePromo = async (promo) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.put(`/api/admin/promos/${promo.id}`, { active: !promo.active });
       await loadTabData('finance');
@@ -1970,18 +1609,6 @@ export default function AdminCockpit() {
   };
 
   const handleDeletePromo = async (promoId) => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       await api.del(`/api/admin/promos/${promoId}`);
       setFeedback({ type: 'success', text: 'Code promo supprimé.' });
@@ -1992,18 +1619,6 @@ export default function AdminCockpit() {
   };
 
   const handleBrevoSync = async () => {
-    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
     try {
       const res = await api.post('/api/admin/brevo/sync');
       setFeedback({
@@ -3487,19 +3102,7 @@ export default function AdminCockpit() {
                     onSubmit={async (e) => {
                       e.preventDefault();
                       setCampaignBusy(true);
-                      if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
-    try {
+                      try {
                         const fd = new FormData(e.currentTarget);
                         await api.put(`/api/admin/campaigns/${selCamp.id}`, {
                           label: String(fd.get('label') || selCamp.label),
@@ -3587,19 +3190,7 @@ export default function AdminCockpit() {
                     onSubmit={async (e) => {
                       e.preventDefault();
                       setCampaignBusy(true);
-                      if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
-    try {
+                      try {
                         const res = await api.post('/api/admin/campaigns', newCampaignForm);
                         setNewCampaignForm({
                           season: '',
@@ -4089,6 +3680,11 @@ export default function AdminCockpit() {
                             {selectedMember.totp_enabled && (
                               <span className="badge badge-neutral-light">2FA active</span>
                             )}
+                            {selectedMember.email_verified ? (
+                              <span className="badge badge-success">E-mail vérifié</span>
+                            ) : (
+                              <span className="badge badge-warning">E-mail non vérifié</span>
+                            )}
                           </div>
                           <div className="text-muted-light" style={{ fontSize: '0.86rem', marginTop: 4 }}>
                             {selectedMember.email}
@@ -4125,6 +3721,57 @@ export default function AdminCockpit() {
                         </strong>
                       </div>
                     </div>
+
+                    {['super_admin', 'secretaire'].includes(role) && (
+                      <div
+                        className="card card-light mt-3"
+                        style={{ padding: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+                      >
+                        <div className="flex-row" style={{ gap: 8 }}>
+                          <Mail size={15} className="text-muted-light" />
+                          <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>Actions e-mail :</span>
+                        </div>
+                        <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            disabled={Boolean(sendingMemberEmailType)}
+                            onClick={() => handleSendMemberEmail(selectedMember.id, 'welcome')}
+                            className="btn btn-sm btn-outline-light"
+                          >
+                            <Mail size={13} />
+                            <span>
+                              {sendingMemberEmailType === 'welcome' ? 'Envoi...' : 'Renvoyer bienvenue'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(sendingMemberEmailType)}
+                            onClick={() => handleSendMemberEmail(selectedMember.id, 'verify_email')}
+                            className="btn btn-sm btn-outline-light"
+                          >
+                            <CheckCircle2 size={13} />
+                            <span>
+                              {sendingMemberEmailType === 'verify_email'
+                                ? 'Envoi...'
+                                : 'Renvoyer confirmation e-mail'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(sendingMemberEmailType)}
+                            onClick={() => handleSendMemberEmail(selectedMember.id, 'dossier_reminder')}
+                            className="btn btn-sm btn-outline-light"
+                          >
+                            <Send size={13} />
+                            <span>
+                              {sendingMemberEmailType === 'dossier_reminder'
+                                ? 'Envoi...'
+                                : 'Relance dossier'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Onglets fiche membre */}
@@ -7827,19 +7474,7 @@ export default function AdminCockpit() {
                     const file = e.target.files?.[0];
                     if (!file) return;
                     setAccountBusy(true);
-                    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
-    try {
+                    try {
                       const fd = new FormData();
                       fd.append('file', file);
                       await api.upload('/api/auth/avatar', fd);
@@ -7861,19 +7496,7 @@ export default function AdminCockpit() {
                   disabled={accountBusy}
                   onClick={async () => {
                     setAccountBusy(true);
-                    if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
-    try {
+                    try {
                       await api.del('/api/auth/avatar');
                       await refreshAuth();
                       setFeedback({ type: 'success', text: 'Photo de profil supprimée.' });
@@ -7898,19 +7521,7 @@ export default function AdminCockpit() {
               onSubmit={async (e) => {
                 e.preventDefault();
                 setAccountBusy(true);
-                if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
-    try {
+                try {
                   await api.put('/api/auth/profile', accountProfile);
                   await refreshAuth();
                   setFeedback({ type: 'success', text: 'Informations personnelles enregistrées.' });
@@ -7970,19 +7581,7 @@ export default function AdminCockpit() {
                   return;
                 }
                 setAccountBusy(true);
-                if (!rgpdTypes.length) {
-      setFeedback({ type: 'warning', text: 'Sélectionnez au moins un type de pièce à purger.' });
-      return;
-    }
-    const scope = rgpdSeason.trim() ? `pour la saison ${rgpdSeason.trim()}` : 'sur toutes les saisons';
-    if (
-      !window.confirm(
-        `Confirmer la purge RGPD définitive (${rgpdTypes.join(', ')}) ${scope} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
-    try {
+                try {
                   await api.put('/api/auth/password', {
                     current_password: accountPw.current,
                     new_password: accountPw.next,

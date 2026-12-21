@@ -64,6 +64,18 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'token_version',
       sql: 'ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0',
     },
+    {
+      name: 'email_verified',
+      sql: 'ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0',
+    },
+    {
+      name: 'email_verification_token',
+      sql: 'ALTER TABLE users ADD COLUMN email_verification_token TEXT',
+    },
+    {
+      name: 'email_verification_sent_at',
+      sql: 'ALTER TABLE users ADD COLUMN email_verification_sent_at TEXT',
+    },
   ],
   minors: [
     {

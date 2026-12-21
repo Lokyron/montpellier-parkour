@@ -12,6 +12,7 @@ import Adhesion from './pages/Adhesion';
 import Documents from './pages/Documents';
 import Contact from './pages/Contact';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
+import VerifyEmail from './pages/VerifyEmail';
 import MemberPortal from './pages/MemberPortal';
 import AdminCockpit from './pages/AdminCockpit';
 import { useAuth } from './context/AuthContext';
@@ -83,6 +84,7 @@ export default function App() {
         <Route path="/contact-et-faq" element={<Contact />} />
         <Route path="/connexion" element={<LoginPage />} />
         <Route path="/inscription" element={<RegisterPage />} />
+        <Route path="/verifier-email" element={<VerifyEmail />} />
         {/* Redirections de compatibilité depuis les anciens slugs */}
         <Route path="/cours" element={<Navigate to="/cours-et-tarifs" replace />} />
         <Route path="/parkour" element={<Navigate to="/cest-quoi-le-parkour" replace />} />

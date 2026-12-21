@@ -28,6 +28,7 @@ export function sanitizeUser(row) {
     parkour_since: row.parkour_since || null,
     show_in_team: row.show_in_team === undefined ? true : Boolean(row.show_in_team),
     totp_enabled: Boolean(row.totp_enabled),
+    email_verified: Boolean(row.email_verified),
     brevo_synced_at: row.brevo_synced_at,
     created_at: row.created_at,
   };

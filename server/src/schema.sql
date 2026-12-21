@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS users (
   totp_last_step INTEGER,
   totp_enabled INTEGER NOT NULL DEFAULT 0,
   token_version INTEGER NOT NULL DEFAULT 0,
+  email_verified INTEGER NOT NULL DEFAULT 0,
+  email_verification_token TEXT,
+  email_verification_sent_at TEXT,
   brevo_synced_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
