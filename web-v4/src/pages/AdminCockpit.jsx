@@ -54,59 +54,59 @@ const ADMIN_TABS = [
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
-    id: 'calendar',
-    label: 'Calendrier & Événements',
-    icon: Calendar,
-    group: 'Activités & Terrain',
-    roles: ['super_admin', 'secretaire', 'tresoriere', 'encadrant'],
-  },
-  {
-    id: 'spots',
-    label: 'Spots & Carte',
-    icon: MapPin,
-    group: 'Activités & Terrain',
-    roles: ['super_admin', 'secretaire', 'tresoriere', 'encadrant'],
-  },
-  {
     id: 'members',
     label: 'Adhérents & Dossiers',
     icon: Users,
-    group: 'Adhérents & Finances',
+    group: 'Adhérents & Cours',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
     id: 'campaigns',
     label: 'Campagnes & Saisons',
     icon: Award,
-    group: 'Adhérents & Finances',
+    group: 'Adhérents & Cours',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
+  },
+  {
+    id: 'calendar',
+    label: 'Calendrier & Événements',
+    icon: Calendar,
+    group: 'Adhérents & Cours',
+    roles: ['super_admin', 'secretaire', 'tresoriere', 'encadrant'],
   },
   {
     id: 'finance',
     label: 'Finances, Tarifs & Aides',
     icon: Sliders,
-    group: 'Adhérents & Finances',
+    group: 'Finances & Boutique',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
   },
   {
     id: 'shop',
     label: 'Boutique & Commandes',
     icon: ShoppingBag,
-    group: 'Adhérents & Finances',
+    group: 'Finances & Boutique',
     roles: ['super_admin', 'secretaire', 'tresoriere'],
-  },
-  {
-    id: 'content',
-    label: 'Contenu & Photos',
-    icon: Image,
-    group: 'Site & Système',
-    roles: ['super_admin', 'secretaire'],
   },
   {
     id: 'brevo',
     label: 'Brevo & RGPD',
     icon: Mail,
-    group: 'Site & Système',
+    group: 'Communication & Site',
+    roles: ['super_admin', 'secretaire'],
+  },
+  {
+    id: 'spots',
+    label: 'Spots & Carte',
+    icon: MapPin,
+    group: 'Communication & Site',
+    roles: ['super_admin', 'secretaire', 'tresoriere', 'encadrant'],
+  },
+  {
+    id: 'content',
+    label: 'Contenu & Photos',
+    icon: Image,
+    group: 'Communication & Site',
     roles: ['super_admin', 'secretaire'],
   },
 ];
@@ -1787,6 +1787,52 @@ export default function AdminCockpit() {
         </div>
       }
     >
+      {activeTab !== 'account' && (
+        <div
+          className="flex-row mb-3"
+          style={{
+            gap: 6,
+            flexWrap: 'wrap',
+            padding: 6,
+            backgroundColor: 'var(--bg-white)',
+            border: '1px solid var(--border-light)',
+            borderRadius: 'var(--radius)',
+          }}
+          aria-label="Navigation rapide par onglets"
+        >
+          {[
+            { id: 'overview', label: 'Vue globale', tab: 'overview' },
+            { id: 'members', label: 'Adhésions & Dossiers', tab: 'members', sub: () => setMembersSubTab('dossiers') },
+            { id: 'shop', label: 'Boutique', tab: 'shop', sub: () => setShopSubTab('orders') },
+            { id: 'calendar', label: 'Stages & Cours', tab: 'calendar' },
+            { id: 'promos', label: 'Codes Promo', tab: 'finance', sub: () => setFinanceSubTab('promos') },
+            { id: 'campaigns', label: 'Campagnes', tab: 'campaigns' },
+          ]
+            .filter((q) => allowedTabs.some((t) => t.id === q.tab))
+            .map((q) => {
+              const isActive =
+                q.id === 'promos'
+                  ? activeTab === 'finance' && financeSubTab === 'promos'
+                  : activeTab === q.tab;
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => {
+                    if (q.sub) q.sub();
+                    setActiveTab(q.tab);
+                    setSearchParams({ tab: q.tab }, { replace: true });
+                    setFeedback({ type: '', text: '' });
+                  }}
+                  className={`btn btn-sm ${isActive ? 'btn-dark' : 'btn-ghost'}`}
+                >
+                  {q.label}
+                </button>
+              );
+            })}
+        </div>
+      )}
+
       {feedback.text && (
         <div
           className={`alert ${
@@ -2228,9 +2274,10 @@ export default function AdminCockpit() {
             </div>
             <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
               {[
-                { id: 'groups', label: `Groupes & Cotisations (${pricingGroups.length})` },
-                { id: 'promos', label: `Pass'Sport & Codes Promo (${promos.length})` },
-                { id: 'stripe', label: 'Stripe & Exports' },
+                { id: 'groups', label: `1. Cotisations & Groupes (${pricingGroups.length})` },
+                { id: 'aids', label: '2. Aides & Pass’Sport' },
+                { id: 'promos', label: `3. Codes Promo (${promos.length})` },
+                { id: 'stripe', label: '4. Stripe & Exports' },
               ].map((st) => (
                 <button
                   key={st.id}
@@ -2920,9 +2967,13 @@ export default function AdminCockpit() {
                   <span className="badge badge-neutral-light mt-2">Réservé Super Admin / Trésorière</span>
                 )}
               </div>
+            </div>
+          )}
 
+          {financeSubTab === 'aids' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               {/* Calculateur, Aides & Options (T-shirt, etc.) */}
-              <div className="card card-offwhite" style={{ gridColumn: '1 / -1' }}>
+              <div className="card card-offwhite">
                 <h3 className="display-md mb-1" style={{ fontSize: '1.15rem' }}>
                   Calculateur, Aides &amp; Options d’adhésion
                 </h3>
@@ -3157,7 +3208,7 @@ export default function AdminCockpit() {
                     <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
                       STATUT INSCRIPTIONS
                     </div>
-                    <div className="mt-1">
+                    <div className="flex-between mt-1" style={{ gap: 8, flexWrap: 'wrap' }}>
                       <span
                         className={`badge ${
                           selCamp.is_open_now
@@ -3173,6 +3224,33 @@ export default function AdminCockpit() {
                           ? 'Fermée'
                           : 'Programmée / Brouillon'}
                       </span>
+                      <button
+                        type="button"
+                        disabled={campaignBusy}
+                        onClick={async () => {
+                          const nextStatus = selCamp.status === 'open' ? 'closed' : 'open';
+                          setCampaignBusy(true);
+                          try {
+                            await api.put(`/api/admin/campaigns/${selCamp.id}`, { status: nextStatus });
+                            setFeedback({
+                              type: 'success',
+                              text:
+                                nextStatus === 'closed'
+                                  ? `Campagne ${selCamp.season} fermée : les nouvelles adhésions sont bloquées.`
+                                  : `Campagne ${selCamp.season} ouverte aux adhésions.`,
+                            });
+                            await loadTabData('campaigns');
+                          } catch (err) {
+                            setFeedback({ type: 'danger', text: err.message });
+                          } finally {
+                            setCampaignBusy(false);
+                          }
+                        }}
+                        className={`btn btn-sm ${selCamp.status === 'open' ? 'btn-outline-light' : 'btn-primary'}`}
+                        style={selCamp.status === 'open' ? { color: 'var(--status-danger)' } : undefined}
+                      >
+                        {selCamp.status === 'open' ? 'Fermer les adhésions' : 'Ouvrir les adhésions'}
+                      </button>
                     </div>
                     <div className="text-muted-light font-mono mt-1" style={{ fontSize: '0.76rem' }}>
                       {selCamp.opens_at || '—'} → {selCamp.closes_at || '—'}
@@ -5220,31 +5298,43 @@ export default function AdminCockpit() {
                                         <img
                                           src={p.image_url}
                                           alt={p.name}
+                                          onClick={() => openEditProductModal(p)}
+                                          title="Cliquer pour modifier la photo"
                                           style={{
-                                            width: 40,
-                                            height: 40,
+                                            width: 52,
+                                            height: 52,
                                             objectFit: 'cover',
                                             borderRadius: 'var(--radius)',
                                             border: '1px solid var(--border-light)',
                                             flexShrink: 0,
+                                            cursor: 'pointer',
                                           }}
                                         />
                                       ) : (
-                                        <div
+                                        <button
+                                          type="button"
+                                          onClick={() => openEditProductModal(p)}
+                                          title="Cliquer pour ajouter une photo"
                                           style={{
-                                            width: 40,
-                                            height: 40,
+                                            width: 52,
+                                            height: 52,
                                             borderRadius: 'var(--radius)',
-                                            border: '1px solid var(--border-light)',
+                                            border: '1px dashed var(--border-light-strong)',
                                             backgroundColor: 'var(--bg-offwhite)',
                                             display: 'flex',
+                                            flexDirection: 'column',
                                             alignItems: 'center',
                                             justifyContent: 'center',
+                                            gap: 2,
                                             flexShrink: 0,
+                                            cursor: 'pointer',
                                           }}
                                         >
-                                          <ShoppingBag size={16} className="text-muted-light" />
-                                        </div>
+                                          <Image size={15} className="text-muted-light" />
+                                          <span className="font-mono text-muted-light" style={{ fontSize: '0.58rem', fontWeight: 700 }}>
+                                            PHOTO
+                                          </span>
+                                        </button>
                                       )}
                                       <div>
                                         <strong>{p.name}</strong>
