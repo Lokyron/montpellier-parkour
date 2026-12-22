@@ -34,6 +34,7 @@ function AuthPortal({ initialMode = 'login' }) {
   const [birthDate, setBirthDate] = useState('');
   const [gender, setGender] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [regPasswordConfirm, setRegPasswordConfirm] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -109,16 +110,30 @@ function AuthPortal({ initialMode = 'login' }) {
 
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     setErrorMsg('');
+
+    if (!phone.trim()) {
+      setErrorMsg('Le numéro de téléphone est obligatoire.');
+      return;
+    }
+    if (!birthDate) {
+      setErrorMsg('La date de naissance est obligatoire.');
+      return;
+    }
+    if (regPassword !== regPasswordConfirm) {
+      setErrorMsg('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const res = await register({
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         email: regEmail.trim(),
-        phone: phone.trim() || undefined,
-        birth_date: birthDate || undefined,
+        phone: phone.trim(),
+        birth_date: birthDate,
         gender: gender || undefined,
         password: regPassword,
       });
@@ -320,10 +335,11 @@ function AuthPortal({ initialMode = 'login' }) {
                 </label>
 
                 <label className="field">
-                  <span className="field-label">Téléphone (optionnel)</span>
+                  <span className="field-label">Téléphone</span>
                   <input
                     type="tel"
                     className="input"
+                    required
                     placeholder="06 12 34 56 78"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
@@ -332,10 +348,11 @@ function AuthPortal({ initialMode = 'login' }) {
 
                 <div className="grid grid-2" style={{ gap: 12 }}>
                   <label className="field">
-                    <span className="field-label">Date de naissance (optionnel)</span>
+                    <span className="field-label">Date de naissance</span>
                     <input
                       type="date"
                       className="input"
+                      required
                       value={birthDate}
                       onChange={(e) => setBirthDate(e.target.value)}
                     />
@@ -355,18 +372,32 @@ function AuthPortal({ initialMode = 'login' }) {
                   </label>
                 </div>
 
-                <label className="field">
-                  <span className="field-label">Mot de passe (8 caractères min.)</span>
-                  <input
-                    type="password"
-                    className="input"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
-                  />
-                </label>
+                <div className="grid grid-2" style={{ gap: 12 }}>
+                  <label className="field">
+                    <span className="field-label">Mot de passe (8 caractères min.)</span>
+                    <input
+                      type="password"
+                      className="input"
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Confirmer le mot de passe</span>
+                    <input
+                      type="password"
+                      className="input"
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={regPasswordConfirm}
+                      onChange={(e) => setRegPasswordConfirm(e.target.value)}
+                    />
+                  </label>
+                </div>
 
                 <button
                   type="submit"

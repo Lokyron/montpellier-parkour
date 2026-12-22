@@ -66,6 +66,7 @@ export default function Adhesion() {
   const [birthDate, setBirthDate] = useState('');
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
+  const [accountPasswordConfirm, setAccountPasswordConfirm] = useState('');
   const [guardianFirstName, setGuardianFirstName] = useState('');
   const [guardianLastName, setGuardianLastName] = useState('');
 
@@ -77,6 +78,7 @@ export default function Adhesion() {
   const [gateBirthDate, setGateBirthDate] = useState('');
   const [gateGender, setGateGender] = useState('');
   const [gatePassword, setGatePassword] = useState('');
+  const [gatePasswordConfirm, setGatePasswordConfirm] = useState('');
   const [gateError, setGateError] = useState('');
   const [gateLoading, setGateLoading] = useState(false);
 
@@ -364,8 +366,12 @@ export default function Adhesion() {
   const handleGateRegister = async (e) => {
     e.preventDefault();
     setGateError('');
-    if (!gateFirstName.trim() || !gateLastName.trim() || !gateEmail.trim() || gatePassword.length < 8) {
-      setGateError('Veuillez renseigner votre nom, prénom, e-mail et un mot de passe (8 caractères min.).');
+    if (!gateFirstName.trim() || !gateLastName.trim() || !gateEmail.trim() || !gatePhone.trim() || !gateBirthDate || gatePassword.length < 8) {
+      setGateError('Veuillez renseigner votre nom, prénom, e-mail, téléphone, date de naissance et un mot de passe (8 caractères min.).');
+      return;
+    }
+    if (gatePassword !== gatePasswordConfirm) {
+      setGateError('Les deux mots de passe ne correspondent pas.');
       return;
     }
     setGateLoading(true);
@@ -375,8 +381,8 @@ export default function Adhesion() {
         password: gatePassword,
         first_name: gateFirstName.trim(),
         last_name: gateLastName.trim(),
-        phone: gatePhone.trim() || undefined,
-        birth_date: gateBirthDate || undefined,
+        phone: gatePhone.trim(),
+        birth_date: gateBirthDate,
         gender: gateGender || undefined,
       });
     } catch (err) {
@@ -395,6 +401,10 @@ export default function Adhesion() {
         setSubmitError(
           'Veuillez renseigner votre e-mail et un mot de passe (8 caractères min.) pour créer votre accès membre en même temps que votre adhésion.'
         );
+        return;
+      }
+      if (accountPassword !== accountPasswordConfirm) {
+        setSubmitError('Les deux mots de passe ne correspondent pas.');
         return;
       }
       if (isMinorParticipant && (!guardianFirstName.trim() || !guardianLastName.trim())) {
@@ -682,10 +692,11 @@ export default function Adhesion() {
                       />
                     </label>
                     <label className="field">
-                      <span className="field-label">Téléphone (optionnel)</span>
+                      <span className="field-label">Téléphone</span>
                       <input
                         type="tel"
                         className="input"
+                        required
                         value={gatePhone}
                         onChange={(e) => setGatePhone(e.target.value)}
                         placeholder="06 12 34 56 78"
@@ -695,10 +706,11 @@ export default function Adhesion() {
 
                   <div className="grid grid-2" style={{ gap: 12 }}>
                     <label className="field">
-                      <span className="field-label">Date de naissance (optionnel)</span>
+                      <span className="field-label">Date de naissance</span>
                       <input
                         type="date"
                         className="input"
+                        required
                         value={gateBirthDate}
                         onChange={(e) => setGateBirthDate(e.target.value)}
                       />
@@ -718,18 +730,34 @@ export default function Adhesion() {
                     </label>
                   </div>
 
-                  <label className="field">
-                    <span className="field-label">Mot de passe (8 caractères min.)</span>
-                    <input
-                      type="password"
-                      className="input"
-                      required
-                      minLength={8}
-                      value={gatePassword}
-                      onChange={(e) => setGatePassword(e.target.value)}
-                      placeholder="Créer un mot de passe"
-                    />
-                  </label>
+                  <div className="grid grid-2" style={{ gap: 12 }}>
+                    <label className="field">
+                      <span className="field-label">Mot de passe (8 caractères min.)</span>
+                      <input
+                        type="password"
+                        className="input"
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={gatePassword}
+                        onChange={(e) => setGatePassword(e.target.value)}
+                        placeholder="Créer un mot de passe"
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Confirmer le mot de passe</span>
+                      <input
+                        type="password"
+                        className="input"
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={gatePasswordConfirm}
+                        onChange={(e) => setGatePasswordConfirm(e.target.value)}
+                        placeholder="Confirmer le mot de passe"
+                      />
+                    </label>
+                  </div>
 
                   <button type="submit" disabled={gateLoading} className="btn btn-primary btn-lg">
                     <span>{gateLoading ? 'Création du compte...' : 'Créer mon compte et continuer l’inscription'}</span>
@@ -1254,12 +1282,26 @@ export default function Adhesion() {
                             className="input"
                             required
                             minLength={8}
+                            autoComplete="new-password"
                             value={accountPassword}
                             onChange={(e) => setAccountPassword(e.target.value)}
                             placeholder="Créer un mot de passe"
                           />
                         </label>
                       </div>
+                      <label className="field">
+                        <span className="field-label">Confirmer le mot de passe</span>
+                        <input
+                          type="password"
+                          className="input"
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={accountPasswordConfirm}
+                          onChange={(e) => setAccountPasswordConfirm(e.target.value)}
+                          placeholder="Confirmer le mot de passe"
+                        />
+                      </label>
                     </div>
                   )}
                 </div>
