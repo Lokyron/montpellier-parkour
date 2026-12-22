@@ -5,6 +5,7 @@ import { getDb } from '../db.js';
 import { AppError } from '../middleware/error.js';
 import { incrementPromoUsage } from './pricing.js';
 import { sendTransactionalEmail } from './brevo.js';
+import { notifyMemberSync } from './syncWebhook.js';
 
 export function isStripeConfigured() {
   const { stripeSecretKey } = getConfig();
@@ -388,6 +389,10 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
   });
 
   tx();
+
+  if (result && !result.alreadyProcessed && result.type === 'membership' && result.membership?.status === 'active') {
+    notifyMemberSync(result.membership.user_id, { db, force: true });
+  }
 
   if (emailJob) {
     await sendTransactionalEmail(emailJob);

@@ -11,6 +11,7 @@ import { escapeHtml, sendTransactionalEmail, syncContactsToBrevo } from '../lib/
 import { issueEmailVerification, issuePasswordReset } from './auth.js';
 import { buildUserSnapshot, moveToTrash, restoreFromTrash } from '../lib/trash.js';
 import { captureMembershipHold, createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
+import { notifyCourseSync, notifyMemberSync } from '../lib/syncWebhook.js';
 import {
   calculateMembershipPricing,
   normalizeOptionalIdArrayJson,
@@ -448,6 +449,7 @@ router.put(
     );
 
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    notifyMemberSync(targetId, { db, snapshot: updated });
     res.json({ member: sanitizeUser(updated) });
   })
 );
@@ -524,7 +526,13 @@ router.delete(
       user: req.user,
     });
 
+    const hadActiveMembership = Boolean(
+      db.prepare("SELECT id FROM memberships WHERE user_id = ? AND status = 'active' LIMIT 1").get(targetId)
+    );
     db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
+    if (hadActiveMembership) {
+      notifyMemberSync(targetId, { db, force: true, snapshot: user });
+    }
     res.json({ ok: true, deleted_id: targetId });
   })
 );
@@ -675,6 +683,7 @@ router.post(
       .get(membershipId);
 
     res.json({ ok: true, membership: formatMembershipRow(row) });
+    notifyMemberSync(targetId, { db, force: true });
   })
 );
 
@@ -725,6 +734,7 @@ router.delete(
     });
 
     tx();
+    notifyMemberSync(targetId, { db, force: true });
     res.json({ ok: true, revoked_id: membershipId });
   })
 );
@@ -1291,6 +1301,9 @@ router.put(
     const updatedMembership = db
       .prepare('SELECT * FROM memberships WHERE id = ?')
       .get(membershipId);
+    if (updatedMembership?.status === 'active') {
+      notifyMemberSync(updatedMembership.user_id, { db, force: true });
+    }
     const updatedDocs = db
       .prepare(
         `SELECT id, membership_id, user_id, doc_type, original_name, status, review_note, reviewed_by, reviewed_at, created_at
@@ -1442,6 +1455,9 @@ router.post(
     }
 
     const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membershipId);
+    if (updated?.status === 'active') {
+      notifyMemberSync(updated.user_id, { db, force: true });
+    }
 
     await sendTransactionalEmail({
       to: membership.email,
@@ -1861,6 +1877,7 @@ router.post(
         : null;
 
     const createdEventIds = [];
+    const createdSessionIds = [];
     const tx = db.transaction(() => {
       for (let i = 0; i < occurrenceDates.length; i += 1) {
         const occStart = occurrenceDates[i];
@@ -1890,6 +1907,7 @@ router.post(
               req.user.id
             );
           linkedSessionId = Number(sessionInfo.lastInsertRowid);
+          createdSessionIds.push(linkedSessionId);
         }
 
         const info = db
@@ -1932,6 +1950,10 @@ router.post(
     });
 
     tx();
+
+    for (const sid of createdSessionIds) {
+      notifyCourseSync(sid, { db });
+    }
 
     const createdEventId = createdEventIds[0];
 
@@ -2148,6 +2170,7 @@ router.put(
               .all(existing.series_id)
         : [existing];
 
+    const updatedSessionIds = [];
     const tx = db.transaction(() => {
       const sessionGroupId = resolveSessionGroupId(db, fields.group_id, nextTargetGroupIds);
 
@@ -2199,6 +2222,9 @@ router.put(
             );
           linkedSessionId = Number(sessionInfo.lastInsertRowid);
         }
+        if (linkedSessionId) {
+          updatedSessionIds.push(linkedSessionId);
+        }
 
         db.prepare(
           `UPDATE events
@@ -2238,6 +2264,10 @@ router.put(
 
     tx();
 
+    for (const sid of updatedSessionIds) {
+      notifyCourseSync(sid, { db });
+    }
+
     const item = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
     res.json({ item: formatEventRow(item), updatedCount: targetOccurrences.length });
   })
@@ -2269,6 +2299,7 @@ router.delete(
           : db.prepare('SELECT * FROM events WHERE series_id = ?').all(existing.series_id)
         : [existing];
 
+    const deletedSessions = [];
     const tx = db.transaction(() => {
       for (const occ of targets) {
         const linkedSession = occ.linked_session_id
@@ -2285,10 +2316,15 @@ router.delete(
         db.prepare('DELETE FROM events WHERE id = ?').run(occ.id);
         if (occ.linked_session_id) {
           db.prepare('DELETE FROM planning_sessions WHERE id = ?').run(occ.linked_session_id);
+          if (linkedSession) deletedSessions.push(linkedSession);
         }
       }
     });
     tx();
+
+    for (const sess of deletedSessions) {
+      notifyCourseSync(sess.id, { db, snapshot: sess });
+    }
 
     res.json({ deleted: true, id: eventId, deletedCount: targets.length });
   })

@@ -39,6 +39,7 @@ export function getConfig() {
     cookieSecure: process.env.COOKIE_SECURE === 'true',
     corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
     publicUrl: process.env.PUBLIC_URL || 'http://localhost:5173',
+    appPublicUrl: process.env.APP_PUBLIC_URL || process.env.PUBLIC_URL || 'http://localhost:5173',
     stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
     stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
     stripePublishableKey:

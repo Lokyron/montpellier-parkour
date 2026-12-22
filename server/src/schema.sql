@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS users (
   password_reset_token TEXT,
   password_reset_expires_at TEXT,
   brevo_synced_at TEXT,
+  sync_id TEXT,
+  updated_at TEXT,
+  deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -43,6 +46,9 @@ CREATE TABLE IF NOT EXISTS minors (
   emergency_contact_name TEXT,
   emergency_contact_phone TEXT,
   emergency_contact_relationship TEXT,
+  sync_id TEXT,
+  updated_at TEXT,
+  deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -54,7 +60,10 @@ CREATE TABLE IF NOT EXISTS course_groups (
   level TEXT NOT NULL,
   annual_price_cents INTEGER NOT NULL,
   schedule_json TEXT NOT NULL,
-  description TEXT
+  description TEXT,
+  sync_id TEXT,
+  updated_at TEXT,
+  deleted_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS membership_campaigns (
@@ -121,6 +130,9 @@ CREATE TABLE IF NOT EXISTS planning_sessions (
   meeting_point TEXT NOT NULL,
   notes TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  sync_id TEXT,
+  updated_at TEXT,
+  deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -131,6 +143,9 @@ CREATE TABLE IF NOT EXISTS attendance (
   minor_id INTEGER REFERENCES minors(id) ON DELETE CASCADE,
   status TEXT NOT NULL CHECK(status IN ('present','absent','excused')),
   marked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  sync_id TEXT,
+  updated_at TEXT,
+  deleted_at TEXT,
   marked_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -166,6 +181,9 @@ CREATE TABLE IF NOT EXISTS events (
   image_url TEXT,
   target_group_ids_json TEXT,
   series_id TEXT,
+  sync_id TEXT,
+  updated_at TEXT,
+  deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -287,6 +305,9 @@ CREATE TABLE IF NOT EXISTS chat_channels (
   event_id INTEGER REFERENCES events(id) ON DELETE CASCADE,
   session_id INTEGER REFERENCES planning_sessions(id) ON DELETE CASCADE,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  sync_id TEXT,
+  updated_at TEXT,
+  deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -353,4 +374,21 @@ CREATE TABLE IF NOT EXISTS chat_reads (
   last_read_message_id INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (channel_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS app_sync_connections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  connector_id TEXT NOT NULL UNIQUE,
+  webhook_url TEXT NOT NULL,
+  webhook_secret TEXT NOT NULL,
+  api_key_hash TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS app_pairing_codes (
+  code TEXT PRIMARY KEY,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
 );

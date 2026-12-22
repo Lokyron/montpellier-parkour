@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import { generateRecurringDates, SCHOOL_HOLIDAY_ZONES } from '../utils/schoolHolidays';
 import {
   BarChart3,
@@ -38,6 +39,7 @@ import {
   Send,
   Crosshair,
   RotateCcw,
+  Smartphone,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -403,6 +405,63 @@ export default function AdminCockpit() {
   const [events, setEvents] = useState([]);
   const [checkinCode, setCheckinCode] = useState('');
   const [checkinResult, setCheckinResult] = useState(null);
+
+  const [pairingPayload, setPairingPayload] = useState(null);
+  const [pairingSecondsLeft, setPairingSecondsLeft] = useState(0);
+  const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairingError, setPairingError] = useState('');
+  const [syncConnections, setSyncConnections] = useState([]);
+  const [revokingSyncId, setRevokingSyncId] = useState(null);
+
+  const loadSyncConnections = useCallback(async () => {
+    if (!['super_admin', 'secretaire'].includes(role)) return;
+    try {
+      const data = await api.get('/api/sync/connections');
+      setSyncConnections(data.connections || []);
+    } catch {
+      // Ignore silent load error
+    }
+  }, [role]);
+
+  useEffect(() => {
+    loadSyncConnections();
+  }, [loadSyncConnections]);
+
+  useEffect(() => {
+    if (pairingSecondsLeft <= 0) return undefined;
+    const timer = setInterval(() => {
+      setPairingSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [pairingSecondsLeft]);
+
+  const handleGeneratePairingCode = async () => {
+    setPairingLoading(true);
+    setPairingError('');
+    try {
+      const data = await api.post('/api/sync/pairing-code', {});
+      setPairingPayload(data);
+      setPairingSecondsLeft(300);
+    } catch (err) {
+      setPairingError(err.message || 'Impossible de générer le QR code.');
+    } finally {
+      setPairingLoading(false);
+    }
+  };
+
+  const handleRevokeSyncConnection = async (connectionId) => {
+    setRevokingSyncId(connectionId);
+    setPairingError('');
+    try {
+      await api.del(`/api/sync/connections/${connectionId}`);
+      setSyncConnections((prev) => prev.filter((c) => c.id !== connectionId));
+      setFeedback({ type: 'success', text: 'Application mobile déconnectée.' });
+    } catch (err) {
+      setPairingError(err.message || 'Impossible de déconnecter cette application.');
+    } finally {
+      setRevokingSyncId(null);
+    }
+  };
 
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -2386,6 +2445,131 @@ export default function AdminCockpit() {
                 </table>
               </div>
             </div>
+
+            {['super_admin', 'secretaire'].includes(role) && (
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <h3 className="display-md" style={{ fontSize: '1.1rem', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Smartphone size={18} />
+                      <span>Connecter à l’application mobile</span>
+                    </h3>
+                    <p className="text-muted-light" style={{ fontSize: '0.88rem', margin: '4px 0 0' }}>
+                      Générez un QR code éphémère (valable 5 minutes) à scanner depuis l’écran de connexion de l’application mobile V2.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={pairingLoading}
+                    onClick={handleGeneratePairingCode}
+                  >
+                    <QrCode size={15} />
+                    <span>
+                      {pairingLoading
+                        ? 'Génération...'
+                        : pairingPayload
+                        ? 'Régénérer le QR code'
+                        : 'Connecter à l’application mobile'}
+                    </span>
+                  </button>
+                </div>
+
+                {pairingError && (
+                  <div className="text-danger" style={{ fontSize: '0.88rem' }}>
+                    {pairingError}
+                  </div>
+                )}
+
+                {pairingPayload && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 20,
+                      flexWrap: 'wrap',
+                      padding: 16,
+                      borderRadius: 12,
+                      backgroundColor: 'var(--bg-surface, #f8f9fa)',
+                      border: '1px solid var(--border-subtle, #e2e8f0)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        backgroundColor: '#fff',
+                        padding: 12,
+                        borderRadius: 10,
+                        border: '1px solid #e2e8f0',
+                        opacity: pairingSecondsLeft > 0 ? 1 : 0.35,
+                      }}
+                    >
+                      <QRCodeSVG value={JSON.stringify(pairingPayload)} size={196} level="M" />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 220 }}>
+                      <div className="font-mono" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                        {pairingPayload.clubName}
+                      </div>
+                      <div className="text-muted-light font-mono" style={{ fontSize: '0.78rem' }}>
+                        URL : {pairingPayload.platformUrl}
+                      </div>
+                      <div
+                        className="font-mono"
+                        style={{
+                          fontSize: '0.95rem',
+                          fontWeight: 700,
+                          color: pairingSecondsLeft > 0 ? 'var(--accent, #ea580c)' : 'var(--danger, #dc2626)',
+                        }}
+                      >
+                        {pairingSecondsLeft > 0
+                          ? `Expire dans ${String(Math.floor(pairingSecondsLeft / 60)).padStart(2, '0')}:${String(
+                              pairingSecondsLeft % 60
+                            ).padStart(2, '0')}`
+                          : 'QR code expiré — cliquez sur « Régénérer le QR code »'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {syncConnections.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+                    <div className="font-mono text-muted-light" style={{ fontSize: '0.75rem' }}>
+                      APPLICATIONS CONNECTÉES ({syncConnections.length})
+                    </div>
+                    {syncConnections.map((conn) => (
+                      <div
+                        key={conn.id}
+                        className="flex-between"
+                        style={{
+                          gap: 12,
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border-subtle, #e2e8f0)',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <strong className="font-mono" style={{ fontSize: '0.84rem' }}>
+                            {conn.connector_id}
+                          </strong>
+                          <span className="text-muted-light font-mono" style={{ fontSize: '0.75rem' }}>
+                            {conn.webhook_url}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          disabled={revokingSyncId === conn.id}
+                          onClick={() => handleRevokeSyncConnection(conn.id)}
+                        >
+                          <Trash2 size={14} />
+                          <span>{revokingSyncId === conn.id ? 'Révocation...' : 'Déconnecter'}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}
@@ -6027,6 +6211,131 @@ export default function AdminCockpit() {
                 </table>
               </div>
             </div>
+
+            {['super_admin', 'secretaire'].includes(role) && (
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <h3 className="display-md" style={{ fontSize: '1.1rem', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Smartphone size={18} />
+                      <span>Connecter à l’application mobile</span>
+                    </h3>
+                    <p className="text-muted-light" style={{ fontSize: '0.88rem', margin: '4px 0 0' }}>
+                      Générez un QR code éphémère (valable 5 minutes) à scanner depuis l’écran de connexion de l’application mobile V2.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={pairingLoading}
+                    onClick={handleGeneratePairingCode}
+                  >
+                    <QrCode size={15} />
+                    <span>
+                      {pairingLoading
+                        ? 'Génération...'
+                        : pairingPayload
+                        ? 'Régénérer le QR code'
+                        : 'Connecter à l’application mobile'}
+                    </span>
+                  </button>
+                </div>
+
+                {pairingError && (
+                  <div className="text-danger" style={{ fontSize: '0.88rem' }}>
+                    {pairingError}
+                  </div>
+                )}
+
+                {pairingPayload && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 20,
+                      flexWrap: 'wrap',
+                      padding: 16,
+                      borderRadius: 12,
+                      backgroundColor: 'var(--bg-surface, #f8f9fa)',
+                      border: '1px solid var(--border-subtle, #e2e8f0)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        backgroundColor: '#fff',
+                        padding: 12,
+                        borderRadius: 10,
+                        border: '1px solid #e2e8f0',
+                        opacity: pairingSecondsLeft > 0 ? 1 : 0.35,
+                      }}
+                    >
+                      <QRCodeSVG value={JSON.stringify(pairingPayload)} size={196} level="M" />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 220 }}>
+                      <div className="font-mono" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                        {pairingPayload.clubName}
+                      </div>
+                      <div className="text-muted-light font-mono" style={{ fontSize: '0.78rem' }}>
+                        URL : {pairingPayload.platformUrl}
+                      </div>
+                      <div
+                        className="font-mono"
+                        style={{
+                          fontSize: '0.95rem',
+                          fontWeight: 700,
+                          color: pairingSecondsLeft > 0 ? 'var(--accent, #ea580c)' : 'var(--danger, #dc2626)',
+                        }}
+                      >
+                        {pairingSecondsLeft > 0
+                          ? `Expire dans ${String(Math.floor(pairingSecondsLeft / 60)).padStart(2, '0')}:${String(
+                              pairingSecondsLeft % 60
+                            ).padStart(2, '0')}`
+                          : 'QR code expiré — cliquez sur « Régénérer le QR code »'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {syncConnections.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+                    <div className="font-mono text-muted-light" style={{ fontSize: '0.75rem' }}>
+                      APPLICATIONS CONNECTÉES ({syncConnections.length})
+                    </div>
+                    {syncConnections.map((conn) => (
+                      <div
+                        key={conn.id}
+                        className="flex-between"
+                        style={{
+                          gap: 12,
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border-subtle, #e2e8f0)',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <strong className="font-mono" style={{ fontSize: '0.84rem' }}>
+                            {conn.connector_id}
+                          </strong>
+                          <span className="text-muted-light font-mono" style={{ fontSize: '0.75rem' }}>
+                            {conn.webhook_url}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          disabled={revokingSyncId === conn.id}
+                          onClick={() => handleRevokeSyncConnection(conn.id)}
+                        >
+                          <Trash2 size={14} />
+                          <span>{revokingSyncId === conn.id ? 'Révocation...' : 'Déconnecter'}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}

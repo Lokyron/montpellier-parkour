@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +85,9 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'password_reset_expires_at',
       sql: 'ALTER TABLE users ADD COLUMN password_reset_expires_at TEXT',
     },
+    { name: 'sync_id', sql: 'ALTER TABLE users ADD COLUMN sync_id TEXT' },
+    { name: 'updated_at', sql: 'ALTER TABLE users ADD COLUMN updated_at TEXT' },
+    { name: 'deleted_at', sql: 'ALTER TABLE users ADD COLUMN deleted_at TEXT' },
   ],
   minors: [
     {
@@ -106,6 +110,24 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'emergency_contact_relationship',
       sql: 'ALTER TABLE minors ADD COLUMN emergency_contact_relationship TEXT',
     },
+    { name: 'sync_id', sql: 'ALTER TABLE minors ADD COLUMN sync_id TEXT' },
+    { name: 'updated_at', sql: 'ALTER TABLE minors ADD COLUMN updated_at TEXT' },
+    { name: 'deleted_at', sql: 'ALTER TABLE minors ADD COLUMN deleted_at TEXT' },
+  ],
+  course_groups: [
+    { name: 'sync_id', sql: 'ALTER TABLE course_groups ADD COLUMN sync_id TEXT' },
+    { name: 'updated_at', sql: 'ALTER TABLE course_groups ADD COLUMN updated_at TEXT' },
+    { name: 'deleted_at', sql: 'ALTER TABLE course_groups ADD COLUMN deleted_at TEXT' },
+  ],
+  planning_sessions: [
+    { name: 'sync_id', sql: 'ALTER TABLE planning_sessions ADD COLUMN sync_id TEXT' },
+    { name: 'updated_at', sql: 'ALTER TABLE planning_sessions ADD COLUMN updated_at TEXT' },
+    { name: 'deleted_at', sql: 'ALTER TABLE planning_sessions ADD COLUMN deleted_at TEXT' },
+  ],
+  attendance: [
+    { name: 'sync_id', sql: 'ALTER TABLE attendance ADD COLUMN sync_id TEXT' },
+    { name: 'updated_at', sql: 'ALTER TABLE attendance ADD COLUMN updated_at TEXT' },
+    { name: 'deleted_at', sql: 'ALTER TABLE attendance ADD COLUMN deleted_at TEXT' },
   ],
   memberships: [
     {
@@ -216,6 +238,9 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'series_id',
       sql: 'ALTER TABLE events ADD COLUMN series_id TEXT',
     },
+    { name: 'sync_id', sql: 'ALTER TABLE events ADD COLUMN sync_id TEXT' },
+    { name: 'updated_at', sql: 'ALTER TABLE events ADD COLUMN updated_at TEXT' },
+    { name: 'deleted_at', sql: 'ALTER TABLE events ADD COLUMN deleted_at TEXT' },
     {
       name: 'image_url',
       sql: 'ALTER TABLE events ADD COLUMN image_url TEXT',
@@ -476,6 +501,73 @@ function ensureSchemaMigrations(db) {
         );
       }
     })();
+  }
+
+  ensureSyncMetadata(db);
+}
+
+const SYNCED_TABLES = [
+  'users',
+  'minors',
+  'course_groups',
+  'planning_sessions',
+  'attendance',
+  'events',
+];
+
+const SQLITE_UUID_V4_EXPR =
+  "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6)))";
+const SQLITE_ISO_NOW_EXPR = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+function ensureSyncMetadata(db) {
+  const nowIso = new Date().toISOString();
+  for (const table of SYNCED_TABLES) {
+    const cols = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    if (!cols.has('sync_id')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN sync_id TEXT`);
+    }
+    if (!cols.has('updated_at')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN updated_at TEXT`);
+    }
+    if (!cols.has('deleted_at')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN deleted_at TEXT`);
+    }
+
+    const missingSync = db.prepare(`SELECT id FROM ${table} WHERE sync_id IS NULL`).all();
+    if (missingSync.length > 0) {
+      const upd = db.prepare(`UPDATE ${table} SET sync_id = ? WHERE id = ?`);
+      db.transaction(() => {
+        for (const row of missingSync) {
+          upd.run(crypto.randomUUID(), row.id);
+        }
+      })();
+    }
+
+    db.prepare(`UPDATE ${table} SET updated_at = ? WHERE updated_at IS NULL`).run(nowIso);
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_${table}_sync_id ON ${table}(sync_id)`);
+
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS trg_${table}_sync_insert
+      AFTER INSERT ON ${table}
+      FOR EACH ROW
+      WHEN NEW.sync_id IS NULL OR NEW.updated_at IS NULL
+      BEGIN
+        UPDATE ${table}
+        SET sync_id = COALESCE(NEW.sync_id, ${SQLITE_UUID_V4_EXPR}),
+            updated_at = COALESCE(NEW.updated_at, ${SQLITE_ISO_NOW_EXPR})
+        WHERE id = NEW.id;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_${table}_sync_update
+      AFTER UPDATE ON ${table}
+      FOR EACH ROW
+      WHEN NEW.updated_at IS OLD.updated_at OR NEW.updated_at IS NULL
+      BEGIN
+        UPDATE ${table}
+        SET updated_at = ${SQLITE_ISO_NOW_EXPR}
+        WHERE id = NEW.id;
+      END;
+    `);
   }
 }
 

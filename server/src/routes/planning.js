@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getDb } from '../db.js';
 import { authenticate, optionalAuth, requireRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
+import { notifyAttendanceSync, notifyCourseSync } from '../lib/syncWebhook.js';
 import { getInvitedEventsForUser } from './events.js';
 
 const router = Router();
@@ -201,6 +202,7 @@ router.post(
       .get(info.lastInsertRowid);
 
     res.status(201).json({ session });
+    notifyCourseSync(session.id, { db });
   })
 );
 
@@ -273,6 +275,7 @@ router.put(
       .get(sessionId);
 
     res.json({ session });
+    notifyCourseSync(session.id, { db });
   })
 );
 
@@ -283,10 +286,12 @@ router.delete(
   asyncHandler(async (req, res) => {
     const sessionId = Number(req.params.id);
     const db = getDb();
+    const existing = db.prepare('SELECT * FROM planning_sessions WHERE id = ?').get(sessionId);
     const resDel = db.prepare('DELETE FROM planning_sessions WHERE id = ?').run(sessionId);
     if (resDel.changes === 0) {
       throw new AppError(404, 'Séance introuvable.');
     }
+    notifyCourseSync(sessionId, { db, snapshot: existing });
     res.json({ ok: true });
   })
 );
@@ -381,6 +386,7 @@ router.post(
        DO UPDATE SET status = excluded.status, marked_by = excluded.marked_by, marked_at = datetime('now')`
     );
 
+    const syncedAttendance = [];
     const tx = db.transaction((rows) => {
       for (const entry of rows) {
         const status = String(entry?.status || '').trim();
@@ -400,12 +406,14 @@ router.post(
           }
           userId = userId || minor.parent_user_id;
           upsertMinor.run(sessionId, userId, minorId, status, req.user.id);
+          syncedAttendance.push({ userId, minorId, status });
         } else if (userId !== null) {
           const user = db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
           if (!user) {
             throw new AppError(404, `Utilisateur #${userId} introuvable.`);
           }
           upsertAdult.run(sessionId, userId, status, req.user.id);
+          syncedAttendance.push({ userId, minorId: null, status });
         } else {
           throw new AppError(400, 'Chaque entrée doit spécifier user_id ou minor_id.');
         }
@@ -413,6 +421,10 @@ router.post(
     });
 
     tx(entries);
+
+    for (const item of syncedAttendance) {
+      notifyAttendanceSync(sessionId, item.userId, item.minorId, item.status, { db });
+    }
 
     const updated = db
       .prepare('SELECT * FROM attendance WHERE session_id = ? ORDER BY id ASC')

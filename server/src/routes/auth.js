@@ -9,6 +9,7 @@ import { authenticator } from 'otplib';
 import QRCode from 'qrcode';
 import { getDb } from '../db.js';
 import { getConfig } from '../config.js';
+import { notifyMemberSync } from '../lib/syncWebhook.js';
 import {
   authenticate,
   optionalAuth,
@@ -423,6 +424,7 @@ router.delete(
     removeLocalAvatarFile(existing?.avatar_url);
 
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    notifyMemberSync(req.user.id, { db, snapshot: updated });
     res.json({ user: sanitizeUser(updated) });
   })
 );
@@ -492,6 +494,7 @@ router.put(
     );
 
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    notifyMemberSync(req.user.id, { db, snapshot: updated });
     res.json({ user: sanitizeUser(updated) });
   })
 );
