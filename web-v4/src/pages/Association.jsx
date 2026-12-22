@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Shield, Users, MapPin, ArrowRight, CheckCircle2, Pencil, Compass, Camera, X, Clock, ChevronDown } from 'lucide-react';
+import { Shield, Users, MapPin, CheckCircle2, Pencil, Compass, Camera, X, Clock, ChevronDown } from 'lucide-react';
 import { AMP_VALUES, TEAM_ROSTER, OFFICIAL_ASSETS } from '../data/ampData';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -192,7 +192,6 @@ export default function Association() {
                 <Link to="/carte-des-spots-et-voyages" className="btn btn-primary btn-sm">
                   <MapPin size={14} />
                   <span>Explorer la carte des spots &amp; voyages</span>
-                  <ArrowRight size={14} />
                 </Link>
               </div>
             </div>

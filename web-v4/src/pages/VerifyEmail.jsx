@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, AlertCircle, Mail, ArrowRight } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Mail } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
@@ -70,7 +70,6 @@ export default function VerifyEmail() {
           <div className="flex-row" style={{ justifyContent: 'center', gap: 10 }}>
             <Link to={isAuthenticated ? '/espace-membre' : '/connexion'} className="btn btn-primary">
               <span>{isAuthenticated ? 'Accéder à mon espace' : 'Me connecter'}</span>
-              <ArrowRight size={15} />
             </Link>
           </div>
         </div>

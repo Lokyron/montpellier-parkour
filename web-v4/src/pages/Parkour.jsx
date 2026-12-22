@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ArrowRight, Shield, Compass, Trophy, Globe } from 'lucide-react';
+import { CheckCircle2, Shield, Compass, Trophy, Globe } from 'lucide-react';
 import { OFFICIAL_ASSETS } from '../data/ampData';
 
 const HISTORY_GALLERY = [
@@ -406,7 +406,6 @@ export default function Parkour() {
             <div className="flex-row t4-fpk-banner__actions" style={{ gap: 10, flexWrap: 'wrap' }}>
               <Link to="/cours-et-tarifs" className="btn btn-primary btn-sm">
                 <span>Découvrir nos cours</span>
-                <ArrowRight size={14} />
               </Link>
               <Link to="/adhesion" className="btn btn-outline-light btn-sm">
                 <span>Adhérer à l’AMP</span>

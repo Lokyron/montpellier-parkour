@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Calendar, UserPlus, MapPin, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, UserPlus, MapPin, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { OFFICIAL_ASSETS } from '../data/ampData';
 
 const HERO_SLIDES = [
@@ -93,7 +93,6 @@ export default function Landing() {
               <Link to="/adhesion?group=10-14-deb" className="btn t4-hero__cta-signup">
                 <UserPlus size={16} aria-hidden="true" />
                 <span>Démarrer mon inscription</span>
-                <ArrowRight size={15} aria-hidden="true" />
               </Link>
             </div>
 
@@ -274,7 +273,6 @@ export default function Landing() {
                 </span>
                 <Link to="/adhesion?group=10-14-deb" className="btn btn-primary btn-sm">
                   <span>S&apos;inscrire</span>
-                  <ArrowRight size={14} />
                 </Link>
               </div>
             </article>
@@ -294,7 +292,6 @@ export default function Landing() {
                 </span>
                 <Link to="/adhesion?group=15-deb" className="btn btn-primary btn-sm">
                   <span>S&apos;inscrire</span>
-                  <ArrowRight size={14} />
                 </Link>
               </div>
             </article>
@@ -314,7 +311,6 @@ export default function Landing() {
                 </span>
                 <Link to="/stages-et-evenements" className="btn btn-primary btn-sm">
                   <span>Voir les stages</span>
-                  <ArrowRight size={14} />
                 </Link>
               </div>
             </article>

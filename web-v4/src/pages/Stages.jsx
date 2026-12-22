@@ -11,7 +11,6 @@ import {
   Users,
   CheckCircle2,
   AlertCircle,
-  ArrowRight,
   X,
   List,
 } from 'lucide-react';
@@ -768,7 +767,6 @@ export default function Stages() {
                   </div>
                   <Link to="/espace-membre" className="btn btn-primary">
                     <span>Accéder à mon Espace Membre</span>
-                    <ArrowRight size={15} />
                   </Link>
                 </div>
               ) : selectedEvent.registration_mode === 'none' ? (
@@ -822,7 +820,6 @@ export default function Stages() {
                   <div className="mt-3 flex-between">
                     <Link to="/espace-membre" className="btn btn-primary btn-sm">
                       <span>Voir dans mon Espace Membre</span>
-                      <ArrowRight size={15} />
                     </Link>
                   </div>
                 </div>
@@ -838,7 +835,6 @@ export default function Stages() {
                   <div className="flex-row" style={{ gap: 10, flexWrap: 'wrap' }}>
                     <Link to="/inscription" state={{ from: '/stages-et-evenements' }} className="btn btn-primary">
                       <span>Créer un compte</span>
-                      <ArrowRight size={15} />
                     </Link>
                     <Link to="/connexion" state={{ from: '/stages-et-evenements' }} className="btn btn-outline-light">
                       <span>Me connecter</span>

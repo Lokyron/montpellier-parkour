@@ -5,7 +5,6 @@ import {
   UserPlus,
   ShieldCheck,
   AlertCircle,
-  ArrowRight,
   Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -377,7 +376,6 @@ function AuthPortal({ initialMode = 'login' }) {
                 >
                   <UserPlus size={17} />
                   <span>{submitting ? 'Création du compte...' : 'Créer mon compte'}</span>
-                  <ArrowRight size={16} />
                 </button>
               </form>
             )}

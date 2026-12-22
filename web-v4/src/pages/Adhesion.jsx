@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Tag,
   AlertCircle,
-  ArrowRight,
   UserCheck,
   Users,
   Upload,
@@ -734,7 +733,6 @@ export default function Adhesion() {
 
                   <button type="submit" disabled={gateLoading} className="btn btn-primary btn-lg">
                     <span>{gateLoading ? 'Création du compte...' : 'Créer mon compte et continuer l’inscription'}</span>
-                    <ArrowRight size={16} />
                   </button>
                 </form>
               </div>
@@ -811,7 +809,6 @@ export default function Adhesion() {
                 </button>
                 <Link to="/espace-membre" className="btn btn-outline-light">
                   <span>Suivre mon dossier dans l’Espace Membre</span>
-                  <ArrowRight size={16} />
                 </Link>
                 <Link to="/documents-et-rgpd" className="btn btn-outline-light">
                   <span>Documents officiels</span>

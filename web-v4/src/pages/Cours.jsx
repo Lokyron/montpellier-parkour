@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, Clock, MapPin, Check, ArrowRight, Info, Tag, Pencil, Calculator } from 'lucide-react';
+import { Calendar, Clock, MapPin, Check, Info, Tag, Pencil, Calculator } from 'lucide-react';
 import { COURSE_GROUPS, INCLUDED_KIT, OFFICIAL_ASSETS } from '../data/ampData';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -94,7 +94,6 @@ function CourseColumn({ indexLabel, categoryTitle, subtitle, priceLabel, groups,
 
             <Link to={`/adhesion?group=${group.id}`} className="btn btn-dark btn-sm" style={{ marginTop: 'auto' }}>
               <span>S’inscrire en {group.title}</span>
-              <ArrowRight size={15} />
             </Link>
           </article>
         ))}
@@ -441,7 +440,6 @@ export default function Cours() {
                     style={{ width: '100%' }}
                   >
                     <span>M’inscrire avec cette formule</span>
-                    <ArrowRight size={15} />
                   </Link>
                 </div>
               </div>
@@ -461,7 +459,6 @@ export default function Cours() {
               </div>
               <Link to="/carte-des-spots-et-voyages" className="btn btn-sm btn-outline-light">
                 <span>Voir les spots sur la carte</span>
-                <ArrowRight size={14} />
               </Link>
             </div>
           </div>

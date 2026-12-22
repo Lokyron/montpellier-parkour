@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, ShieldCheck, Upload, Lock, ArrowRight, ChevronDown } from 'lucide-react';
+import { FileText, ShieldCheck, Upload, Lock, ChevronDown } from 'lucide-react';
 
 const REQUIRED_DOCS = [
   {
@@ -125,7 +125,6 @@ export default function Documents() {
               </p>
               <Link to="/adhesion" className="btn btn-outline-light btn-sm mt-3">
                 <span>Démarrer une adhésion</span>
-                <ArrowRight size={14} />
               </Link>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Lock, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
+import { Lock, CheckCircle2, AlertCircle } from 'lucide-react';
 import { api } from '../lib/api';
 
 export default function ResetPassword() {
@@ -53,7 +53,6 @@ export default function ResetPassword() {
               </div>
               <Link to="/connexion" className="btn btn-primary">
                 <span>Me connecter</span>
-                <ArrowRight size={15} />
               </Link>
             </div>
           ) : (

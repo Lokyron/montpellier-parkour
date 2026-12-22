@@ -17,7 +17,6 @@ import {
   Trash2,
   CheckCircle2,
   AlertCircle,
-  ArrowRight,
   UserCheck,
   MessageSquare,
   ChevronDown,
@@ -734,7 +733,6 @@ export default function Layout({ children }) {
                   style={{ width: '100%' }}
                 >
                   <span>{checkingOut ? 'Traitement en cours...' : 'Valider et payer'}</span>
-                  <ArrowRight size={16} />
                 </button>
               </div>
             )}
