@@ -237,7 +237,7 @@ function getCalendarTypeDefaults(eventType) {
 }
 
 export default function AdminCockpit() {
-  const { user, refresh: refreshAuth } = useAuth();
+  const { user, refresh: refreshAuth, hasRole } = useAuth();
   const toast = useToast();
   const role = user?.role || 'membre';
   const [searchParams, setSearchParams] = useSearchParams();
