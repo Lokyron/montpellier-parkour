@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-const ADMIN_ROLES = new Set(['super_admin', 'secretaire', 'tresoriere', 'encadrant']);
+const ADMIN_ROLES = new Set(['administrateur', 'president', 'tresorier', 'secretaire', 'encadrant']);
 
 function AuthPortal({ initialMode = 'login' }) {
   const { login, verify2FA, register } = useAuth();

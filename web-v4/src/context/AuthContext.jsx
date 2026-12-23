@@ -3,12 +3,20 @@ import { api } from '../lib/api';
 
 const AuthContext = createContext(null);
 
-const ADMIN_ROLES = new Set(['super_admin', 'secretaire', 'tresoriere', 'encadrant']);
+const ADMIN_ROLES = new Set(['administrateur', 'president', 'tresorier', 'secretaire', 'encadrant']);
 
 function normalizeUser(raw) {
   if (!raw) return null;
+  const roles =
+    Array.isArray(raw.roles) && raw.roles.length > 0
+      ? raw.roles
+      : raw.role
+      ? [raw.role]
+      : ['membre'];
   return {
     ...raw,
+    role: raw.role || roles[0] || 'membre',
+    roles,
     firstName: raw.first_name ?? raw.firstName ?? '',
     lastName: raw.last_name ?? raw.lastName ?? '',
     totpEnabled: Boolean(raw.totp_enabled ?? raw.totpEnabled),
@@ -75,8 +83,9 @@ export function AuthProvider({ children }) {
 
   const hasRole = useCallback(
     (...roles) => {
-      if (!user?.role) return false;
-      return roles.includes(user.role);
+      if (!user) return false;
+      const userRoles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role];
+      return userRoles.some((r) => roles.includes(r));
     },
     [user]
   );
@@ -86,9 +95,9 @@ export function AuthProvider({ children }) {
       user,
       loading,
       isAuthenticated: Boolean(user),
-      isAdmin: Boolean(user?.role && ADMIN_ROLES.has(user.role)),
-      isSuperAdmin: user?.role === 'super_admin',
-      isCoach: user?.role === 'encadrant' || user?.role === 'super_admin',
+      isAdmin: Boolean(user && (user.roles || [user.role]).some((r) => ADMIN_ROLES.has(r))),
+      isSuperAdmin: Boolean(user && (user.roles || [user.role]).includes('administrateur')),
+      isCoach: Boolean(user && (user.roles || [user.role]).some((r) => ['encadrant', 'administrateur', 'president'].includes(r))),
       hasRole,
       login,
       verify2FA,

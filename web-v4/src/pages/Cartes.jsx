@@ -9,7 +9,7 @@ import mapPoints from '../data/mapPoints.json';
 
 export default function Cartes() {
   const { isAuthenticated, isAdmin, hasRole } = useAuth();
-  const isStaff = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere', 'encadrant');
+  const isStaff = isAdmin && hasRole('administrateur', 'president', 'secretaire', 'tresorier', 'encadrant');
 
   const [activeMap, setActiveMap] = useState('all');
   const [mobileView, setMobileView] = useState('list');

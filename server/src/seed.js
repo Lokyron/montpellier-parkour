@@ -77,7 +77,8 @@ export function seedDatabase() {
         first_name: 'Théo',
         last_name: 'Caffin',
         phone: '0612345601',
-        role: 'super_admin',
+        role: 'administrateur',
+        roles_json: JSON.stringify(['administrateur', 'president', 'encadrant']),
         avatar_url: '/assets/official/team-theo.jpg',
         team_title: 'Président & Encadrant',
         parkour_since: 'Pratique le parkour depuis 2012 (14 ans)',
@@ -99,7 +100,8 @@ export function seedDatabase() {
         first_name: 'Floriane',
         last_name: 'Moreau',
         phone: '0612345603',
-        role: 'tresoriere',
+        role: 'tresorier',
+        roles_json: JSON.stringify(['tresorier']),
         avatar_url: '/assets/official/team-floriane.jpg',
         team_title: 'Trésorière',
         parkour_since: 'Pratique le parkour depuis 2017 (9 ans)',
@@ -164,11 +166,12 @@ export function seedDatabase() {
 
     if (userCount === 0) {
       const insertUser = db.prepare(
-        `INSERT OR IGNORE INTO users (email, password_hash, first_name, last_name, phone, role, avatar_url, team_title)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO users (email, password_hash, first_name, last_name, phone, role, roles_json, avatar_url, team_title)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       for (const u of demoUsers) {
-        insertUser.run(u.email, passwordHash, u.first_name, u.last_name, u.phone, u.role, u.avatar_url || null, u.team_title || null);
+        const rolesJson = u.roles_json || JSON.stringify([u.role]);
+        insertUser.run(u.email, passwordHash, u.first_name, u.last_name, u.phone, u.role, rolesJson, u.avatar_url || null, u.team_title || null);
       }
     }
     // Backfill avatar_url / team_title / parkour_since / team_bio only if NULL on existing seeded accounts

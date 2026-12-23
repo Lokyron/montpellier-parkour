@@ -14,6 +14,10 @@ let dbInstance = null;
 const TABLE_COLUMN_MIGRATIONS = {
   users: [
     {
+      name: 'roles_json',
+      sql: `ALTER TABLE users ADD COLUMN roles_json TEXT NOT NULL DEFAULT '["membre"]'`,
+    },
+    {
       name: 'assigned_group_id',
       sql: 'ALTER TABLE users ADD COLUMN assigned_group_id INTEGER REFERENCES course_groups(id)',
     },
@@ -400,6 +404,7 @@ function ensureSchemaMigrations(db) {
     (!eventsTable.sql.includes("'cours'") || eventsTable.sql.includes("'interclub'"))
   ) {
     db.pragma('foreign_keys = OFF');
+    db.pragma('legacy_alter_table = ON');
     try {
       db.transaction(() => {
         db.exec(`
@@ -454,7 +459,8 @@ function ensureSchemaMigrations(db) {
         `);
       })();
     } finally {
-      db.pragma('foreign_keys = ON');
+      db.pragma('legacy_alter_table = OFF');
+    db.pragma('foreign_keys = ON');
     }
   }
 
@@ -501,6 +507,103 @@ function ensureSchemaMigrations(db) {
         );
       }
     })();
+  }
+
+  const usersTable = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get();
+  if (
+    usersTable?.sql &&
+    (usersTable.sql.includes("'super_admin'") || usersTable.sql.includes("'tresoriere'"))
+  ) {
+    const existingCols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+    const hasRolesJson = existingCols.has('roles_json');
+    const rolesExpr = hasRolesJson
+      ? `COALESCE(NULLIF(roles_json, ''), json_array(CASE role WHEN 'super_admin' THEN 'administrateur' WHEN 'tresoriere' THEN 'tresorier' ELSE role END))`
+      : `json_array(CASE role WHEN 'super_admin' THEN 'administrateur' WHEN 'tresoriere' THEN 'tresorier' ELSE role END)`;
+
+    db.pragma('foreign_keys = OFF');
+    db.pragma('legacy_alter_table = ON');
+    db.exec(`
+      ALTER TABLE users RENAME TO users_old;
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        first_name TEXT NOT NULL,
+        last_name TEXT NOT NULL,
+        phone TEXT,
+        birth_date TEXT,
+        gender TEXT CHECK(gender IN ('M','F','Autre') OR gender IS NULL),
+        role TEXT NOT NULL DEFAULT 'membre' CHECK(role IN ('administrateur','president','tresorier','secretaire','encadrant','membre')),
+        roles_json TEXT NOT NULL DEFAULT '["membre"]',
+        avatar_url TEXT,
+        team_title TEXT,
+        team_pole TEXT,
+        team_bio TEXT,
+        parkour_since TEXT,
+        show_in_team INTEGER NOT NULL DEFAULT 1,
+        assigned_group_id INTEGER REFERENCES course_groups(id) ON DELETE SET NULL,
+        is_group_admin INTEGER NOT NULL DEFAULT 0,
+        totp_secret TEXT,
+        totp_enabled INTEGER NOT NULL DEFAULT 0,
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        email_verify_token_hash TEXT,
+        password_reset_token_hash TEXT,
+        password_reset_expires_at TEXT,
+        token_version INTEGER NOT NULL DEFAULT 0,
+        brevo_synced_at TEXT,
+        sync_id TEXT,
+        updated_at TEXT,
+        deleted_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO users (
+        id, email, password_hash, first_name, last_name, phone,
+        birth_date, gender, role, roles_json,
+        avatar_url, team_title, team_pole, team_bio, parkour_since, show_in_team,
+        assigned_group_id, is_group_admin,
+        totp_secret, totp_enabled, email_verified, email_verify_token_hash,
+        password_reset_token_hash, password_reset_expires_at, token_version, brevo_synced_at,
+        sync_id, updated_at, deleted_at, created_at
+      )
+      SELECT
+        id, email, password_hash, first_name, last_name, phone,
+        ${existingCols.has('birth_date') ? 'birth_date' : 'NULL'},
+        ${existingCols.has('gender') ? 'gender' : 'NULL'},
+        CASE role WHEN 'super_admin' THEN 'administrateur' WHEN 'tresoriere' THEN 'tresorier' ELSE role END,
+        replace(replace(${rolesExpr}, '"super_admin"', '"administrateur"'), '"tresoriere"', '"tresorier"'),
+        ${existingCols.has('avatar_url') ? 'avatar_url' : 'NULL'},
+        ${existingCols.has('team_title') ? 'team_title' : 'NULL'},
+        ${existingCols.has('team_pole') ? 'team_pole' : 'NULL'},
+        ${existingCols.has('team_bio') ? 'team_bio' : 'NULL'},
+        ${existingCols.has('parkour_since') ? 'parkour_since' : 'NULL'},
+        ${existingCols.has('show_in_team') ? 'show_in_team' : '1'},
+        ${existingCols.has('assigned_group_id') ? 'assigned_group_id' : 'NULL'},
+        ${existingCols.has('is_group_admin') ? 'is_group_admin' : '0'},
+        ${existingCols.has('totp_secret') ? 'totp_secret' : 'NULL'},
+        ${existingCols.has('totp_enabled') ? 'totp_enabled' : '0'},
+        ${existingCols.has('email_verified') ? 'email_verified' : '0'},
+        ${existingCols.has('email_verify_token_hash') ? 'email_verify_token_hash' : 'NULL'},
+        ${existingCols.has('password_reset_token_hash') ? 'password_reset_token_hash' : 'NULL'},
+        ${existingCols.has('password_reset_expires_at') ? 'password_reset_expires_at' : 'NULL'},
+        ${existingCols.has('token_version') ? 'token_version' : '0'},
+        ${existingCols.has('brevo_synced_at') ? 'brevo_synced_at' : 'NULL'},
+        ${existingCols.has('sync_id') ? 'sync_id' : 'NULL'},
+        ${existingCols.has('updated_at') ? 'updated_at' : 'NULL'},
+        ${existingCols.has('deleted_at') ? 'deleted_at' : 'NULL'},
+        created_at
+      FROM users_old;
+      DROP TABLE users_old;
+    `);
+    db.pragma('legacy_alter_table = OFF');
+    db.pragma('foreign_keys = ON');
+  } else {
+    db.exec(`
+      UPDATE users
+      SET roles_json = json_array(role)
+      WHERE roles_json IS NULL OR roles_json = '' OR roles_json = '[]';
+    `);
   }
 
   ensureSyncMetadata(db);

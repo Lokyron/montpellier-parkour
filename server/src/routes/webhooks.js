@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import {
   fulfillCheckoutSession,
@@ -141,7 +141,7 @@ paymentsRouter.post(
     }
 
     const db = getDb();
-    const isStaff = ['super_admin', 'secretaire', 'tresoriere'].includes(req.user.role);
+    const isStaff = userHasAnyRole(req.user, 'administrateur', 'president', 'tresorier', 'secretaire');
 
     if (type === 'membership') {
       const row = entity_id

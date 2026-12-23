@@ -5,13 +5,13 @@ import path from 'node:path';
 import multer from 'multer';
 import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, requireRole, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { sendTransactionalEmail } from '../lib/brevo.js';
 
 const router = Router();
 
-const STAFF_ROLES = new Set(['super_admin', 'secretaire', 'tresoriere', 'encadrant']);
+const STAFF_ROLES = new Set(['administrateur', 'president', 'secretaire', 'tresorier', 'encadrant']);
 const MAX_FILES_PER_MESSAGE = 5;
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 Mo
 
@@ -133,7 +133,7 @@ function getUserGroupIds(db, userId) {
  */
 export function canAccessChannel(db, user, channel) {
   if (!user || !channel) return false;
-  if (STAFF_ROLES.has(user.role)) {
+  if (userHasAnyRole(user, ...STAFF_ROLES)) {
     return true;
   }
 
@@ -507,7 +507,7 @@ router.get(
  */
 router.post(
   '/channels',
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const name = String(req.body?.name || '').trim();
     if (!name) {
@@ -544,7 +544,7 @@ router.post(
  */
 router.put(
   '/channels/:id',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const db = getDb();
     const channelId = Number(req.params.id);
@@ -592,7 +592,7 @@ router.put(
  */
 router.delete(
   '/channels/:id',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const db = getDb();
     const channelId = Number(req.params.id);

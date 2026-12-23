@@ -17,15 +17,17 @@ const MEDIA_MIME_TYPES = {
 };
 
 const ROLE_DEFAULT_TITLE = {
-  super_admin: 'Président & Encadrant',
-  tresoriere: 'Trésorière',
+  administrateur: 'Administrateur',
+  president: 'Président',
+  tresorier: 'Trésorier',
   secretaire: 'Secrétaire',
   encadrant: 'Encadrant',
 };
 
 const ROLE_POLE = {
-  super_admin: 'Bureau / Encadrement',
-  tresoriere: 'Bureau',
+  administrateur: 'Bureau / Encadrement',
+  president: 'Bureau',
+  tresorier: 'Bureau',
   secretaire: 'Bureau',
   encadrant: 'Encadrement',
 };
@@ -36,17 +38,18 @@ function getDynamicTeam(db) {
       `SELECT id, first_name, last_name, role, avatar_url, team_title, team_pole, team_bio, parkour_since
        FROM users
        WHERE (
-         role IN ('super_admin', 'secretaire', 'tresoriere', 'encadrant')
+         role IN ('administrateur', 'president', 'tresorier', 'secretaire', 'encadrant')
          OR (team_pole IS NOT NULL AND TRIM(team_pole) != '')
        )
          AND COALESCE(show_in_team, 1) = 1
        ORDER BY
          CASE role
-           WHEN 'super_admin' THEN 1
-           WHEN 'tresoriere' THEN 2
-           WHEN 'secretaire' THEN 3
-           WHEN 'encadrant' THEN 4
-           ELSE 5
+           WHEN 'administrateur' THEN 1
+           WHEN 'president' THEN 2
+           WHEN 'tresorier' THEN 3
+           WHEN 'secretaire' THEN 4
+           WHEN 'encadrant' THEN 5
+           ELSE 6
          END ASC,
          id ASC`
     )

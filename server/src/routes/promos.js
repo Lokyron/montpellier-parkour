@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getDb } from '../db.js';
-import { optionalAuth } from '../middleware/auth.js';
+import { optionalAuth, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculateMembershipPricing, calculatePricing, parseIdArrayJson } from '../lib/pricing.js';
 
@@ -33,8 +33,7 @@ router.post(
       }
     }
 
-    const isStaff =
-      req.user && ['super_admin', 'secretaire', 'tresoriere'].includes(req.user.role);
+    const isStaff = userHasAnyRole(req.user, 'administrateur', 'president', 'tresorier', 'secretaire');
     const resolvedUserId =
       isStaff && req.body?.user_id !== undefined && req.body?.user_id !== null && req.body?.user_id !== ''
         ? Number(req.body.user_id)

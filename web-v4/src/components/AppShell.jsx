@@ -14,9 +14,10 @@ import { useAuth } from '../context/AuthContext';
 import ChatDrawer from './ChatDrawer';
 
 const ROLE_LABELS = {
-  super_admin: 'Super Admin',
+  administrateur: 'Administrateur',
+  president: 'Président',
   secretaire: 'Secrétaire',
-  tresoriere: 'Trésorerie',
+  tresorier: 'Trésorier',
   encadrant: 'Encadrant',
   membre: 'Adhérent',
 };

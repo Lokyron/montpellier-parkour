@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getDb, getSetting } from '../db.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculateMembershipPricing } from '../lib/pricing.js';
 import { createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
@@ -412,7 +412,7 @@ router.post(
     if (!membership) {
       throw new AppError(404, 'Adhésion introuvable.');
     }
-    if (membership.user_id !== req.user.id && !['super_admin', 'secretaire'].includes(req.user.role)) {
+    if (membership.user_id !== req.user.id && !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire')) {
       throw new AppError(403, 'Accès refusé à cette adhésion.');
     }
     if (membership.status === 'active') {

@@ -10,7 +10,7 @@ import { AppError, asyncHandler } from '../middleware/error.js';
 import { moveToTrash } from '../lib/trash.js';
 
 const router = Router();
-const STAFF_ROLES = ['super_admin', 'secretaire', 'tresoriere', 'encadrant'];
+const STAFF_ROLES = ['administrateur', 'president', 'tresorier', 'secretaire', 'encadrant'];
 
 function getSpotsMediaDir() {
   const { uploadsDir } = getConfig();

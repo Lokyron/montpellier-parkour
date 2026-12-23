@@ -104,7 +104,7 @@ function CourseColumn({ indexLabel, categoryTitle, subtitle, priceLabel, groups,
 
 export default function Cours() {
   const { isAdmin, hasRole } = useAuth();
-  const canEditPricing = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere');
+  const canEditPricing = isAdmin && hasRole('administrateur', 'president', 'secretaire', 'tresorier');
   const youthGroups = COURSE_GROUPS.filter((g) => g.ageCategory === '10-14 ans');
   const adultGroups = COURSE_GROUPS.filter((g) => g.ageCategory === '+15 ans');
   const [mobileAgeTab, setMobileAgeTab] = useState('jeunes');

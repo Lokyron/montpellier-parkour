@@ -2,7 +2,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import QRCode from 'qrcode';
 import { getDb } from '../db.js';
-import { authenticate, optionalAuth, requireRole } from '../middleware/auth.js';
+import { authenticate, optionalAuth, requireRole, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculatePricing, incrementPromoUsage, parseIdArrayJson } from '../lib/pricing.js';
 import { createCheckoutSession } from '../lib/stripe.js';
@@ -96,7 +96,7 @@ eventsRouter.get('/', optionalAuth, (req, res, next) => {
       return res.json({ events: getInvitedEventsForUser(db, req.user.id) });
     }
 
-    const isStaff = req.user && ['super_admin', 'secretaire'].includes(req.user.role);
+    const isStaff = userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire');
     const showAll = isStaff && (req.query.all === '1' || req.query.all === 'true');
 
     const rows = db
@@ -193,7 +193,7 @@ eventsRouter.post(
         if (!req.user) {
           throw new AppError(401, 'Connexion requise : cet événement est réservé aux membres de l’association.');
         }
-        const isStaffUser = ['super_admin', 'secretaire', 'tresoriere', 'encadrant'].includes(req.user.role);
+        const isStaffUser = userHasAnyRole(req.user, 'administrateur', 'president', 'tresorier', 'secretaire', 'encadrant');
         const hasAnyMembership = Boolean(
           db
             .prepare(
@@ -504,21 +504,21 @@ const handleCheckin = asyncHandler(async (req, res) => {
 eventsRouter.post(
   '/checkin',
   authenticate,
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   handleCheckin
 );
 
 eventsRouter.post(
   '/:id/checkin',
   authenticate,
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   handleCheckin
 );
 
 eventsRouter.patch(
   '/:id/registrations/:regId/checkin',
   authenticate,
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const eventId = Number(req.params.id);
     const regId = Number(req.params.regId);

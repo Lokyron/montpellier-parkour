@@ -53,70 +53,70 @@ const ADMIN_TABS = [
     label: 'Tableau de bord',
     icon: BarChart3,
     group: 'Pilotage',
-    roles: ['super_admin', 'secretaire', 'tresoriere'],
+    roles: ['administrateur', 'president', 'tresorier', 'secretaire'],
   },
   {
     id: 'members',
     label: 'Adhérents & Dossiers',
     icon: Users,
     group: 'Adhérents & Cours',
-    roles: ['super_admin', 'secretaire', 'tresoriere'],
+    roles: ['administrateur', 'president', 'tresorier', 'secretaire', 'encadrant'],
   },
   {
     id: 'campaigns',
     label: 'Campagnes & Saisons',
     icon: Award,
     group: 'Adhérents & Cours',
-    roles: ['super_admin', 'secretaire', 'tresoriere'],
+    roles: ['administrateur', 'president', 'tresorier', 'secretaire'],
   },
   {
     id: 'calendar',
     label: 'Calendrier & Événements',
     icon: Calendar,
     group: 'Adhérents & Cours',
-    roles: ['super_admin', 'secretaire', 'tresoriere', 'encadrant'],
+    roles: ['administrateur', 'president', 'secretaire', 'encadrant'],
   },
   {
     id: 'finance',
     label: 'Finances, Tarifs & Aides',
     icon: Sliders,
     group: 'Finances & Boutique',
-    roles: ['super_admin', 'secretaire', 'tresoriere'],
+    roles: ['administrateur', 'president', 'tresorier'],
   },
   {
     id: 'shop',
     label: 'Boutique & Commandes',
     icon: ShoppingBag,
     group: 'Finances & Boutique',
-    roles: ['super_admin', 'secretaire', 'tresoriere'],
+    roles: ['administrateur', 'president', 'tresorier', 'secretaire'],
   },
   {
     id: 'brevo',
     label: 'Brevo & RGPD',
     icon: Mail,
     group: 'Communication & Site',
-    roles: ['super_admin', 'secretaire'],
+    roles: ['administrateur', 'president', 'secretaire'],
   },
   {
     id: 'spots',
     label: 'Spots & Carte',
     icon: MapPin,
     group: 'Communication & Site',
-    roles: ['super_admin', 'secretaire', 'tresoriere', 'encadrant'],
+    roles: ['administrateur', 'president', 'secretaire', 'encadrant'],
   },
   {
     id: 'content',
     label: 'Contenu & Photos',
     icon: Image,
     group: 'Communication & Site',
-    roles: ['super_admin', 'secretaire'],
+    roles: ['administrateur', 'president', 'secretaire'],
   },
   {
     id: 'trash',
     label: 'Corbeille',
     icon: Trash2,
     group: 'Communication & Site',
-    roles: ['super_admin', 'secretaire', 'tresoriere'],
+    roles: ['administrateur', 'president', 'tresorier', 'secretaire'],
   },
 ];
 
@@ -128,7 +128,7 @@ function resolveLegacyTab(raw) {
   return { tab: raw, sub: null };
 }
 
-const ROLES_LIST = ['super_admin', 'secretaire', 'tresoriere', 'encadrant', 'membre'];
+const ROLES_LIST = ['administrateur', 'president', 'tresorier', 'secretaire', 'encadrant', 'membre'];
 
 const OFFICIAL_EVENT_PHOTOS = [
   { label: 'Stage & Initiation', url: '/assets/official/activite-initiation.jpg' },
@@ -261,8 +261,8 @@ export default function AdminCockpit() {
   }, [user]);
 
   const allowedTabs = useMemo(
-    () => ADMIN_TABS.filter((t) => t.roles.includes(role)),
-    [role]
+    () => ADMIN_TABS.filter((t) => hasRole(...t.roles)),
+    [hasRole]
   );
 
   const [activeTab, setActiveTab] = useState(() => {
@@ -415,7 +415,7 @@ export default function AdminCockpit() {
   const [revokingSyncId, setRevokingSyncId] = useState(null);
 
   const loadSyncConnections = useCallback(async () => {
-    if (!['super_admin', 'secretaire'].includes(role)) return;
+    if (!hasRole('administrateur', 'president', 'secretaire')) return;
     try {
       const data = await api.get('/api/sync/connections');
       setSyncConnections(data.connections || []);
@@ -627,11 +627,11 @@ export default function AdminCockpit() {
       if (tabId === 'overview') {
         const [statsRes, ordRes, prodRes, dosRes, calRes] = await Promise.all([
           api.get('/api/admin/stats'),
-          ['super_admin', 'secretaire', 'tresoriere'].includes(role)
+          hasRole('administrateur', 'president', 'secretaire', 'tresorier')
             ? api.get('/api/admin/orders').catch(() => ({ orders: [] }))
             : Promise.resolve({ orders: [] }),
           api.get('/api/shop/products').catch(() => ({ products: [] })),
-          ['super_admin', 'secretaire'].includes(role)
+          hasRole('administrateur', 'president', 'secretaire')
             ? api.get('/api/admin/dossiers').catch(() => ({ dossiers: [] }))
             : Promise.resolve({ dossiers: [] }),
           api.get('/api/admin/calendar').catch(() => ({ items: [] })),
@@ -692,7 +692,7 @@ export default function AdminCockpit() {
         const [res, ov, dosRes] = await Promise.all([
           api.get('/api/admin/members'),
           api.get('/api/public/overview').catch(() => ({ course_groups: [] })),
-          ['super_admin', 'secretaire'].includes(role)
+          hasRole('administrateur', 'president', 'secretaire')
             ? api.get('/api/admin/dossiers').catch(() => ({ dossiers: [] }))
             : Promise.resolve({ dossiers: [] }),
         ]);
@@ -1086,6 +1086,7 @@ export default function AdminCockpit() {
       last_name: m.last_name || '',
       phone: m.phone || '',
       role: m.role || 'membre',
+      roles: Array.isArray(m.roles) && m.roles.length > 0 ? m.roles : [m.role || 'membre'],
       assigned_group_id: m.assigned_group_id ? String(m.assigned_group_id) : (m.primary_group_id ? String(m.primary_group_id) : ''),
       is_group_admin: false,
       team_title: m.team_title || '',
@@ -1116,8 +1117,12 @@ export default function AdminCockpit() {
         show_in_team: memberDraft.show_in_team,
       });
       const currentMember = members.find((m) => m.id === selectedMemberId);
-      if (role === 'super_admin' && currentMember && memberDraft.role !== currentMember.role) {
-        await api.put(`/api/admin/members/${selectedMemberId}/role`, { role: memberDraft.role });
+      const currentRoles = (currentMember?.roles || [currentMember?.role || 'membre']).slice().sort().join(',');
+      const nextRoles = (memberDraft.roles || [memberDraft.role || 'membre']).slice().sort().join(',');
+      if (hasRole('administrateur') && currentMember && nextRoles !== currentRoles) {
+        await api.put(`/api/admin/members/${selectedMemberId}/role`, {
+          roles: memberDraft.roles?.length ? memberDraft.roles : [memberDraft.role || 'membre'],
+        });
       }
       setFeedback({ type: 'success', text: 'Fiche membre enregistrée.' });
       await loadTabData('members');
@@ -2070,7 +2075,7 @@ export default function AdminCockpit() {
             <span className="app-topbar__status-dot" />
             <span>Rôle : {role}</span>
           </span>
-          {(role === 'super_admin' || role === 'tresoriere') && (
+          {hasRole('administrateur', 'president', 'tresorier') && (
             <a href="/api/admin/finance/export" className="btn btn-primary btn-sm">
               <Download size={14} />
               <span>Export CSV</span>
@@ -2252,7 +2257,7 @@ export default function AdminCockpit() {
                     </p>
                   </div>
                   <div className="flex-row" style={{ gap: 8 }}>
-                    {allowedTabs.some((t) => t.id === 'members') && ['super_admin', 'secretaire'].includes(role) && (
+                    {allowedTabs.some((t) => t.id === 'members') && hasRole('administrateur', 'president', 'secretaire') && (
                       <button
                         type="button"
                         onClick={() => {
@@ -2314,7 +2319,7 @@ export default function AdminCockpit() {
                             {d.group_name} · {d.status}
                           </div>
                         </div>
-                        {allowedTabs.some((t) => t.id === 'members') && ['super_admin', 'secretaire'].includes(role) && (
+                        {allowedTabs.some((t) => t.id === 'members') && hasRole('administrateur', 'president', 'secretaire') && (
                           <button
                             type="button"
                             onClick={() => {
@@ -2502,7 +2507,7 @@ export default function AdminCockpit() {
               </div>
             </div>
 
-            {['super_admin', 'secretaire'].includes(role) && (
+            {hasRole('administrateur', 'president', 'secretaire') && (
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
                   <div>
@@ -2663,7 +2668,7 @@ export default function AdminCockpit() {
 
           {financeSubTab === 'groups' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-              {(role === 'super_admin' || role === 'tresoriere') && (
+              {hasRole('administrateur', 'president', 'tresorier') && (
                 <div className="card card-offwhite flex-between" style={{ flexWrap: 'wrap', gap: 12, padding: '14px 18px' }}>
                   <div>
                     <strong style={{ fontSize: '0.96rem' }}>Saison Active</strong>
@@ -2868,7 +2873,7 @@ export default function AdminCockpit() {
                             <Save size={14} />
                             <span>{savingGroupId === g.id ? 'Enregistrement...' : 'Enregistrer'}</span>
                           </button>
-                          {(role === 'super_admin' || role === 'tresoriere') && (
+                          {hasRole('administrateur', 'president', 'tresorier') && (
                             <button
                               type="button"
                               disabled={deletingGroupId === g.id}
@@ -3317,7 +3322,7 @@ export default function AdminCockpit() {
                       : 'Absorbés par l’association'}
                   </strong>
                 </p>
-                {role === 'super_admin' || role === 'tresoriere' ? (
+                {hasRole('administrateur', 'president', 'tresorier') ? (
                   <button type="button" onClick={handleToggleStripeFees} className="btn btn-dark btn-sm mt-2">
                     {adminSettings.stripe_pass_fees
                       ? 'Absorber les frais Stripe'
@@ -3335,7 +3340,7 @@ export default function AdminCockpit() {
                 <p className="text-muted-light" style={{ fontSize: '0.9rem' }}>
                   Télécharge le grand livre des paiements (adhésions, boutique, événements).
                 </p>
-                {role === 'super_admin' || role === 'tresoriere' ? (
+                {hasRole('administrateur', 'president', 'tresorier') ? (
                   <a href="/api/admin/finance/export" className="btn btn-primary btn-sm mt-2">
                     <Download size={14} />
                     <span>Exporter le CSV comptable</span>
@@ -3848,7 +3853,7 @@ export default function AdminCockpit() {
                       <Users size={14} />
                       <span>Annuaire Membres ({members.length})</span>
                     </button>
-                    {['super_admin', 'secretaire'].includes(role) && (
+                    {hasRole('administrateur', 'president', 'secretaire') && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4035,7 +4040,7 @@ export default function AdminCockpit() {
                     </select>
                   </div>
 
-                  {['super_admin', 'secretaire'].includes(role) && selectedMemberIds.length > 0 && (
+                  {hasRole('administrateur', 'president', 'secretaire') && selectedMemberIds.length > 0 && (
                     <div
                       className="card card-offwhite"
                       style={{
@@ -4122,7 +4127,7 @@ export default function AdminCockpit() {
                           Reset MDP
                         </button>
 
-                        {role === 'super_admin' && (
+                        {hasRole('administrateur') && (
                           <>
                             <div className="flex-row" style={{ gap: 4 }}>
                               <select
@@ -4170,7 +4175,7 @@ export default function AdminCockpit() {
                     <table className="table">
                       <thead>
                         <tr>
-                          {['super_admin', 'secretaire'].includes(role) && (
+                          {hasRole('administrateur', 'president', 'secretaire') && (
                             <th style={{ width: 38 }}>
                               <input
                                 type="checkbox"
@@ -4204,7 +4209,7 @@ export default function AdminCockpit() {
                             onClick={() => openMemberSheet(m)}
                             style={{ cursor: 'pointer' }}
                           >
-                            {['super_admin', 'secretaire'].includes(role) && (
+                            {hasRole('administrateur', 'president', 'secretaire') && (
                               <td onClick={(e) => e.stopPropagation()}>
                                 <input
                                   type="checkbox"
@@ -4268,7 +4273,7 @@ export default function AdminCockpit() {
                               )}
                             </td>
                             <td onClick={(e) => e.stopPropagation()}>
-                              {role === 'super_admin' ? (
+                              {hasRole('administrateur') ? (
                                 <select
                                   className="select"
                                   style={{ padding: '6px 10px', minWidth: 135 }}
@@ -4306,7 +4311,7 @@ export default function AdminCockpit() {
                         ))}
                         {filteredSortedMembers.length === 0 && (
                           <tr>
-                            <td colSpan={['super_admin', 'secretaire'].includes(role) ? 7 : 6} style={{ textAlign: 'center', padding: 24 }} className="text-muted-light">
+                            <td colSpan={hasRole('administrateur', 'president', 'secretaire') ? 7 : 6} style={{ textAlign: 'center', padding: 24 }} className="text-muted-light">
                               Aucun membre ne correspond à ces critères.
                             </td>
                           </tr>
@@ -4417,7 +4422,7 @@ export default function AdminCockpit() {
                         </div>
                       </div>
 
-                    {['super_admin', 'secretaire'].includes(role) && (
+                    {hasRole('administrateur', 'president', 'secretaire') && (
                       <div
                         className="card card-offwhite"
                         style={{ padding: '10px 12px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
@@ -4523,21 +4528,40 @@ export default function AdminCockpit() {
                             onChange={(e) => setMemberDraft((p) => ({ ...p, phone: e.target.value }))}
                           />
                         </label>
-                        <label className="field">
-                          <span className="field-label">Rôle sur la plateforme</span>
-                          <select
-                            className="select"
-                            disabled={role !== 'super_admin'}
-                            value={memberDraft.role}
-                            onChange={(e) => setMemberDraft((p) => ({ ...p, role: e.target.value }))}
-                          >
-                            {ROLES_LIST.map((r) => (
-                              <option key={r} value={r}>
-                                {r}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                        <div className="field">
+                          <span className="field-label">Rôles sur la plateforme</span>
+                          <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
+                            {ROLES_LIST.map((r) => {
+                              const currentRoles = memberDraft.roles || [memberDraft.role || 'membre'];
+                              const checked = currentRoles.includes(r);
+                              return (
+                                <label
+                                  key={r}
+                                  className="badge badge-neutral-light"
+                                  style={{ cursor: hasRole('administrateur') ? 'pointer' : 'not-allowed', display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 9px' }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    disabled={!hasRole('administrateur')}
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      const next = e.target.checked
+                                        ? [...currentRoles.filter((x) => x !== 'membre' && x !== r), r]
+                                        : currentRoles.filter((x) => x !== r);
+                                      const finalRoles = next.length > 0 ? next : ['membre'];
+                                      setMemberDraft((p) => ({
+                                        ...p,
+                                        role: finalRoles[0],
+                                        roles: finalRoles,
+                                      }));
+                                    }}
+                                  />
+                                  <span>{r}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
 
                       <div className="card card-light" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -4684,7 +4708,7 @@ export default function AdminCockpit() {
                       </div>
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        {role === 'super_admin' && selectedMember?.id !== user?.id ? (
+                        {hasRole('administrateur') && selectedMember?.id !== user?.id ? (
                           <button
                             type="button"
                             onClick={() => handleDeleteMember(selectedMember)}
@@ -4750,16 +4774,26 @@ export default function AdminCockpit() {
                         <p className="text-muted-light" style={{ margin: 0 }}>Aucun mineur rattaché à ce compte.</p>
                       ) : (
                         selectedMember.minors.map((mi) => (
-                          <div key={mi.id} className="card card-light flex-between" style={{ padding: 12 }}>
-                            <div>
-                              <strong>{mi.first_name} {mi.last_name}</strong>
-                              <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
-                                Né(e) le {mi.birth_date || '-'}
+                          <div key={mi.id} className="card card-light" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <div className="flex-between">
+                              <div>
+                                <strong>{mi.first_name} {mi.last_name}</strong>
+                                <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
+                                  Né(e) le {mi.birth_date || '-'}
+                                  {mi.parent_relationship ? ` • Lien parent : ${mi.parent_relationship}` : ''}
+                                </div>
                               </div>
+                              {mi.age !== null && mi.age !== undefined && (
+                                <span className="badge badge-accent-light font-mono">{mi.age} ans</span>
+                              )}
                             </div>
-                            {mi.age !== null && mi.age !== undefined && (
-                              <span className="badge badge-accent-light font-mono">{mi.age} ans</span>
-                            )}
+                            <div className="text-muted-light" style={{ fontSize: '0.82rem', borderTop: '1px solid var(--border-light)', paddingTop: 6 }}>
+                              <strong>Urgence :</strong>{' '}
+                              {mi.emergency_contact_name || mi.emergency_contact_phone
+                                ? `${mi.emergency_contact_name || 'Contact'} (${mi.emergency_contact_phone || 'sans tél'})`
+                                : 'Non renseigné'}{' '}
+                              • <strong>Parent :</strong> {selectedMember.phone || selectedMember.email || '-'}
+                            </div>
                           </div>
                         ))
                       )}
@@ -6083,7 +6117,7 @@ export default function AdminCockpit() {
                     value={rgpdSeason}
                     onChange={(e) => setRgpdSeason(e.target.value)}
                   />
-                  {role === 'super_admin' ? (
+                  {hasRole('administrateur') ? (
                     <button
                       type="button"
                       onClick={handleRgpdPurge}
@@ -6154,7 +6188,7 @@ export default function AdminCockpit() {
                   />
                   <span>Afficher les éléments déjà restaurés</span>
                 </label>
-                {role === 'super_admin' && trashItems.some((i) => !i.restored_at) && (
+                {hasRole('administrateur') && trashItems.some((i) => !i.restored_at) && (
                   <button
                     type="button"
                     disabled={trashBusyId === 'all'}
@@ -6235,7 +6269,7 @@ export default function AdminCockpit() {
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             <div className="flex-row" style={{ justifyContent: 'flex-end', gap: 6 }}>
-                              {!it.restored_at && ['super_admin', 'secretaire'].includes(role) && (
+                              {!it.restored_at && hasRole('administrateur', 'president', 'secretaire') && (
                                 <button
                                   type="button"
                                   disabled={trashBusyId === it.id}
@@ -6246,7 +6280,7 @@ export default function AdminCockpit() {
                                   <span>{trashBusyId === it.id ? '...' : 'Restaurer'}</span>
                                 </button>
                               )}
-                              {role === 'super_admin' && (
+                              {hasRole('administrateur') && (
                                 <button
                                   type="button"
                                   disabled={trashBusyId === it.id}
@@ -6268,7 +6302,7 @@ export default function AdminCockpit() {
               </div>
             </div>
 
-            {['super_admin', 'secretaire'].includes(role) && (
+            {hasRole('administrateur', 'president', 'secretaire') && (
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
                   <div>
@@ -6396,7 +6430,7 @@ export default function AdminCockpit() {
         );
       })()}
 
-      {/* TAB: CONTENT & PHOTOS (super_admin & secretaire) */}
+      {/* TAB: CONTENT & PHOTOS (administrateur, president & secretaire) */}
       {activeTab === 'content' && (
         <form
           onSubmit={handleSaveSiteContent}

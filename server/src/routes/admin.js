@@ -5,7 +5,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { getConfig } from '../config.js';
 import { getDb, getSetting, setSetting } from '../db.js';
-import { authenticate, requireRole, ROLES, sanitizeUser } from '../middleware/auth.js';
+import { authenticate, normalizeRoleName, parseUserRoles, requireRole, ROLES, sanitizeUser, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { escapeHtml, sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
 import { issueEmailVerification, issuePasswordReset } from './auth.js';
@@ -171,7 +171,7 @@ function formatPromoRow(promo) {
 
 router.get(
   '/stats',
-  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier', 'encadrant'),
   (_req, res) => {
     const db = getDb();
 
@@ -247,7 +247,7 @@ router.get(
 
 router.get(
   '/events/:id/registrations',
-  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier', 'encadrant'),
   (req, res) => {
     const eventId = Number(req.params.id);
     const db = getDb();
@@ -272,7 +272,7 @@ router.get(
 
 router.get(
   '/members',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier', 'secretaire', 'encadrant'),
   (_req, res) => {
     const db = getDb();
     const calcAge = (birthStr) => {
@@ -287,11 +287,16 @@ router.get(
     };
 
     const allMinors = db
-      .prepare('SELECT id, parent_user_id, first_name, last_name, birth_date FROM minors ORDER BY id ASC')
+      .prepare(
+        `SELECT id, parent_user_id, first_name, last_name, birth_date, gender,
+                parent_relationship, emergency_contact_name, emergency_contact_phone, emergency_contact_relationship
+         FROM minors ORDER BY id ASC`
+      )
       .all();
     const allMemberships = db
       .prepare(
-        `SELECT m.id, m.user_id, m.minor_id, m.group_id, m.season, m.status, m.final_price_cents, m.birth_date, m.created_at,
+        `SELECT m.id, m.user_id, m.minor_id, m.group_id, m.season, m.status, m.final_price_cents, m.birth_date,
+                m.emergency_contact_name, m.emergency_contact_phone, m.created_at,
                 cg.name AS group_name, cg.age_category AS group_age_category
          FROM memberships m
          LEFT JOIN course_groups cg ON cg.id = m.group_id
@@ -313,7 +318,7 @@ router.get(
 
     const rows = db
       .prepare(
-        `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role,
+        `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role, u.roles_json,
                 u.birth_date, u.gender,
                 u.assigned_group_id, u.is_group_admin,
                 u.avatar_url, u.team_title, u.team_pole, u.team_bio, u.parkour_since, u.show_in_team,
@@ -337,8 +342,11 @@ router.get(
           userMemberships.find((m) => m.birth_date)?.birth_date ||
           userMinors.find((mi) => mi.birth_date)?.birth_date ||
           null;
+        const roles = parseUserRoles(u);
         return {
           ...u,
+          role: normalizeRoleName(u.role) || roles[0] || 'membre',
+          roles,
           totp_enabled: Boolean(u.totp_enabled),
           email_verified: Boolean(u.email_verified),
           is_group_admin: Boolean(u.is_group_admin),
@@ -358,7 +366,7 @@ router.get(
 
 router.put(
   '/members/:id/profile',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const targetId = Number(req.params.id);
     const db = getDb();
@@ -366,8 +374,8 @@ router.put(
     if (!user) {
       throw new AppError(404, 'Utilisateur introuvable.');
     }
-    if (user.role === 'super_admin' && req.user.role !== 'super_admin') {
-      throw new AppError(403, 'Seul un Super Admin peut modifier le profil d’un Super Admin.');
+    if (parseUserRoles(user).includes('administrateur') && !userHasAnyRole(req.user, 'administrateur')) {
+      throw new AppError(403, 'Seul un Administrateur peut modifier le profil d’un Administrateur.');
     }
 
     const firstName = req.body?.first_name !== undefined ? String(req.body.first_name).trim() : user.first_name;
@@ -456,34 +464,54 @@ router.put(
 
 router.put(
   '/members/:id/role',
-  requireRole('super_admin'),
+  requireRole('administrateur'),
   asyncHandler(async (req, res) => {
     const targetId = Number(req.params.id);
-    const newRole = String(req.body?.role || '').trim();
-
-    if (!ROLES.includes(newRole)) {
-      throw new AppError(400, `Rôle invalide. Valeurs autorisées : ${ROLES.join(', ')}.`);
+    const rawRoles = Array.isArray(req.body?.roles)
+      ? req.body.roles
+      : req.body?.role !== undefined
+      ? [req.body.role]
+      : [];
+    const normalizedRoles = [];
+    for (const r of rawRoles) {
+      const norm = normalizeRoleName(r);
+      if (!norm) {
+        throw new AppError(400, `Rôle invalide (${r}). Valeurs autorisées : ${ROLES.join(', ')}.`);
+      }
+      if (!normalizedRoles.includes(norm)) {
+        normalizedRoles.push(norm);
+      }
     }
+    if (normalizedRoles.length === 0) {
+      throw new AppError(400, `Au moins un rôle valide est requis (${ROLES.join(', ')}).`);
+    }
+    const nonMemberRoles = normalizedRoles.filter((r) => r !== 'membre');
+    const finalRoles = nonMemberRoles.length > 0 ? nonMemberRoles : ['membre'];
+    const primaryRole = finalRoles[0];
 
     const db = getDb();
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
     if (!user) {
       throw new AppError(404, 'Utilisateur introuvable.');
     }
-    if (user.role === 'super_admin' && req.user.role !== 'super_admin') {
-      throw new AppError(403, 'Seul un Super Admin peut modifier le profil d’un Super Admin.');
-    }
 
-    if (user.role === 'super_admin' && newRole !== 'super_admin') {
-      const superAdmins = db
-        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin'")
-        .get().c;
-      if (superAdmins <= 1) {
-        throw new AppError(409, 'Impossible de rétrograder le dernier Super Admin.');
+    const wasAdmin = parseUserRoles(user).includes('administrateur');
+    const willBeAdmin = finalRoles.includes('administrateur');
+    if (wasAdmin && !willBeAdmin) {
+      const adminCount = db
+        .prepare("SELECT role, roles_json FROM users")
+        .all()
+        .filter((u) => parseUserRoles(u).includes('administrateur')).length;
+      if (adminCount <= 1) {
+        throw new AppError(409, 'Impossible de rétrograder le dernier Administrateur.');
       }
     }
 
-    db.prepare('UPDATE users SET role = ?, token_version = token_version + 1 WHERE id = ?').run(newRole, targetId);
+    db.prepare('UPDATE users SET role = ?, roles_json = ?, token_version = token_version + 1 WHERE id = ?').run(
+      primaryRole,
+      JSON.stringify(finalRoles),
+      targetId
+    );
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
 
     res.json({ member: sanitizeUser(updated) });
@@ -492,7 +520,7 @@ router.put(
 
 router.delete(
   '/members/:id',
-  requireRole('super_admin'),
+  requireRole('administrateur'),
   asyncHandler(async (req, res) => {
     const targetId = Number(req.params.id);
     if (targetId === req.user.id) {
@@ -504,16 +532,14 @@ router.delete(
     if (!user) {
       throw new AppError(404, 'Utilisateur introuvable.');
     }
-    if (user.role === 'super_admin' && req.user.role !== 'super_admin') {
-      throw new AppError(403, 'Seul un Super Admin peut modifier le profil d’un Super Admin.');
-    }
 
-    if (user.role === 'super_admin') {
-      const superAdmins = db
-        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin'")
-        .get().c;
-      if (superAdmins <= 1) {
-        throw new AppError(409, 'Impossible de supprimer le dernier Super Admin.');
+    if (parseUserRoles(user).includes('administrateur')) {
+      const adminCount = db
+        .prepare("SELECT role, roles_json FROM users")
+        .all()
+        .filter((u) => parseUserRoles(u).includes('administrateur')).length;
+      if (adminCount <= 1) {
+        throw new AppError(409, 'Impossible de supprimer le dernier Administrateur.');
       }
     }
 
@@ -539,7 +565,7 @@ router.delete(
 
 router.post(
   '/members/:id/send-email',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const targetId = Number(req.params.id);
     const type = String(req.body?.type || '').trim();
@@ -594,7 +620,7 @@ router.post(
 
 router.post(
   '/members/:id/assign-membership',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const targetId = Number(req.params.id);
     const groupId = Number(req.body?.group_id);
@@ -689,7 +715,7 @@ router.post(
 
 router.delete(
   '/members/:id/memberships/:membershipId',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const targetId = Number(req.params.id);
     const membershipId = Number(req.params.membershipId);
@@ -741,7 +767,7 @@ router.delete(
 
 router.post(
   '/members/bulk',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const rawIds = Array.isArray(req.body?.user_ids) ? req.body.user_ids : [];
     const userIds = [...new Set(rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))];
@@ -792,7 +818,7 @@ router.post(
       );
 
       for (const t of targets) {
-        if (t.role === 'super_admin' && req.user.role !== 'super_admin') {
+        if (parseUserRoles(t).includes('administrateur') && !userHasAnyRole(req.user, 'administrateur')) {
           skippedCount += 1;
           continue;
         }
@@ -833,56 +859,58 @@ router.post(
     }
 
     if (action === 'change_role') {
-      if (req.user.role !== 'super_admin') {
-        throw new AppError(403, 'Seul un Super Admin peut modifier les rôles.');
+      if (!userHasAnyRole(req.user, 'administrateur')) {
+        throw new AppError(403, 'Seul un Administrateur peut modifier les rôles.');
       }
-      const nextRole = String(req.body?.role || '').trim();
-      if (!ROLES.includes(nextRole)) {
+      const nextRole = normalizeRoleName(req.body?.role);
+      if (!nextRole) {
         throw new AppError(400, 'Rôle invalide.');
       }
-      let superAdminsCount = db
-        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin'")
-        .get().c;
+      let adminsCount = db
+        .prepare('SELECT role, roles_json FROM users')
+        .all()
+        .filter((u) => parseUserRoles(u).includes('administrateur')).length;
       const stmt = db.prepare(
-        'UPDATE users SET role = ?, token_version = token_version + 1 WHERE id = ?'
+        'UPDATE users SET role = ?, roles_json = ?, token_version = token_version + 1 WHERE id = ?'
       );
       for (const t of targets) {
         if (t.id === req.user.id) {
           skippedCount += 1;
           continue;
         }
-        if (t.role === 'super_admin' && nextRole !== 'super_admin') {
-          if (superAdminsCount <= 1) {
+        if (parseUserRoles(t).includes('administrateur') && nextRole !== 'administrateur') {
+          if (adminsCount <= 1) {
             skippedCount += 1;
             continue;
           }
-          superAdminsCount -= 1;
+          adminsCount -= 1;
         }
-        stmt.run(nextRole, t.id);
+        stmt.run(nextRole, JSON.stringify([nextRole]), t.id);
         affectedCount += 1;
       }
       return res.json({ ok: true, action, affectedCount, skippedCount });
     }
 
     if (action === 'delete') {
-      if (req.user.role !== 'super_admin') {
-        throw new AppError(403, 'Seul un Super Admin peut supprimer des comptes.');
+      if (!userHasAnyRole(req.user, 'administrateur')) {
+        throw new AppError(403, 'Seul un Administrateur peut supprimer des comptes.');
       }
-      let superAdminsCount = db
-        .prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin'")
-        .get().c;
+      let adminsCount = db
+        .prepare('SELECT role, roles_json FROM users')
+        .all()
+        .filter((u) => parseUserRoles(u).includes('administrateur')).length;
       const delStmt = db.prepare('DELETE FROM users WHERE id = ?');
       for (const t of targets) {
         if (t.id === req.user.id) {
           skippedCount += 1;
           continue;
         }
-        if (t.role === 'super_admin') {
-          if (superAdminsCount <= 1) {
+        if (parseUserRoles(t).includes('administrateur')) {
+          if (adminsCount <= 1) {
             skippedCount += 1;
             continue;
           }
-          superAdminsCount -= 1;
+          adminsCount -= 1;
         }
         moveToTrash(db, {
           entityType: 'user',
@@ -900,7 +928,7 @@ router.post(
 
     if (action === 'reset_password') {
       for (const t of targets) {
-        if (t.role === 'super_admin' && req.user.role !== 'super_admin') {
+        if (parseUserRoles(t).includes('administrateur') && !userHasAnyRole(req.user, 'administrateur')) {
           skippedCount += 1;
           continue;
         }
@@ -1016,7 +1044,7 @@ function getCampaignStats(db, campaign) {
 
 router.get(
   '/campaigns',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   (_req, res) => {
     const db = getDb();
     const campaigns = db
@@ -1028,7 +1056,7 @@ router.get(
 
 router.post(
   '/campaigns',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const season = String(req.body?.season || '').trim();
     const label = String(req.body?.label || (season ? `Saison ${season}` : '')).trim();
@@ -1070,7 +1098,7 @@ router.post(
 
 router.put(
   '/campaigns/:id',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     const db = getDb();
@@ -1120,7 +1148,7 @@ router.put(
 
 router.delete(
   '/campaigns/:id',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     const db = getDb();
@@ -1152,7 +1180,7 @@ router.delete(
 
 router.get(
   '/dossiers',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   (req, res) => {
     const db = getDb();
     const statusFilter = req.query?.status ? String(req.query.status).trim() : null;
@@ -1206,7 +1234,7 @@ router.get(
 
 router.put(
   '/dossiers/:id/review',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const membershipId = Number(req.params.id);
     const documentId = req.body?.document_id ? Number(req.body.document_id) : null;
@@ -1333,7 +1361,7 @@ router.put(
 
 router.put(
   '/dossiers/:id/group',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const membershipId = Number(req.params.id);
     const groupId = Number(req.body?.group_id);
@@ -1390,7 +1418,7 @@ router.put(
 
 router.post(
   '/memberships/:id/capture',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const membershipId = Number(req.params.id);
     const action = String(req.body?.action || 'capture_reduced').trim();
@@ -1479,14 +1507,15 @@ router.post(
 
 router.post(
   '/events',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const title = String(req.body?.title || '').trim();
     const eventType = String(req.body?.event_type || 'stage').trim();
-    if (req.user.role === 'encadrant' && eventType !== 'cours') {
+    const isOnlyCoach = !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire');
+    if (isOnlyCoach && eventType !== 'cours') {
       throw new AppError(403, 'Un encadrant ne peut créer que des créneaux de cours.');
     }
-    if (req.user.role === 'encadrant' && parseBooleanFlag(req.body?.notify_email)) {
+    if (isOnlyCoach && parseBooleanFlag(req.body?.notify_email)) {
       throw new AppError(403, 'Seuls le bureau et les administrateurs peuvent envoyer un email groupé.');
     }
     const startDate = String(req.body?.start_date || '').trim();
@@ -1554,7 +1583,7 @@ router.post(
 
 router.put(
   '/events/:id',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const eventId = Number(req.params.id);
     const db = getDb();
@@ -1562,7 +1591,8 @@ router.put(
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
     }
-    if (req.user.role === 'encadrant' && existing.event_type !== 'cours') {
+    const isOnlyCoach = !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire');
+    if (isOnlyCoach && existing.event_type !== 'cours') {
       throw new AppError(403, 'Un encadrant ne peut modifier que des créneaux de cours.');
     }
 
@@ -1668,7 +1698,7 @@ function resolveSessionGroupId(db, explicitGroupId, targetGroupIds) {
 
 router.get(
   '/calendar',
-  requireRole('super_admin', 'secretaire', 'tresoriere', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier', 'encadrant'),
   (_req, res) => {
     const db = getDb();
     const rows = db
@@ -1750,14 +1780,15 @@ router.get(
 
 router.post(
   '/calendar',
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const title = String(req.body?.title || '').trim();
     const eventType = String(req.body?.event_type || 'stage').trim();
-    if (req.user.role === 'encadrant' && !COACH_ALLOWED_EVENT_TYPES.includes(eventType)) {
+    const isOnlyCoach = !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire');
+    if (isOnlyCoach && !COACH_ALLOWED_EVENT_TYPES.includes(eventType)) {
       throw new AppError(403, 'Un encadrant ne peut créer que des cours, sorties ou stages.');
     }
-    if (req.user.role === 'encadrant' && parseBooleanFlag(req.body?.notify_email)) {
+    if (isOnlyCoach && parseBooleanFlag(req.body?.notify_email)) {
       throw new AppError(403, 'Seuls le bureau et les administrateurs peuvent envoyer un email groupé.');
     }
     const description = req.body?.description ? String(req.body.description).trim() : null;
@@ -2012,7 +2043,7 @@ ${description ? `<p>${description}</p>` : ''}`,
 
 router.put(
   '/calendar/:id',
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const eventId = Number(req.params.id);
     const db = getDb();
@@ -2020,7 +2051,8 @@ router.put(
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
     }
-    if (req.user.role === 'encadrant' && !COACH_ALLOWED_EVENT_TYPES.includes(existing.event_type)) {
+    const isOnlyCoach = !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire');
+    if (isOnlyCoach && !COACH_ALLOWED_EVENT_TYPES.includes(existing.event_type)) {
       throw new AppError(403, 'Un encadrant ne peut modifier que des cours, sorties ou stages.');
     }
 
@@ -2040,7 +2072,7 @@ router.put(
     if (!CALENDAR_EVENT_TYPES.includes(nextEventType)) {
       throw new AppError(400, 'Type d’événement invalide.');
     }
-    if (req.user.role === 'encadrant' && !COACH_ALLOWED_EVENT_TYPES.includes(nextEventType)) {
+    if (isOnlyCoach && !COACH_ALLOWED_EVENT_TYPES.includes(nextEventType)) {
       throw new AppError(403, 'Un encadrant ne peut pas changer le type vers un événement spécial.');
     }
 
@@ -2275,7 +2307,7 @@ router.put(
 
 router.delete(
   '/calendar/:id',
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const eventId = Number(req.params.id);
     const scope = ['single', 'following', 'all'].includes(req.query?.scope)
@@ -2286,7 +2318,8 @@ router.delete(
     if (!existing) {
       throw new AppError(404, 'Événement introuvable.');
     }
-    if (req.user.role === 'encadrant' && !COACH_ALLOWED_EVENT_TYPES.includes(existing.event_type)) {
+    const isOnlyCoach = !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire');
+    if (isOnlyCoach && !COACH_ALLOWED_EVENT_TYPES.includes(existing.event_type)) {
       throw new AppError(403, 'Un encadrant ne peut supprimer que des cours, sorties ou stages.');
     }
 
@@ -2332,7 +2365,7 @@ router.delete(
 
 router.post(
   '/products',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const name = String(req.body?.name || '').trim();
     const category = String(req.body?.category || 'textile').trim();
@@ -2407,7 +2440,7 @@ router.post(
 
 router.put(
   '/products/:id',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const productId = Number(req.params.id);
     const db = getDb();
@@ -2499,7 +2532,7 @@ router.put(
 
 router.delete(
   '/products/:id',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const productId = Number(req.params.id);
     const db = getDb();
@@ -2547,7 +2580,7 @@ router.delete(
 
 router.get(
   '/orders',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   (_req, res) => {
     const db = getDb();
     const orders = db
@@ -2588,7 +2621,7 @@ router.get(
 
 router.put(
   '/orders/:id/status',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const orderId = Number(req.params.id);
     const nextStatus = String(req.body?.status || '').trim();
@@ -2653,7 +2686,7 @@ router.put(
 
 router.get(
   '/promos',
-  requireRole('super_admin', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier'),
   (_req, res) => {
     const db = getDb();
     const promos = db.prepare('SELECT * FROM promo_codes ORDER BY id DESC').all().map(formatPromoRow);
@@ -2663,7 +2696,7 @@ router.get(
 
 router.post(
   '/promos',
-  requireRole('super_admin', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier'),
   asyncHandler(async (req, res) => {
     const code = String(req.body?.code || '').trim().toUpperCase();
     const kind = String(req.body?.kind || 'promo').trim();
@@ -2767,7 +2800,7 @@ router.post(
 
 router.put(
   '/promos/:id',
-  requireRole('super_admin', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier'),
   asyncHandler(async (req, res) => {
     const promoId = Number(req.params.id);
     const db = getDb();
@@ -2887,7 +2920,7 @@ router.put(
 
 router.delete(
   '/promos/:id',
-  requireRole('super_admin', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier'),
   asyncHandler(async (req, res) => {
     const promoId = Number(req.params.id);
     if (!Number.isInteger(promoId) || promoId <= 0) {
@@ -2913,7 +2946,7 @@ router.delete(
 
 router.get(
   '/settings',
-  requireRole('super_admin', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier'),
   (_req, res) => {
     res.json({
       settings: {
@@ -2942,7 +2975,7 @@ router.get(
 
 router.put(
   '/settings',
-  requireRole('super_admin', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier'),
   (req, res) => {
     if (req.body?.stripe_pass_fees !== undefined) {
       const enabled =
@@ -3011,7 +3044,7 @@ router.put(
 
 router.get(
   '/course-groups',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   (_req, res) => {
     const db = getDb();
     const groups = db
@@ -3023,7 +3056,7 @@ router.get(
 
 router.post(
   '/course-groups',
-  requireRole('super_admin', 'tresoriere', 'secretaire'),
+  requireRole('administrateur', 'president', 'tresorier', 'secretaire'),
   asyncHandler(async (req, res) => {
     const name = String(req.body?.name || '').trim();
     if (!name) {
@@ -3095,7 +3128,7 @@ router.post(
 
 router.put(
   '/course-groups/:id',
-  requireRole('super_admin', 'tresoriere', 'secretaire'),
+  requireRole('administrateur', 'president', 'tresorier', 'secretaire'),
   asyncHandler(async (req, res) => {
     const db = getDb();
     const id = Number(req.params.id);
@@ -3150,7 +3183,7 @@ router.put(
 
 router.delete(
   '/course-groups/:id',
-  requireRole('super_admin', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier'),
   asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
@@ -3193,7 +3226,7 @@ router.delete(
 
 router.get(
   '/finance/export',
-  requireRole('super_admin', 'tresoriere'),
+  requireRole('administrateur', 'president', 'tresorier'),
   (_req, res) => {
     const db = getDb();
 
@@ -3326,7 +3359,7 @@ router.get(
 
 router.post(
   '/brevo/sync',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (_req, res) => {
     const result = await syncContactsToBrevo();
     res.json(result);
@@ -3335,7 +3368,7 @@ router.post(
 
 router.get(
   '/email-logs',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   (_req, res) => {
     const db = getDb();
     const logs = db
@@ -3347,7 +3380,7 @@ router.get(
 
 router.post(
   '/rgpd/purge',
-  requireRole('super_admin'),
+  requireRole('administrateur'),
   asyncHandler(async (req, res) => {
     const docTypesInput = Array.isArray(req.body?.doc_types) && req.body.doc_types.length
       ? req.body.doc_types
@@ -3412,7 +3445,7 @@ router.post(
 
 router.put(
   '/site-content',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const content = updateSiteContent(req.body);
     res.json({ content });
@@ -3421,7 +3454,7 @@ router.put(
 
 router.post(
   '/media/upload',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   mediaUpload.any(),
   asyncHandler(async (req, res) => {
     const file = req.file || (Array.isArray(req.files) ? req.files[0] : null);
@@ -3438,7 +3471,7 @@ router.post(
 
 router.post(
   '/memberships/manual',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   asyncHandler(async (req, res) => {
     const userId = Number(req.body?.user_id);
     const groupId = Number(req.body?.group_id);
@@ -3605,7 +3638,7 @@ router.post(
 
 router.get(
   '/trash',
-  requireRole('super_admin', 'secretaire', 'tresoriere'),
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
   (req, res) => {
     const db = getDb();
     const includeRestored = req.query?.include_restored === '1';
@@ -3624,7 +3657,7 @@ router.get(
 
 router.post(
   '/trash/:id/restore',
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const db = getDb();
     const restored = restoreFromTrash(db, req.params.id, req.user);
@@ -3634,7 +3667,7 @@ router.post(
 
 router.delete(
   '/trash/:id',
-  requireRole('super_admin'),
+  requireRole('administrateur'),
   (req, res) => {
     const db = getDb();
     const info = db.prepare('DELETE FROM trash_items WHERE id = ?').run(Number(req.params.id));
@@ -3647,7 +3680,7 @@ router.delete(
 
 router.delete(
   '/trash',
-  requireRole('super_admin'),
+  requireRole('administrateur'),
   (_req, res) => {
     const db = getDb();
     const info = db.prepare('DELETE FROM trash_items WHERE restored_at IS NULL').run();

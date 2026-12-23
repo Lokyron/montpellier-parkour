@@ -3,7 +3,52 @@ import jwt from 'jsonwebtoken';
 import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
 
-export const ROLES = ['super_admin', 'secretaire', 'tresoriere', 'encadrant', 'membre'];
+export const ROLES = ['administrateur', 'president', 'tresorier', 'secretaire', 'encadrant', 'membre'];
+
+const LEGACY_ROLE_MAP = {
+  super_admin: 'administrateur',
+  tresoriere: 'tresorier',
+};
+
+export function normalizeRoleName(role) {
+  const raw = String(role || '').trim();
+  const mapped = LEGACY_ROLE_MAP[raw] || raw;
+  return ROLES.includes(mapped) ? mapped : null;
+}
+
+export function parseUserRoles(row) {
+  if (!row) return ['membre'];
+  const result = [];
+  const pushRole = (r) => {
+    const norm = normalizeRoleName(r);
+    if (norm && !result.includes(norm)) {
+      result.push(norm);
+    }
+  };
+
+  if (Array.isArray(row.roles)) {
+    for (const r of row.roles) pushRole(r);
+  } else if (typeof row.roles_json === 'string' && row.roles_json.trim()) {
+    try {
+      const parsed = JSON.parse(row.roles_json);
+      if (Array.isArray(parsed)) {
+        for (const r of parsed) pushRole(r);
+      }
+    } catch {
+      // Fallback to primary role
+    }
+  }
+
+  pushRole(row.role);
+  if (result.length === 0) result.push('membre');
+  return result;
+}
+
+export function userHasAnyRole(user, ...allowedRoles) {
+  if (!user) return false;
+  const userRoles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : parseUserRoles(user);
+  return userRoles.some((r) => allowedRoles.includes(r));
+}
 
 export const COOKIE_NAME = 'amp_token';
 
@@ -12,6 +57,8 @@ export const COOKIE_NAME = 'amp_token';
  */
 export function sanitizeUser(row) {
   if (!row) return null;
+  const roles = parseUserRoles(row);
+  const primaryRole = normalizeRoleName(row.role) || roles[0] || 'membre';
   return {
     id: row.id,
     email: row.email,
@@ -20,7 +67,8 @@ export function sanitizeUser(row) {
     phone: row.phone,
     birth_date: row.birth_date || null,
     gender: row.gender || null,
-    role: row.role,
+    role: primaryRole,
+    roles,
     avatar_url: row.avatar_url || null,
     team_title: row.team_title || null,
     team_pole: row.team_pole || null,
@@ -159,7 +207,7 @@ export function requireRole(...allowedRoles) {
     if (!req.user) {
       return res.status(401).json({ error: 'Authentification requise.' });
     }
-    if (!allowedRoles.includes(req.user.role)) {
+    if (!userHasAnyRole(req.user, ...allowedRoles)) {
       return res.status(403).json({ error: 'Accès refusé : droits insuffisants.' });
     }
     return next();

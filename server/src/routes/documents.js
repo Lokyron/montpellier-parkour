@@ -5,7 +5,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 
 const router = Router();
@@ -98,7 +98,7 @@ router.post(
 
     if (
       membership.user_id !== req.user.id &&
-      !['super_admin', 'secretaire'].includes(req.user.role)
+      !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire')
     ) {
       cleanupUploadedFile(file.path);
       throw new AppError(403, 'Accès refusé à ce dossier.');
@@ -164,7 +164,7 @@ router.get(
     }
 
     const isOwner = doc.user_id === req.user.id;
-    const isStaff = ['super_admin', 'secretaire'].includes(req.user.role);
+    const isStaff = userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire');
     if (!isOwner && !isStaff) {
       throw new AppError(403, 'Accès refusé à cette pièce justificative.');
     }

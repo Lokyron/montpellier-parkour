@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getDb } from '../db.js';
-import { authenticate, optionalAuth, requireRole } from '../middleware/auth.js';
+import { authenticate, optionalAuth, requireRole, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { notifyAttendanceSync, notifyCourseSync } from '../lib/syncWebhook.js';
 import { getInvitedEventsForUser } from './events.js';
@@ -82,8 +82,7 @@ router.get(
       )
       .all(...params);
 
-    const isStaff =
-      req.user && ['super_admin', 'secretaire', 'encadrant'].includes(req.user.role);
+    const isStaff = userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire', 'encadrant');
 
     if (sessions.length && req.user) {
       const sessionIds = sessions.map((s) => s.id);
@@ -150,7 +149,7 @@ router.get(
 router.post(
   '/sessions',
   authenticate,
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const groupId = Number(req.body?.group_id);
     const title = String(req.body?.title || '').trim();
@@ -209,7 +208,7 @@ router.post(
 router.put(
   '/sessions/:id',
   authenticate,
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const sessionId = Number(req.params.id);
     const db = getDb();
@@ -282,7 +281,7 @@ router.put(
 router.delete(
   '/sessions/:id',
   authenticate,
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const sessionId = Number(req.params.id);
     const db = getDb();
@@ -299,7 +298,7 @@ router.delete(
 router.get(
   '/sessions/:id/attendance',
   authenticate,
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const sessionId = Number(req.params.id);
     const db = getDb();
@@ -352,7 +351,7 @@ router.get(
 router.post(
   '/sessions/:id/attendance',
   authenticate,
-  requireRole('super_admin', 'secretaire', 'encadrant'),
+  requireRole('administrateur', 'president', 'secretaire', 'encadrant'),
   asyncHandler(async (req, res) => {
     const sessionId = Number(req.params.id);
     const db = getDb();

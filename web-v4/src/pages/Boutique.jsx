@@ -24,7 +24,7 @@ function getProductFilterKey(prod) {
 
 export default function Boutique() {
   const { isAdmin, hasRole } = useAuth();
-  const canEditShop = isAdmin && hasRole('super_admin', 'secretaire', 'tresoriere');
+  const canEditShop = isAdmin && hasRole('administrateur', 'president', 'secretaire', 'tresorier');
   const { addShopItem, openDrawer } = useCart();
   const [products, setProducts] = useState(FALLBACK_PRODUCTS);
   const [categoryFilter, setCategoryFilter] = useState('all');

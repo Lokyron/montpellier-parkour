@@ -893,7 +893,8 @@ test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLit
   const superAdmin = new TestClient();
   const superAdminLogin = await superAdmin.login('theo.caffin@gmail.com', 'Parkour2026!');
   assert.equal(superAdminLogin.status, 200);
-  assert.equal(superAdminLogin.data.user.role, 'super_admin');
+  assert.equal(superAdminLogin.data.user.role, 'administrateur');
+  assert.deepEqual(superAdminLogin.data.user.roles, ['administrateur', 'president', 'encadrant']);
   assert.equal(superAdminLogin.data.user.first_name, 'Théo');
   assert.equal(superAdminLogin.data.user.last_name, 'Caffin');
 
@@ -1088,7 +1089,7 @@ test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLit
   }
   assert.equal(upgraded.legacyCamille, null);
   assert.equal(upgraded.migratedAdmin.email, 'theo.caffin@gmail.com');
-  assert.equal(upgraded.migratedAdmin.role, 'super_admin');
+  assert.equal(upgraded.migratedAdmin.role, 'administrateur');
 });
 
 test('Course groups CRUD (POST/DELETE + 409 guard), promo valid_from/DELETE & witness image_url', async () => {
@@ -2324,4 +2325,49 @@ test('Real-time SSE stream broadcasts topic updates on API mutations', async () 
   assert.ok(chunks.some((c) => c.includes('"topic":"spots"')));
 
   if (closeCb) closeCb();
+});
+
+test('Multi-role RBAC & encadrant emergency contact read access on members', async () => {
+  const admin = new TestClient();
+  await admin.login('theo.caffin@gmail.com', 'Parkour2026!');
+
+  const coach = new TestClient();
+  await coach.login('coach@montpellier-parkour.com');
+
+  // Encadrant can read members list (including minors & emergency contacts) but cannot export finance or change roles
+  const coachMembers = await coach.request('GET', '/api/admin/members');
+  assert.equal(coachMembers.status, 200);
+  assert.ok(Array.isArray(coachMembers.data.members));
+  assert.equal((await coach.request('GET', '/api/admin/finance/export')).status, 403);
+
+  // Assign multi-role ['president', 'encadrant'] to a fresh member
+  const multi = new TestClient();
+  await multi.request('POST', '/api/auth/register', {
+    body: {
+      email: 'multi.role.test@example.com',
+      password: 'Password123!',
+      first_name: 'Multi',
+      last_name: 'Role',
+    },
+  });
+  const targetUser = getDb()
+    .prepare('SELECT id FROM users WHERE email = ?')
+    .get('multi.role.test@example.com');
+
+  const roleRes = await admin.request('PUT', `/api/admin/members/${targetUser.id}/role`, {
+    body: { roles: ['president', 'encadrant'] },
+  });
+  assert.equal(roleRes.status, 200);
+  assert.deepEqual(roleRes.data.member.roles, ['president', 'encadrant']);
+
+  // Re-login after token_version bump and verify union of president + encadrant permissions
+  await multi.login('multi.role.test@example.com', 'Password123!');
+  assert.equal((await multi.request('GET', '/api/admin/dossiers')).status, 200);
+  assert.equal((await multi.request('GET', '/api/admin/members')).status, 200);
+  assert.equal((await multi.request('GET', '/api/admin/finance/export')).status, 200);
+  // Still cannot change roles (administrateur-only)
+  assert.equal(
+    (await multi.request('PUT', `/api/admin/members/${targetUser.id}/role`, { body: { roles: ['membre'] } })).status,
+    403
+  );
 });

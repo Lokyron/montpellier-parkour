@@ -42,7 +42,7 @@ function authenticateSyncApiKey(req, _res, next) {
 router.post(
   '/pairing-code',
   authenticate,
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const db = getDb();
     const pairingCode = `pair_${crypto.randomBytes(16).toString('hex')}`;
@@ -70,7 +70,7 @@ router.post(
 router.get(
   '/connections',
   authenticate,
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (_req, res) => {
     const db = getDb();
     const connections = db
@@ -91,7 +91,7 @@ router.get(
 router.delete(
   '/connections/:id',
   authenticate,
-  requireRole('super_admin', 'secretaire'),
+  requireRole('administrateur', 'president', 'secretaire'),
   asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {

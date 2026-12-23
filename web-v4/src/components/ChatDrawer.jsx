@@ -21,20 +21,22 @@ import {
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
-const STAFF_CHANNEL_CREATOR_ROLES = new Set(['super_admin', 'secretaire', 'encadrant']);
+const STAFF_CHANNEL_CREATOR_ROLES = new Set(['administrateur', 'president', 'secretaire', 'encadrant']);
 
 const ROLE_LABELS = {
-  super_admin: 'Admin',
+  administrateur: 'Admin',
+  president: 'Président',
   secretaire: 'Secrétaire',
-  tresoriere: 'Trésorière',
+  tresorier: 'Trésorier',
   encadrant: 'Encadrant',
   membre: 'Membre',
 };
 
 const ROLE_BADGE_CLASS = {
-  super_admin: 'badge badge-accent-light',
+  administrateur: 'badge badge-accent-light',
+  president: 'badge badge-accent-light',
   secretaire: 'badge badge-accent-light',
-  tresoriere: 'badge badge-accent-light',
+  tresorier: 'badge badge-accent-light',
   encadrant: 'badge badge-warm',
   membre: 'badge badge-neutral-light',
 };
