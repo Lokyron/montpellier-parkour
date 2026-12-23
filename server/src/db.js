@@ -547,9 +547,14 @@ function ensureSchemaMigrations(db) {
         is_group_admin INTEGER NOT NULL DEFAULT 0,
         totp_secret TEXT,
         totp_enabled INTEGER NOT NULL DEFAULT 0,
+        totp_pending_secret TEXT,
+        totp_last_step INTEGER,
         email_verified INTEGER NOT NULL DEFAULT 0,
         email_verify_token_hash TEXT,
+        email_verification_token TEXT,
+        email_verification_sent_at TEXT,
         password_reset_token_hash TEXT,
+        password_reset_token TEXT,
         password_reset_expires_at TEXT,
         token_version INTEGER NOT NULL DEFAULT 0,
         brevo_synced_at TEXT,
@@ -563,8 +568,9 @@ function ensureSchemaMigrations(db) {
         birth_date, gender, role, roles_json,
         avatar_url, team_title, team_pole, team_bio, parkour_since, show_in_team,
         assigned_group_id, is_group_admin,
-        totp_secret, totp_enabled, email_verified, email_verify_token_hash,
-        password_reset_token_hash, password_reset_expires_at, token_version, brevo_synced_at,
+        totp_secret, totp_enabled, totp_pending_secret, totp_last_step,
+        email_verified, email_verify_token_hash, email_verification_token, email_verification_sent_at,
+        password_reset_token_hash, password_reset_token, password_reset_expires_at, token_version, brevo_synced_at,
         sync_id, updated_at, deleted_at, created_at
       )
       SELECT
@@ -583,9 +589,14 @@ function ensureSchemaMigrations(db) {
         ${existingCols.has('is_group_admin') ? 'is_group_admin' : '0'},
         ${existingCols.has('totp_secret') ? 'totp_secret' : 'NULL'},
         ${existingCols.has('totp_enabled') ? 'totp_enabled' : '0'},
+        ${existingCols.has('totp_pending_secret') ? 'totp_pending_secret' : 'NULL'},
+        ${existingCols.has('totp_last_step') ? 'totp_last_step' : 'NULL'},
         ${existingCols.has('email_verified') ? 'email_verified' : '0'},
         ${existingCols.has('email_verify_token_hash') ? 'email_verify_token_hash' : 'NULL'},
+        ${existingCols.has('email_verification_token') ? 'email_verification_token' : 'NULL'},
+        ${existingCols.has('email_verification_sent_at') ? 'email_verification_sent_at' : 'NULL'},
         ${existingCols.has('password_reset_token_hash') ? 'password_reset_token_hash' : 'NULL'},
+        ${existingCols.has('password_reset_token') ? 'password_reset_token' : 'NULL'},
         ${existingCols.has('password_reset_expires_at') ? 'password_reset_expires_at' : 'NULL'},
         ${existingCols.has('token_version') ? 'token_version' : '0'},
         ${existingCols.has('brevo_synced_at') ? 'brevo_synced_at' : 'NULL'},
@@ -604,6 +615,14 @@ function ensureSchemaMigrations(db) {
       SET roles_json = json_array(role)
       WHERE roles_json IS NULL OR roles_json = '' OR roles_json = '[]';
     `);
+  }
+
+  // Re-ensure users columns in case a previous migration rebuilt users without optional columns
+  const postUserCols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  for (const col of TABLE_COLUMN_MIGRATIONS.users) {
+    if (!postUserCols.has(col.name)) {
+      db.exec(col.sql);
+    }
   }
 
   ensureSyncMetadata(db);
