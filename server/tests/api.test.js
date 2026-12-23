@@ -743,6 +743,11 @@ test('Event registration: capacity limit, member/non-member & family discount, Q
   });
   assert.equal(overCap.status, 409);
 
+  // Pending-payment tickets must NOT appear in /api/tickets/mine or mark the event as registered in the agenda
+  const mineBeforeConfirm = await membre.request('GET', '/api/tickets/mine');
+  assert.equal(mineBeforeConfirm.status, 200);
+  assert.equal(mineBeforeConfirm.data.tickets.some((t) => t.event_id === eventId), false);
+
   const confirmRes = await membre.request('POST', '/api/payments/demo-confirm', {
     body: {
       type: 'event',
@@ -767,6 +772,23 @@ test('Event registration: capacity limit, member/non-member & family discount, Q
   assert.equal(checkin.status, 200);
   assert.equal(checkin.data.alreadyCheckedIn, false);
   assert.ok(checkin.data.registration.checked_in_at);
+
+  // Manual toggle check-in (undo then re-mark present) by coach
+  const uncheck = await coach.request(
+    'PATCH',
+    `/api/events/${eventId}/registrations/${ticket.id}/checkin`,
+    { body: { checked_in: false } }
+  );
+  assert.equal(uncheck.status, 200);
+  assert.equal(uncheck.data.registration.checked_in_at, null);
+
+  const recheck = await coach.request(
+    'PATCH',
+    `/api/events/${eventId}/registrations/${ticket.id}/checkin`,
+    { body: { checked_in: true } }
+  );
+  assert.equal(recheck.status, 200);
+  assert.ok(recheck.data.registration.checked_in_at);
 
   // Family discount test on Stage Vacances
   const overview = await membre.request('GET', '/api/public/overview');
@@ -2259,4 +2281,47 @@ test('Age rules, minor emergency/gender fields, membership age guard & admin gro
     body: { group_id: group15Plus.id },
   });
   assert.equal(missingDossier.status, 404);
+});
+
+test('Real-time SSE stream broadcasts topic updates on API mutations', async () => {
+  const { addRealtimeClient, resolveTopicsFromUrl } = await import('../src/lib/realtime.js');
+  assert.deepEqual(resolveTopicsFromUrl('/api/spots'), ['spots']);
+  assert.deepEqual(resolveTopicsFromUrl('/api/events/1/checkin'), ['events', 'event_registrations']);
+  assert.deepEqual(resolveTopicsFromUrl('/api/auth/login'), []);
+
+  const chunks = [];
+  let closeCb = null;
+  const mockReq = {
+    user: null,
+    on: (ev, cb) => {
+      if (ev === 'close') closeCb = cb;
+    },
+  };
+  const mockRes = {
+    writeHead: () => {},
+    write: (chunk) => {
+      chunks.push(String(chunk));
+      return true;
+    },
+  };
+
+  addRealtimeClient(mockReq, mockRes);
+  assert.ok(chunks.some((c) => c.includes('"topic":"connected"')));
+
+  const admin = new TestClient();
+  await admin.login('coach@montpellier-parkour.com');
+  const spotRes = await admin.request('POST', '/api/spots', {
+    body: {
+      name: 'Spot Temps Réel SSE',
+      category: 'spots',
+      lat: 43.61,
+      lng: 3.87,
+      activities: 'Parkour',
+      description: 'Test SSE',
+    },
+  });
+  assert.equal(spotRes.status, 201);
+  assert.ok(chunks.some((c) => c.includes('"topic":"spots"')));
+
+  if (closeCb) closeCb();
 });

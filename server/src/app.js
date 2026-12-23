@@ -25,6 +25,8 @@ import adminRouter from './routes/admin.js';
 import chatRouter from './routes/chat.js';
 import spotsRouter from './routes/spots.js';
 import syncRouter from './routes/sync.js';
+import realtimeRouter from './routes/realtime.js';
+import { realtimeBroadcastMiddleware } from './lib/realtime.js';
 
 /**
  * Create and configure the Express application instance.
@@ -111,6 +113,9 @@ export function createApp() {
     skip: () => isTestEnv,
     message: { error: 'Trop de requêtes. Veuillez patienter.' },
   });
+
+  app.use('/api', realtimeBroadcastMiddleware);
+  app.use('/api/realtime', realtimeRouter);
 
   // Mount Stripe webhook BEFORE express.json() so raw request body is preserved for signature check
   app.use(

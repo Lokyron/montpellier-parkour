@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../lib/api';
+import { useRealtimeTopic } from '../lib/realtime';
 import { useAuth } from '../context/AuthContext';
 import { EventsSkeleton } from '../components/Skeleton';
 import StripeEmbeddedModal from '../components/StripeEmbeddedModal';
@@ -106,6 +107,13 @@ export default function Stages() {
   const [promoError, setPromoError] = useState('');
   const [validatingPromo, setValidatingPromo] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useRealtimeTopic(['events', 'event_registrations'], () => {
+    api
+      .get('/api/events')
+      .then((data) => setEvents(data?.events || []))
+      .catch(() => {});
+  });
 
   useEffect(() => {
     let active = true;

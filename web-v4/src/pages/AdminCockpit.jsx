@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
+import { useRealtimeTopic } from '../lib/realtime';
 import { generateRecurringDates, SCHOOL_HOLIDAY_ZONES } from '../utils/schoolHolidays';
 import {
   BarChart3,
@@ -761,6 +762,38 @@ export default function AdminCockpit() {
   useEffect(() => {
     loadTabData(activeTab);
   }, [activeTab, loadTabData]);
+
+  useRealtimeTopic(['events', 'event_registrations', 'planning'], () => {
+    if (['calendar', 'overview'].includes(activeTab)) {
+      loadTabData(activeTab);
+    }
+    if (calendarModalOpen && calendarModalTab === 'registrations' && calendarForm.id) {
+      api
+        .get(`/api/admin/events/${calendarForm.id}/registrations`)
+        .then((res) => setEventRegistrations(res.registrations || []))
+        .catch(() => {});
+    }
+  });
+
+  useRealtimeTopic('spots', () => {
+    if (['spots', 'overview'].includes(activeTab)) loadTabData(activeTab);
+  });
+
+  useRealtimeTopic(['members', 'memberships', 'minors'], () => {
+    if (['members', 'overview', 'finance'].includes(activeTab)) loadTabData(activeTab);
+  });
+
+  useRealtimeTopic(['shop', 'orders'], () => {
+    if (['shop', 'overview', 'finance'].includes(activeTab)) loadTabData(activeTab);
+  });
+
+  useRealtimeTopic('promos', () => {
+    if (['promos', 'shop'].includes(activeTab)) loadTabData(activeTab);
+  });
+
+  useRealtimeTopic('content', () => {
+    if (['content', 'calendar'].includes(activeTab)) loadTabData(activeTab);
+  });
 
   const handleEmptyTrash = async () => {
     if (!window.confirm('Vider définitivement toute la corbeille ? Cette action est irréversible.')) {
@@ -1595,9 +1628,32 @@ export default function AdminCockpit() {
       });
       setCheckinResult(res);
       setCheckinCode('');
-      toast.ok('Check-in billet validé.');
+      if (res?.registration?.id) {
+        setEventRegistrations((prev) =>
+          prev.map((item) => (item.id === res.registration.id ? { ...item, ...res.registration } : item))
+        );
+      }
+      toast.ok('Présence validée.');
     } catch (err) {
       setFeedback({ type: 'danger', text: err.message });
+    }
+  };
+
+  const handleToggleRegistrationCheckin = async (reg) => {
+    if (!calendarForm.id || !reg?.id) return;
+    const nextCheckedIn = !reg.checked_in_at;
+    try {
+      const res = await api.patch(`/api/events/${calendarForm.id}/registrations/${reg.id}/checkin`, {
+        checked_in: nextCheckedIn,
+      });
+      if (res?.registration) {
+        setEventRegistrations((prev) =>
+          prev.map((item) => (item.id === reg.id ? { ...item, ...res.registration } : item))
+        );
+      }
+      toast.ok(nextCheckedIn ? `Présence validée pour ${reg.participant_name}.` : `Pointage annulé pour ${reg.participant_name}.`);
+    } catch (err) {
+      toast.error(err?.message || 'Impossible de mettre à jour la présence.');
     }
   };
 
@@ -7785,29 +7841,29 @@ export default function AdminCockpit() {
                 </div>
 
                 <div className="card card-dark">
-                  <div className="eyebrow">Pointage Entrée</div>
+                  <div className="eyebrow">Émargement</div>
                   <h3 className="display-md mt-1" style={{ fontSize: '1.1rem' }}>
-                    Check-in Billet QR Code
+                    Validation par code de confirmation
                   </h3>
                   <form onSubmit={handleCalendarCheckin} className="flex-row mt-2">
                     <input
                       className="input font-mono"
                       style={{ maxWidth: 320 }}
                       required
-                      placeholder="Code billet (ex: AMP-E1-...)"
+                      placeholder="Code de confirmation (ex: AMP-E1-...)"
                       value={checkinCode}
                       onChange={(e) => setCheckinCode(e.target.value)}
                     />
                     <button type="submit" className="btn btn-primary">
                       <QrCode size={16} />
-                      <span>Valider l’entrée</span>
+                      <span>Valider la présence</span>
                     </button>
                   </form>
                   {checkinResult && (
                     <div className="alert alert-success mt-2">
                       <CheckCircle2 size={18} />
                       <span>
-                        {checkinResult.alreadyCheckedIn ? 'Déjà pointé : ' : 'Entrée validée : '}
+                        {checkinResult.alreadyCheckedIn ? 'Déjà pointé : ' : 'Présence validée : '}
                         <strong>{checkinResult.registration?.participant_name}</strong> -{' '}
                         {checkinResult.registration?.event_title}
                       </span>
@@ -7815,70 +7871,80 @@ export default function AdminCockpit() {
                   )}
                 </div>
 
-                <div className="card" style={{ padding: 14 }}>
-                  <div className="font-mono text-muted-light mb-2" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
-                    LISTE DES PARTICIPANTS INSCRITS ({eventRegistrations.length})
-                  </div>
-                  {loadingRegistrations ? (
-                    <div className="text-muted-light">Chargement des inscrits...</div>
-                  ) : eventRegistrations.length === 0 ? (
-                    <div className="text-muted-light" style={{ fontSize: '0.86rem' }}>
-                      Aucun participant inscrit pour le moment.
+                {(() => {
+                  const confirmedRegs = eventRegistrations.filter((r) => r.status === 'confirmed');
+                  const presentCount = confirmedRegs.filter((r) => Boolean(r.checked_in_at)).length;
+                  return (
+                    <div className="card" style={{ padding: 14 }}>
+                      <div className="flex-between mb-2" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        <div className="font-mono text-muted-light" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
+                          LISTE D’ÉMARGEMENT — INSCRITS CONFIRMÉS ({confirmedRegs.length})
+                        </div>
+                        <span className="badge badge-accent-light font-mono">
+                          {presentCount} / {confirmedRegs.length} présent{presentCount > 1 ? 's' : ''}
+                        </span>
+                      </div>
+                      {loadingRegistrations ? (
+                        <div className="text-muted-light">Chargement des inscrits...</div>
+                      ) : confirmedRegs.length === 0 ? (
+                        <div className="text-muted-light" style={{ fontSize: '0.86rem' }}>
+                          Aucun participant confirmé pour le moment.
+                        </div>
+                      ) : (
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Participant</th>
+                                <th>Code</th>
+                                <th>Présence</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {confirmedRegs.map((reg) => (
+                                <tr key={reg.id}>
+                                  <td>
+                                    <strong>{reg.participant_name}</strong>
+                                    {reg.user_email && (
+                                      <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>
+                                        {reg.user_email}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="font-mono" style={{ fontSize: '0.8rem' }}>
+                                    {reg.ticket_code}
+                                  </td>
+                                  <td>
+                                    {reg.checked_in_at ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-light"
+                                        title="Cliquer pour annuler le pointage"
+                                        onClick={() => handleToggleRegistrationCheckin(reg)}
+                                        style={{ gap: 6 }}
+                                      >
+                                        <span className="badge badge-success">Présent</span>
+                                        <span style={{ fontSize: '0.75rem' }}>Annuler</span>
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-primary"
+                                        onClick={() => handleToggleRegistrationCheckin(reg)}
+                                      >
+                                        <span>Pointer présent</span>
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Participant</th>
-                            <th>Code billet</th>
-                            <th>Statut</th>
-                            <th>Check-in</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {eventRegistrations.map((reg) => (
-                            <tr key={reg.id}>
-                              <td>
-                                <strong>{reg.participant_name}</strong>
-                                {reg.user_email && (
-                                  <div className="text-muted-light" style={{ fontSize: '0.76rem' }}>
-                                    {reg.user_email}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="font-mono" style={{ fontSize: '0.8rem' }}>
-                                {reg.ticket_code}
-                              </td>
-                              <td>
-                                <span
-                                  className={`badge font-mono ${
-                                    reg.status === 'confirmed'
-                                      ? 'badge-success'
-                                      : reg.status === 'cancelled'
-                                      ? 'badge-danger'
-                                      : 'badge-warning'
-                                  }`}
-                                >
-                                  {reg.status}
-                                </span>
-                              </td>
-                              <td>
-                                {reg.checked_in_at ? (
-                                  <span className="badge badge-success">Pointé</span>
-                                ) : (
-                                  <span className="text-muted-light" style={{ fontSize: '0.8rem' }}>
-                                    En attente
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
+                  );
+                })()}
               </div>
             )}
 

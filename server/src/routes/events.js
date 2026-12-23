@@ -51,7 +51,7 @@ export function getInvitedEventsForUser(db, userId, userGroupIds = null) {
          FROM event_registrations r
          LEFT JOIN minors mi ON mi.id = r.minor_id
          WHERE (r.user_id = ? OR mi.parent_user_id = ?)
-           AND r.status IN ('confirmed', 'pending_payment')`
+           AND r.status = 'confirmed'`
       )
       .all(userId, userId)
       .map((r) => r.event_id)
@@ -453,7 +453,7 @@ eventsRouter.post(
 const handleCheckin = asyncHandler(async (req, res) => {
   const ticketCode = String(req.body?.ticket_code || '').trim().toUpperCase();
   if (!ticketCode) {
-    throw new AppError(400, 'Code billet requis.');
+    throw new AppError(400, 'Code de confirmation requis.');
   }
 
   const db = getDb();
@@ -467,13 +467,13 @@ const handleCheckin = asyncHandler(async (req, res) => {
     .get(ticketCode);
 
   if (!reg) {
-    throw new AppError(404, 'Billet QR introuvable.');
+    throw new AppError(404, 'Confirmation d’inscription introuvable.');
   }
   if (req.params.id && Number(req.params.id) !== reg.event_id) {
-    throw new AppError(400, 'Ce billet ne correspond pas à cet événement.');
+    throw new AppError(400, 'Ce code ne correspond pas à cet événement.');
   }
   if (reg.status !== 'confirmed') {
-    throw new AppError(409, `Billet non valide (statut : ${reg.status}).`);
+    throw new AppError(409, `Inscription non confirmée (statut : ${reg.status}).`);
   }
   if (reg.checked_in_at) {
     return res.json({
@@ -515,6 +515,55 @@ eventsRouter.post(
   handleCheckin
 );
 
+eventsRouter.patch(
+  '/:id/registrations/:regId/checkin',
+  authenticate,
+  requireRole('super_admin', 'secretaire', 'encadrant'),
+  asyncHandler(async (req, res) => {
+    const eventId = Number(req.params.id);
+    const regId = Number(req.params.regId);
+    const checkedIn = req.body?.checked_in !== false;
+    const db = getDb();
+
+    const reg = db
+      .prepare(
+        `SELECT r.*, e.title AS event_title, e.start_date, e.location
+         FROM event_registrations r
+         JOIN events e ON e.id = r.event_id
+         WHERE r.id = ? AND r.event_id = ?`
+      )
+      .get(regId, eventId);
+
+    if (!reg) {
+      throw new AppError(404, 'Inscription introuvable pour cet événement.');
+    }
+    if (checkedIn && reg.status !== 'confirmed') {
+      throw new AppError(409, `Impossible de pointer une inscription non confirmée (statut : ${reg.status}).`);
+    }
+
+    if (checkedIn) {
+      db.prepare(
+        "UPDATE event_registrations SET checked_in_at = COALESCE(checked_in_at, datetime('now')) WHERE id = ?"
+      ).run(regId);
+    } else {
+      db.prepare('UPDATE event_registrations SET checked_in_at = NULL WHERE id = ?').run(regId);
+    }
+
+    const updated = db
+      .prepare(
+        `SELECT r.id, r.event_id, r.user_id, r.participant_name, r.ticket_code, r.status,
+                r.amount_paid_cents, r.discount_cents, r.promo_code, r.checked_in_at, r.created_at,
+                u.email AS user_email
+         FROM event_registrations r
+         LEFT JOIN users u ON u.id = r.user_id
+         WHERE r.id = ?`
+      )
+      .get(regId);
+
+    res.json({ registration: updated });
+  })
+);
+
 ticketsRouter.get(
   '/mine',
   authenticate,
@@ -532,6 +581,7 @@ ticketsRouter.get(
          FROM event_registrations r
          JOIN events e ON e.id = r.event_id
          WHERE r.user_id = ?
+           AND r.status = 'confirmed'
          ORDER BY r.created_at DESC, r.id DESC`
       )
       .all(req.user.id);

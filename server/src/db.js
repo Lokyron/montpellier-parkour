@@ -513,6 +513,8 @@ const SYNCED_TABLES = [
   'planning_sessions',
   'attendance',
   'events',
+  'event_registrations',
+  'map_spots',
 ];
 
 const SQLITE_UUID_V4_EXPR =

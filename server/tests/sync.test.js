@@ -203,6 +203,9 @@ test('Sync pairing, exchange, delta pull, and signed real-time webhooks', async 
   assert.ok(initialPull.body.users[0].sync_id);
   assert.ok(Array.isArray(initialPull.body.course_groups));
   assert.ok(Array.isArray(initialPull.body.planning_sessions));
+  assert.ok(Array.isArray(initialPull.body.events));
+  assert.ok(Array.isArray(initialPull.body.event_registrations));
+  assert.ok(Array.isArray(initialPull.body.map_spots));
 
   const cursorAfterInitial = new Date(Date.now() + 50).toISOString();
   await new Promise((r) => setTimeout(r, 75));

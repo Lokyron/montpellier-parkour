@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../lib/api';
+import { useRealtimeTopic } from '../lib/realtime';
 import { useAuth } from '../context/AuthContext';
 import AppShell from '../components/AppShell';
 import { useToast } from '../components/Toast';
@@ -41,7 +42,7 @@ const MEMBER_TABS = [
   { id: 'membership', label: 'Mon Adhésion & Aides', icon: FileCheck2, group: 'Mon Espace' },
   { id: 'minors', label: 'Mes Mineurs', icon: Users, group: 'Mon Espace' },
   { id: 'calendar', label: 'Calendrier & Entraînements', icon: Calendar, group: 'Activités & Boutique' },
-  { id: 'tickets', label: 'Mes Billets (QR)', icon: Ticket, group: 'Activités & Boutique' },
+  { id: 'tickets', label: 'Mes Inscriptions (QR)', icon: Ticket, group: 'Activités & Boutique' },
   { id: 'orders', label: 'Mes Commandes', icon: ShoppingBag, group: 'Activités & Boutique' },
   { id: 'security', label: 'Sécurité (2FA)', icon: ShieldCheck, group: 'Compte' },
 ];
@@ -348,6 +349,13 @@ export default function MemberPortal() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useRealtimeTopic(
+    ['events', 'event_registrations', 'planning', 'memberships', 'orders', 'minors'],
+    () => {
+      loadAll();
+    }
+  );
 
   useEffect(() => {
     if (!miniCalOpen) return undefined;
@@ -950,13 +958,13 @@ export default function MemberPortal() {
 
                     <div className="card card-offwhite">
                       <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                        BILLETS QR &amp; COMMANDES
+                        INSCRIPTIONS QR &amp; COMMANDES
                       </div>
                       <div className="font-mono mt-1" style={{ fontSize: '2rem', fontWeight: 700 }}>
                         {tickets.length} / {orders.length}
                       </div>
                       <div className="text-muted-light" style={{ fontSize: '0.82rem' }}>
-                        billets / commandes
+                        inscriptions / commandes
                       </div>
                     </div>
                   </div>
@@ -1778,9 +1786,9 @@ export default function MemberPortal() {
                 <div>
                   <div className="flex-between mb-3">
                     <div>
-                      <h2 className="display-md">Mes Billets Événements (QR)</h2>
+                      <h2 className="display-md">Mes Confirmations d’Inscription (QR)</h2>
                       <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
-                        Présentez le QR Code à l’encadrant lors du pointage à l’entrée.
+                        Présentez ce QR Code à l’encadrant lors de l’émargement à l’événement.
                       </p>
                     </div>
                     <Link to="/stages-et-evenements" className="btn btn-sm btn-primary">
@@ -1789,24 +1797,20 @@ export default function MemberPortal() {
                     </Link>
                   </div>
 
-                  {tickets.length === 0 ? (
-                    <div className="card card-offwhite">Aucun billet réservé pour le moment.</div>
+                  {tickets.filter((t) => t.status === 'confirmed').length === 0 ? (
+                    <div className="card card-offwhite">Aucune inscription confirmée pour le moment.</div>
                   ) : (
                     <div className="grid grid-3">
-                      {tickets.map((t) => (
-                        <div key={t.id} className="card card-offwhite" style={{ textAlign: 'center' }}>
-                          <div className="flex-between mb-2">
-                            <span
-                              className={`badge ${
-                                t.status === 'confirmed' ? 'badge-success' : 'badge-warning'
-                              }`}
-                            >
-                              {t.status === 'confirmed' ? 'Confirmé' : 'Paiement en attente'}
-                            </span>
-                            {t.checked_in_at && (
-                              <span className="badge badge-accent-light">Pointé</span>
-                            )}
-                          </div>
+                      {tickets
+                        .filter((t) => t.status === 'confirmed')
+                        .map((t) => (
+                          <div key={t.id} className="card card-offwhite" style={{ textAlign: 'center' }}>
+                            <div className="flex-between mb-2">
+                              <span className="badge badge-success">Confirmé</span>
+                              {t.checked_in_at && (
+                                <span className="badge badge-accent-light">Pointé</span>
+                              )}
+                            </div>
 
                           <h3 className="display-md" style={{ fontSize: '1.1rem' }}>
                             {t.event_title}

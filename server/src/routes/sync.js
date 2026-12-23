@@ -264,6 +264,38 @@ router.get(
       )
       .all(sinceIso);
 
+    const events = db
+      .prepare(
+        `SELECT id, sync_id, slug, title, event_type, start_date, end_date, location,
+                capacity, registration_mode, target_group_ids_json, active,
+                created_at, updated_at, deleted_at
+         FROM events
+         WHERE COALESCE(updated_at, created_at) >= ?
+         ORDER BY id ASC`
+      )
+      .all(sinceIso);
+
+    const eventRegistrations = db
+      .prepare(
+        `SELECT id, sync_id, event_id, user_id, minor_id, participant_name,
+                ticket_code, qr_payload, status, checked_in_at,
+                created_at, updated_at, deleted_at
+         FROM event_registrations
+         WHERE COALESCE(updated_at, created_at) >= ?
+         ORDER BY id ASC`
+      )
+      .all(sinceIso);
+
+    const mapSpots = db
+      .prepare(
+        `SELECT id, sync_id, name, category, activities, description, lat, lng,
+                status, image_url, submitted_by_user_id, created_at, updated_at, deleted_at
+         FROM map_spots
+         WHERE COALESCE(updated_at, created_at) >= ?
+         ORDER BY id ASC`
+      )
+      .all(sinceIso);
+
     res.json({
       cursor,
       users,
@@ -272,6 +304,9 @@ router.get(
       course_groups: courseGroups,
       planning_sessions: planningSessions,
       attendance,
+      events,
+      event_registrations: eventRegistrations,
+      map_spots: mapSpots,
     });
   })
 );

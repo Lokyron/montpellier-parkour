@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { MapPin, Compass, Globe, Plus, Crosshair, X, AlertCircle, AlertTriangle, Camera, List, Map as MapIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
+import { useRealtimeTopic } from '../lib/realtime';
 import InteractiveMap from '../components/InteractiveMap';
 import mapPoints from '../data/mapPoints.json';
 
@@ -17,6 +18,10 @@ export default function Cartes() {
     voyages: mapPoints.voyages?.length || 0,
   });
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+
+  useRealtimeTopic('spots', () => {
+    setRefreshTrigger((n) => n + 1);
+  });
   const [spotModalOpen, setSpotModalOpen] = useState(false);
   const [spotForm, setSpotForm] = useState({
     name: '',
