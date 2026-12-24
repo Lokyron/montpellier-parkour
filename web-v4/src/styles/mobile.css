@@ -778,20 +778,16 @@ body {
   }
 
   .t4-goal-card__footer {
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
   .t4-goal-card__price {
-    font-size: 0.88rem;
-    letter-spacing: -0.02em;
-    white-space: nowrap;
+    font-size: 0.95rem;
   }
 
   .t4-goal-card__footer .btn-sm {
-    padding: 9px 13px;
-    font-size: 0.8rem;
-    white-space: nowrap;
-    flex-shrink: 0;
+    max-width: 100%;
   }
 
   /* Compact Mobile Footer */
