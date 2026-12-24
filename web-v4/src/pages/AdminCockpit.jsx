@@ -2585,7 +2585,7 @@ export default function AdminCockpit() {
                           ? `Expire dans ${String(Math.floor(pairingSecondsLeft / 60)).padStart(2, '0')}:${String(
                               pairingSecondsLeft % 60
                             ).padStart(2, '0')}`
-                          : 'QR code expiré — cliquez sur « Régénérer le QR code »'}
+                          : 'QR code expiré - cliquez sur « Régénérer le QR code »'}
                       </div>
                     </div>
                   </div>
@@ -3635,7 +3635,7 @@ export default function AdminCockpit() {
                       </button>
                     </div>
                     <div className="text-muted-light font-mono mt-1" style={{ fontSize: '0.76rem' }}>
-                      {selCamp.opens_at || '—'} → {selCamp.closes_at || '—'}
+                      {selCamp.opens_at || '-'} → {selCamp.closes_at || '-'}
                     </div>
                   </div>
                 </div>
@@ -5401,7 +5401,7 @@ export default function AdminCockpit() {
                                       e.stopPropagation();
                                       openEditCalendarModal(item);
                                     }}
-                                    title={`${meta.label} — ${item.title}${item.start_time ? ` (${item.start_time})` : ''}`}
+                                    title={`${meta.label} - ${item.title}${item.start_time ? ` (${item.start_time})` : ''}`}
                                     style={{
                                       textAlign: 'left',
                                       padding: '2px 5px',
@@ -6380,7 +6380,7 @@ export default function AdminCockpit() {
                           ? `Expire dans ${String(Math.floor(pairingSecondsLeft / 60)).padStart(2, '0')}:${String(
                               pairingSecondsLeft % 60
                             ).padStart(2, '0')}`
-                          : 'QR code expiré — cliquez sur « Régénérer le QR code »'}
+                          : 'QR code expiré - cliquez sur « Régénérer le QR code »'}
                       </div>
                     </div>
                   </div>
@@ -6526,7 +6526,7 @@ export default function AdminCockpit() {
                   {(siteContentDraft.hero_stats || []).map((stat, idx) => (
                     <div key={idx} className="card card-light" style={{ padding: 12, display: 'grid', gap: 8 }}>
                       <label className="field">
-                        <span className="field-label">Bloc {idx + 1} — Valeur</span>
+                        <span className="field-label">Bloc {idx + 1} - Valeur</span>
                         <input
                           className="input font-mono"
                           value={stat.value}
@@ -6541,7 +6541,7 @@ export default function AdminCockpit() {
                         />
                       </label>
                       <label className="field">
-                        <span className="field-label">Bloc {idx + 1} — Libellé</span>
+                        <span className="field-label">Bloc {idx + 1} - Libellé</span>
                         <input
                           className="input"
                           value={stat.label}
@@ -7221,7 +7221,7 @@ export default function AdminCockpit() {
                     }}
                   >
                     <div className="font-mono" style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent)' }}>
-                      COURS RÉCURRENT — PORTÉE DE L’ACTION (MODIFIER / SUPPRIMER)
+                      COURS RÉCURRENT - PORTÉE DE L’ACTION (MODIFIER / SUPPRIMER)
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                       {[
@@ -7912,7 +7912,7 @@ export default function AdminCockpit() {
                     <div className="card" style={{ padding: 14 }}>
                       <div className="flex-between mb-2" style={{ gap: 8, flexWrap: 'wrap' }}>
                         <div className="font-mono text-muted-light" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
-                          LISTE D’ÉMARGEMENT — INSCRITS CONFIRMÉS ({confirmedRegs.length})
+                          LISTE D’ÉMARGEMENT - INSCRITS CONFIRMÉS ({confirmedRegs.length})
                         </div>
                         <span className="badge badge-accent-light font-mono">
                           {presentCount} / {confirmedRegs.length} présent{presentCount > 1 ? 's' : ''}
@@ -8523,7 +8523,7 @@ export default function AdminCockpit() {
                     <input
                       className="input"
                       required
-                      placeholder="Ex: Antigone — Murets"
+                      placeholder="Ex: Antigone - Murets"
                       value={newSpotForm.name}
                       onChange={(e) => setNewSpotForm((p) => ({ ...p, name: e.target.value }))}
                     />
@@ -8645,7 +8645,7 @@ export default function AdminCockpit() {
                           </div>
                         )}
                         <div className="font-mono text-muted-light mt-1" style={{ fontSize: '0.74rem' }}>
-                          GPS : {Array.isArray(sp.coords) ? `${sp.coords[0]}, ${sp.coords[1]}` : '—'}
+                          GPS : {Array.isArray(sp.coords) ? `${sp.coords[0]}, ${sp.coords[1]}` : '-'}
                         </div>
                         {sp.image_url && (
                           <img

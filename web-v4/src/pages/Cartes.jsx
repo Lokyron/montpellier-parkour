@@ -264,7 +264,7 @@ export default function Cartes() {
                   <input
                     className="input"
                     required
-                    placeholder="Ex: Antigone — Murets hauts"
+                    placeholder="Ex: Antigone - Murets hauts"
                     value={spotForm.name}
                     onChange={(e) => setSpotForm((p) => ({ ...p, name: e.target.value }))}
                   />

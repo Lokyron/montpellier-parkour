@@ -53,7 +53,7 @@ export default function Parkour() {
           <h1 className="display-xl mt-2">C’est quoi le Parkour ?</h1>
           <p className="page-hero__lead">
             À l’origine, il s’agissait simplement d’aller d’un point A à un point B, le plus vite et
-            le plus efficacement possible, en transformant chaque obstacle en opportunité — sans
+            le plus efficacement possible, en transformant chaque obstacle en opportunité - sans
             esprit de compétition.
           </p>
         </div>

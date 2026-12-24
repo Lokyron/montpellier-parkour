@@ -226,7 +226,7 @@ export default function Layout({ children }) {
           setEmbeddedStripe({
             clientSecret: shopRes.clientSecret,
             sessionId: shopRes.sessionId,
-            title: `Boutique AMP — Commande #${shopRes.order?.id || ''}`,
+            title: `Boutique AMP - Commande #${shopRes.order?.id || ''}`,
             subtitle: 'Paiement sécurisé par carte',
             label: `Commande boutique #${shopRes.order?.id || 'AMP'}`,
           });

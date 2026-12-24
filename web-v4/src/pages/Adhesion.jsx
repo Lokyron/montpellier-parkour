@@ -615,7 +615,7 @@ export default function Adhesion() {
               <span>
                 <strong>Inscriptions fermées pour la {activeCampaign.label} :</strong>{' '}
                 {activeCampaign.opens_at
-                  ? `période d’ouverture prévue du ${activeCampaign.opens_at} au ${activeCampaign.closes_at || '—'}.`
+                  ? `période d’ouverture prévue du ${activeCampaign.opens_at} au ${activeCampaign.closes_at || '-'}.`
                   : 'les adhésions ne sont pas ouvertes actuellement.'}
               </span>
             </div>
@@ -1151,7 +1151,7 @@ export default function Adhesion() {
                                   {user?.firstName || user?.first_name || ''}{' '}
                                   {user?.lastName || user?.last_name || ''}
                                 </strong>
-                                {user?.phone ? ` — ${user.phone}` : ''}).
+                                {user?.phone ? ` - ${user.phone}` : ''}).
                               </>
                             ) : (
                               <>
@@ -1187,8 +1187,8 @@ export default function Adhesion() {
                       <label className="field">
                         <span className="field-label">
                           {isMinorParticipant
-                            ? "2e contact d'urgence — Nom"
-                            : "Contact d'urgence — Nom"}
+                            ? "2e contact d'urgence - Nom"
+                            : "Contact d'urgence - Nom"}
                         </span>
                         <input
                           className="input"
@@ -1200,8 +1200,8 @@ export default function Adhesion() {
                       <label className="field">
                         <span className="field-label">
                           {isMinorParticipant
-                            ? "2e contact d'urgence — Téléphone"
-                            : "Contact d'urgence — Téléphone"}
+                            ? "2e contact d'urgence - Téléphone"
+                            : "Contact d'urgence - Téléphone"}
                         </span>
                         <input
                           type="tel"

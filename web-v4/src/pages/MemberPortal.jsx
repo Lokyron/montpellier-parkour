@@ -1201,7 +1201,7 @@ export default function MemberPortal() {
                               </strong>
                               {m.emergency_contact_phone ? ` (${m.emergency_contact_phone})` : ''}
                               {m.emergency_contact_relationship
-                                ? ` — ${m.emergency_contact_relationship}`
+                                ? ` - ${m.emergency_contact_relationship}`
                                 : ''}
                             </div>
                           )}
@@ -2213,7 +2213,7 @@ export default function MemberPortal() {
                   <strong>
                     {user?.firstName || user?.first_name || ''} {user?.lastName || user?.last_name || ''}
                   </strong>
-                  {user?.phone ? ` — ${user.phone}` : ''}).
+                  {user?.phone ? ` - ${user.phone}` : ''}).
                   <br />
                   Les champs ci-dessous servent pour le <strong>2e contact d&apos;urgence</strong>.
                 </div>
@@ -2238,7 +2238,7 @@ export default function MemberPortal() {
                 </select>
               </label>
               <label className="field">
-                <span className="field-label">2e contact d&apos;urgence — Nom</span>
+                <span className="field-label">2e contact d&apos;urgence - Nom</span>
                 <input
                   className="input"
                   placeholder="Nom et prénom du 2e contact"
@@ -2249,7 +2249,7 @@ export default function MemberPortal() {
                 />
               </label>
               <label className="field">
-                <span className="field-label">2e contact d&apos;urgence — Téléphone</span>
+                <span className="field-label">2e contact d&apos;urgence - Téléphone</span>
                 <input
                   type="tel"
                   className="input"

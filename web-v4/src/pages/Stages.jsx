@@ -273,7 +273,7 @@ export default function Stages() {
         setEmbeddedStripe({
           clientSecret: res.clientSecret,
           sessionId: res.sessionId,
-          title: `Inscription — ${selectedEvent.title}`,
+          title: `Inscription - ${selectedEvent.title}`,
           subtitle: `${((res.final_cents ?? firstReg.amount_paid_cents ?? 0) / 100).toFixed(2)} €`,
           firstReg,
           eventTitle: selectedEvent.title,
