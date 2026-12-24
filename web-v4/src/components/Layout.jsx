@@ -927,6 +927,51 @@ export default function Layout({ children }) {
                   })}
                 </nav>
 
+                <div className="t4-mobile-drawer__social-block">
+                  <div className="t4-mobile-drawer__social-title">Réseaux &amp; Avis</div>
+                  <div className="t4-mobile-drawer__social-row">
+                    <a
+                      href="https://www.instagram.com/montpellierparkour/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="t4-mobile-drawer__social-btn"
+                      aria-label="Instagram Montpellier Parkour"
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      <Instagram size={15} />
+                    </a>
+                    <a
+                      href="https://www.youtube.com/@ParkourAMP"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="t4-mobile-drawer__social-btn"
+                      aria-label="YouTube Montpellier Parkour"
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      <Youtube size={15} />
+                    </a>
+                    <a
+                      href="https://www.facebook.com/associationmontpellierparkour"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="t4-mobile-drawer__social-btn"
+                      aria-label="Facebook Montpellier Parkour"
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      <Facebook size={15} />
+                    </a>
+                    <a
+                      href="https://www.google.com/search?q=Association+Montpellier+Parkour+avis"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="t4-mobile-drawer__avis-btn"
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      Avis Google
+                    </a>
+                  </div>
+                </div>
+
                 {campaignMeta?.open && (
                   <div className="t4-mobile-drawer__season">
                     <span className="t4-dot-live" aria-hidden="true" />
@@ -941,6 +986,78 @@ export default function Layout({ children }) {
 
       <footer className="site-footer">
         <div className="container">
+          {/* Compact Mobile Footer (<= 768px) */}
+          <div className="t4-footer-mobile">
+            <div className="t4-footer-mobile__brand">
+              <img
+                src="/assets/official/drive/visuel-face-blanc-trim.png"
+                alt="Logo Association Montpellier Parkour"
+              />
+              <div>
+                <strong>Montpellier Parkour</strong>
+                <span>Loi 1901 • Affiliée FPK • Depuis 2009</span>
+              </div>
+            </div>
+
+            <div className="t4-footer-mobile__mid">
+              <div className="t4-footer-mobile__partners">
+                <div className="t4-footer-mobile__partner-pill" title="Fédération de Parkour (FPK)">
+                  <img src="/assets/official/logo-fpk.png" alt="Logo Fédération de Parkour (FPK)" />
+                </div>
+                <div className="t4-footer-mobile__partner-pill" title="Partenaire TeamPulse">
+                  <img src="/assets/official/logo-teampulse.png" alt="Logo TeamPulse" />
+                </div>
+              </div>
+              <div className="t4-footer-mobile__socials">
+                <a
+                  href="https://www.instagram.com/montpellierparkour/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="t4-footer-mobile__social-btn"
+                  aria-label="Instagram Montpellier Parkour"
+                >
+                  <Instagram size={15} />
+                </a>
+                <a
+                  href="https://www.youtube.com/@ParkourAMP"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="t4-footer-mobile__social-btn"
+                  aria-label="YouTube Montpellier Parkour"
+                >
+                  <Youtube size={15} />
+                </a>
+                <a
+                  href="https://www.facebook.com/associationmontpellierparkour"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="t4-footer-mobile__social-btn"
+                  aria-label="Facebook Montpellier Parkour"
+                >
+                  <Facebook size={15} />
+                </a>
+              </div>
+            </div>
+
+            <div className="t4-footer-mobile__bottom">
+              <div className="t4-footer-mobile__links">
+                <Link to="/contact-et-faq">Contact &amp; FAQ</Link>
+                <Link to="/documents-et-rgpd">Documents &amp; RGPD</Link>
+                <a
+                  href="https://www.google.com/search?q=Association+Montpellier+Parkour+avis"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Avis Google
+                </a>
+              </div>
+              <span className="t4-footer-mobile__copy">
+                © {new Date().getFullYear()} Association Montpellier Parkour (AMP) - Loi 1901.
+              </span>
+            </div>
+          </div>
+
+          {/* Desktop Footer (> 768px) */}
           <div className="footer-grid">
             <div>
               <div className="brand-mark" style={{ gap: 6 }}>

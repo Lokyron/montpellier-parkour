@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, UserPlus, MapPin, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { OFFICIAL_ASSETS } from '../data/ampData';
@@ -28,6 +28,10 @@ const HERO_SLIDES = [
 
 export default function Landing() {
   const [slideIdx, setSlideIdx] = useState(0);
+  const [actDot, setActDot] = useState(0);
+  const [goalDot, setGoalDot] = useState(0);
+  const actCarouselRef = useRef(null);
+  const goalCarouselRef = useRef(null);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -35,6 +39,16 @@ export default function Landing() {
     }, 4500);
     return () => clearInterval(timer);
   }, []);
+
+  const handleCarouselScroll = (ref, setDot, count) => {
+    const el = ref.current;
+    if (!el) return;
+    const card = el.firstElementChild;
+    if (!card) return;
+    const step = card.offsetWidth + 14;
+    const idx = Math.min(count - 1, Math.max(0, Math.round(el.scrollLeft / step)));
+    setDot(idx);
+  };
 
   return (
     <>
@@ -66,19 +80,16 @@ export default function Landing() {
         <div className="t4-hero__scrim" aria-hidden="true" />
 
         <div className="container">
+          <div className="t4-hero__mobile-top">
+            <div className="t4-hero__season-pill">
+              <span className="t4-dot-live" aria-hidden="true" />
+              <span>SAISON OUVERTE</span>
+            </div>
+          </div>
+
           <div className="t4-hero__content">
             <h1>
-              <span
-                style={{
-                  display: 'block',
-                  fontSize: '0.58em',
-                  fontWeight: 700,
-                  letterSpacing: '0.02em',
-                  marginBottom: 4,
-                }}
-              >
-                Association
-              </span>
+              <span className="t4-hero__sub">Association</span>
               Montpellier <em>PARKOUR</em>
             </h1>
             <p className="t4-hero__lead">
@@ -96,7 +107,7 @@ export default function Landing() {
               </Link>
             </div>
 
-            <div className="t4-hero__kpis">
+            <div className="t4-hero__kpis t4-hero__kpis--desktop">
               <div className="t4-kpi-box">
                 <div className="t4-kpi-box__val">
                   2009<span>.</span>
@@ -150,23 +161,46 @@ export default function Landing() {
         </div>
       </section>
 
+      <div className="t4-mobile-kpi-strip" aria-label="Chiffres clés">
+        <div className="t4-mobile-kpi-item">
+          <div className="t4-mobile-kpi-item__val">2009.</div>
+          <div className="t4-mobile-kpi-item__lbl">Création de l&apos;asso</div>
+        </div>
+        <div className="t4-mobile-kpi-item">
+          <div className="t4-mobile-kpi-item__val">FPK/</div>
+          <div className="t4-mobile-kpi-item__lbl">Fédération de Parkour</div>
+        </div>
+        <div className="t4-mobile-kpi-item">
+          <div className="t4-mobile-kpi-item__val">100%</div>
+          <div className="t4-mobile-kpi-item__lbl">Équipe Bénévole</div>
+        </div>
+      </div>
+
       <section className="t4-mobile-quickgrid-wrap" aria-label="Accès rapides mobile">
         <div className="container">
           <div className="t4-mobile-quickgrid">
             <Link to="/cours-et-tarifs" className="t4-mobile-quickgrid__item">
-              <Calendar size={18} className="text-accent-light" aria-hidden="true" />
+              <span className="t4-mobile-quickgrid__icon">
+                <Calendar size={16} aria-hidden="true" />
+              </span>
               <span>Cours &amp; Tarifs</span>
             </Link>
             <Link to="/adhesion" className="t4-mobile-quickgrid__item">
-              <UserPlus size={18} className="text-accent-light" aria-hidden="true" />
+              <span className="t4-mobile-quickgrid__icon">
+                <UserPlus size={16} aria-hidden="true" />
+              </span>
               <span>Adhésion</span>
             </Link>
             <Link to="/carte-des-spots-et-voyages" className="t4-mobile-quickgrid__item">
-              <MapPin size={18} className="text-accent-light" aria-hidden="true" />
+              <span className="t4-mobile-quickgrid__icon">
+                <MapPin size={16} aria-hidden="true" />
+              </span>
               <span>Spots &amp; Voyages</span>
             </Link>
             <Link to="/stages-et-evenements" className="t4-mobile-quickgrid__item">
-              <Sparkles size={18} className="text-accent-light" aria-hidden="true" />
+              <span className="t4-mobile-quickgrid__icon">
+                <Sparkles size={16} aria-hidden="true" />
+              </span>
               <span>Stages &amp; Événements</span>
             </Link>
           </div>
@@ -186,7 +220,11 @@ export default function Landing() {
             </p>
           </div>
 
-          <div className="t4-grid-3 t4-mobile-carousel">
+          <div
+            className="t4-grid-3 t4-mobile-carousel"
+            ref={actCarouselRef}
+            onScroll={() => handleCarouselScroll(actCarouselRef, setActDot, 3)}
+          >
             <article className="t4-card">
               <img
                 src="/assets/official/activite-cours.jpg"
@@ -241,6 +279,11 @@ export default function Landing() {
               </div>
             </article>
           </div>
+          <div className="t4-mobile-swipe-dots" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className={`t4-mobile-swipe-dot${actDot === i ? ' is-active' : ''}`} />
+            ))}
+          </div>
         </div>
       </section>
 
@@ -257,7 +300,11 @@ export default function Landing() {
             </p>
           </div>
 
-          <div className="t4-grid-3 t4-mobile-carousel">
+          <div
+            className="t4-grid-3 t4-mobile-carousel"
+            ref={goalCarouselRef}
+            onScroll={() => handleCarouselScroll(goalCarouselRef, setGoalDot, 3)}
+          >
             <article className="t4-card t4-goal-card">
               <div>
                 <span className="badge badge-accent-light">Jeunes • 2 groupes</span>
@@ -268,7 +315,7 @@ export default function Landing() {
                 </p>
               </div>
               <div className="t4-goal-card__footer">
-                <span className="font-mono" style={{ fontWeight: 700 }}>
+                <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>
                   180 € / an
                 </span>
                 <Link to="/adhesion?group=10-14-deb" className="btn btn-primary btn-sm">
@@ -287,7 +334,7 @@ export default function Landing() {
                 </p>
               </div>
               <div className="t4-goal-card__footer">
-                <span className="font-mono" style={{ fontWeight: 700 }}>
+                <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>
                   160–180 € / an
                 </span>
                 <Link to="/adhesion?group=15-deb" className="btn btn-primary btn-sm">
@@ -306,7 +353,7 @@ export default function Landing() {
                 </p>
               </div>
               <div className="t4-goal-card__footer">
-                <span className="font-mono" style={{ fontWeight: 700 }}>
+                <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>
                   Dès 25 € / stage
                 </span>
                 <Link to="/stages-et-evenements" className="btn btn-primary btn-sm">
@@ -314,6 +361,11 @@ export default function Landing() {
                 </Link>
               </div>
             </article>
+          </div>
+          <div className="t4-mobile-swipe-dots" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className={`t4-mobile-swipe-dot${goalDot === i ? ' is-active' : ''}`} />
+            ))}
           </div>
         </div>
       </section>
