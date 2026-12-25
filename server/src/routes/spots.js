@@ -8,6 +8,7 @@ import { getDb } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { moveToTrash } from '../lib/trash.js';
+import { convertUploadedImageToWebp, isAcceptedDisplayImage } from '../lib/images.js';
 
 const router = Router();
 const STAFF_ROLES = ['administrateur', 'president', 'tresorier', 'secretaire', 'encadrant'];
@@ -23,18 +24,16 @@ const spotUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, getSpotsMediaDir()),
     filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-      const safeExt = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? ext : '.jpg';
-      cb(null, `spot-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${safeExt}`);
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.tmp';
+      cb(null, `spot-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`);
     },
   }),
-  limits: { fileSize: 8 * 1024 * 1024 },
+  limits: { fileSize: 12 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    if (/^image\/(jpeg|jpg|png|webp)$/i.test(file.mimetype || '') && ['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
+    if (isAcceptedDisplayImage(file)) {
       cb(null, true);
     } else {
-      cb(new AppError(400, 'Format image non supporté (JPG, PNG, WEBP uniquement).'));
+      cb(new AppError(400, 'Format image non supporté (JPG, PNG, WEBP, AVIF, GIF, HEIC, TIFF, BMP).'));
     }
   },
 });
@@ -87,6 +86,7 @@ router.post(
     if (!req.file) {
       throw new AppError(400, 'Aucune image reçue.');
     }
+    await convertUploadedImageToWebp(req.file, { maxDimension: 1920, quality: 82 });
     res.status(201).json({
       url: `/api/spots/media/${encodeURIComponent(req.file.filename)}`,
     });

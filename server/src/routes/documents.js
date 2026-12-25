@@ -7,6 +7,7 @@ import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
 import { authenticate, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
+import { compressDocumentImageInPlace } from '../lib/images.js';
 
 const router = Router();
 
@@ -104,6 +105,7 @@ router.post(
       throw new AppError(403, 'Accès refusé à ce dossier.');
     }
 
+    await compressDocumentImageInPlace(file, { maxDimension: 2400, quality: 82 });
     const relativeFilename = path.basename(file.path);
 
     const existing = db

@@ -39,7 +39,7 @@ npm run dev
 
 ## Architecture
 
-- `BRIEF.md` : cahier des charges et décisions de cadrage.
+- `ETAT_DES_LIEUX.md` : état des lieux complet, stack technique, avancement et roadmap de mise en production.
 - `server/src/schema.sql` : schéma SQLite complet (utilisateurs, mineurs, adhésions, pièces justificatives, planning, présences, événements, boutique, codes promo, logs Brevo).
 - `web-v4/src/components/Layout.jsx` : navigation vitrine + panier global persistant.
 - `web-v4/src/components/AppShell.jsx` : interface applicative dédiée pour `/espace-membre` et `/admin`.

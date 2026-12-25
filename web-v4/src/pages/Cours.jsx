@@ -105,9 +105,8 @@ function CourseColumn({ indexLabel, categoryTitle, subtitle, priceLabel, groups,
 export default function Cours() {
   const { isAdmin, hasRole } = useAuth();
   const canEditPricing = isAdmin && hasRole('administrateur', 'president', 'secretaire', 'tresorier');
-  const youthGroups = COURSE_GROUPS.filter((g) => g.ageCategory === '10-14 ans');
-  const adultGroups = COURSE_GROUPS.filter((g) => g.ageCategory === '+15 ans');
   const [mobileAgeTab, setMobileAgeTab] = useState('jeunes');
+  const [dbCourseGroups, setDbCourseGroups] = useState([]);
 
   // Interactive Tariff Calculator state (fed by Admin calculator_config)
   const [calcAge, setCalcAge] = useState('10-14 ans');
@@ -125,22 +124,68 @@ export default function Cours() {
   });
 
   useEffect(() => {
+    let active = true;
     api
       .get('/api/public/overview')
       .then((res) => {
+        if (!active) return;
         if (res?.settings?.calculator_config) {
           setCalcConfig(res.settings.calculator_config);
         }
+        if (Array.isArray(res?.course_groups)) {
+          setDbCourseGroups(res.course_groups);
+        }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const courseGroups = useMemo(() => {
+    if (!dbCourseGroups.length) return COURSE_GROUPS;
+    return COURSE_GROUPS.map((g) => {
+      const targetAge = g.ageCategory === '10-14 ans' ? '10-14' : '15+';
+      const targetLevel = g.level === 'Débutant' ? 'debutant' : 'avance';
+      const match = dbCourseGroups.find(
+        (db) => db.age_category === targetAge && db.level === targetLevel
+      );
+      if (!match) return g;
+      const dbPriceEur = Math.round(Number(match.annual_price_cents || 0) / 100);
+      return {
+        ...g,
+        priceEur: dbPriceEur > 0 ? dbPriceEur : g.priceEur,
+        summary: match.description || g.summary,
+      };
+    });
+  }, [dbCourseGroups]);
+
+  const youthGroups = useMemo(
+    () => courseGroups.filter((g) => g.ageCategory === '10-14 ans'),
+    [courseGroups]
+  );
+  const adultGroups = useMemo(
+    () => courseGroups.filter((g) => g.ageCategory === '+15 ans'),
+    [courseGroups]
+  );
+
+  const formatSeasonPrice = (groups, fallback) => {
+    const prices = groups.map((g) => g.priceEur).filter((p) => p > 0);
+    if (!prices.length) return fallback;
+    const min = Math.min(...prices);
+    const max = Math.max(...prices);
+    return min === max ? `${min} € / saison` : `${min} € - ${max} € / saison`;
+  };
+
+  const youthPriceLabel = formatSeasonPrice(youthGroups, '180 € / saison');
+  const adultPriceLabel = formatSeasonPrice(adultGroups, '160 € - 180 € / saison');
 
   const calcGroup = useMemo(() => {
     return (
-      COURSE_GROUPS.find((g) => g.ageCategory === calcAge && g.level === calcLevel) ||
-      COURSE_GROUPS[0]
+      courseGroups.find((g) => g.ageCategory === calcAge && g.level === calcLevel) ||
+      courseGroups[0]
     );
-  }, [calcAge, calcLevel]);
+  }, [courseGroups, calcAge, calcLevel]);
 
   const activeOptions = (calcConfig.options || []).filter((o) => o.active !== false);
   const toggleCalcOption = (optId) => {
@@ -209,7 +254,7 @@ export default function Cours() {
                 indexLabel="01"
                 subtitle="Catégorie Jeunes"
                 categoryTitle="Cours 10 - 14 ans"
-                priceLabel="180 € / saison"
+                priceLabel={youthPriceLabel}
                 groups={youthGroups}
               />
             </div>
@@ -219,7 +264,7 @@ export default function Cours() {
                 indexLabel="02"
                 subtitle="Lycéens & Adultes"
                 categoryTitle="Cours +15 ans"
-                priceLabel="160 € - 180 € / saison"
+                priceLabel={adultPriceLabel}
                 groups={adultGroups}
               />
             </div>

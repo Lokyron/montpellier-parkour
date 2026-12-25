@@ -28,6 +28,7 @@ import {
 } from './memberships.js';
 import { formatEventRow } from './events.js';
 import { generateRecurringDates } from '../lib/schoolHolidays.js';
+import { convertUploadedImageToWebp, isAcceptedDisplayImage } from '../lib/images.js';
 
 const router = Router();
 
@@ -35,14 +36,6 @@ router.use(authenticate);
 
 const ALLOWED_AGE_CATEGORIES = ['10-14', '15+', 'all'];
 const ALLOWED_COURSE_LEVELS = ['debutant', 'avance', 'tous'];
-const ALLOWED_MEDIA_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif']);
-const ALLOWED_MEDIA_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/avif',
-]);
 
 const mediaStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -51,22 +44,20 @@ const mediaStorage = multer.diskStorage({
     cb(null, dir);
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const safeExt = ALLOWED_MEDIA_EXTENSIONS.has(ext) ? ext : '.jpg';
-    cb(null, `${crypto.randomUUID()}${safeExt}`);
+    const ext = path.extname(file.originalname || '').toLowerCase() || '.tmp';
+    cb(null, `${crypto.randomUUID()}${ext}`);
   },
 });
 
 const mediaUpload = multer({
   storage: mediaStorage,
-  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    if (!ALLOWED_MEDIA_EXTENSIONS.has(ext) || !ALLOWED_MEDIA_MIME_TYPES.has(file.mimetype)) {
+    if (!isAcceptedDisplayImage(file)) {
       return cb(
         new AppError(
           400,
-          'Format d’image non autorisé. Formats acceptés : JPG, PNG, WEBP, AVIF.'
+          'Format d’image non autorisé. Formats acceptés : JPG, PNG, WEBP, AVIF, GIF, HEIC, TIFF, BMP.'
         )
       );
     }
@@ -3461,6 +3452,7 @@ router.post(
     if (!file) {
       throw new AppError(400, 'Aucun fichier image transmis.');
     }
+    await convertUploadedImageToWebp(file, { maxDimension: 1920, quality: 82 });
     const filename = path.basename(file.path);
     res.status(201).json({
       url: `/api/public/media/${filename}`,

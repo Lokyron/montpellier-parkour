@@ -2,25 +2,26 @@ import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, UserPlus, MapPin, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { OFFICIAL_ASSETS } from '../data/ampData';
+import { api } from '../lib/api';
 
 const HERO_SLIDES = [
   {
-    src: '/assets/official/banniere/DSC6872-scaled.jpg',
+    src: '/assets/official/banniere/DSC6872-scaled.webp',
     objectPosition: '54% 78%',
     shiftX: '0px',
   },
   {
-    src: '/assets/official/banniere/cropped-DSC0889-1-scaled-1.jpg',
+    src: '/assets/official/banniere/cropped-DSC0889-1-scaled-1.webp',
     objectPosition: '47% 45%',
     shiftX: '11%',
   },
   {
-    src: '/assets/official/banniere/cropped-DSC0903-scaled-1.jpg',
+    src: '/assets/official/banniere/cropped-DSC0903-scaled-1.webp',
     objectPosition: '48% 40%',
     shiftX: '11%',
   },
   {
-    src: '/assets/official/banniere/cropped-DSC7490-scaled-1.jpg',
+    src: '/assets/official/banniere/cropped-DSC7490-scaled-1.webp',
     objectPosition: '49% 38%',
     shiftX: '0px',
   },
@@ -30,8 +31,51 @@ export default function Landing() {
   const [slideIdx, setSlideIdx] = useState(0);
   const [actDot, setActDot] = useState(0);
   const [goalDot, setGoalDot] = useState(0);
+  const [overview, setOverview] = useState(null);
   const actCarouselRef = useRef(null);
   const goalCarouselRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/api/public/overview')
+      .then((res) => {
+        if (active) setOverview(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeCampaign = overview?.active_campaign;
+  const campaignOpen = activeCampaign ? Boolean(activeCampaign.is_open_now) : true;
+  const campaignSeason = activeCampaign?.season || overview?.settings?.current_season || '2026–2027';
+
+  const formatPriceRange = (groups, fallback) => {
+    if (!Array.isArray(groups) || groups.length === 0) return fallback;
+    const prices = groups
+      .map((g) => Math.round(Number(g.annual_price_cents || 0) / 100))
+      .filter((p) => p > 0);
+    if (prices.length === 0) return fallback;
+    const min = Math.min(...prices);
+    const max = Math.max(...prices);
+    return min === max ? `${min} € / an` : `${min}–${max} € / an`;
+  };
+
+  const dbGroups = overview?.course_groups || [];
+  const youthPriceLabel = formatPriceRange(
+    dbGroups.filter((g) => g.age_category === '10-14'),
+    '180 € / an'
+  );
+  const adultPriceLabel = formatPriceRange(
+    dbGroups.filter((g) => g.age_category === '15+'),
+    '160–180 € / an'
+  );
+  const stagePrices = (overview?.upcoming_events || [])
+    .filter((e) => (e.type === 'stage' || e.category === 'stage') && Number(e.price_cents) > 0)
+    .map((e) => Math.round(Number(e.price_cents) / 100));
+  const stageMinPrice = stagePrices.length > 0 ? Math.min(...stagePrices) : 25;
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -80,12 +124,14 @@ export default function Landing() {
         <div className="t4-hero__scrim" aria-hidden="true" />
 
         <div className="container">
-          <div className="t4-hero__mobile-top">
-            <div className="t4-hero__season-pill">
-              <span className="t4-dot-live" aria-hidden="true" />
-              <span>SAISON OUVERTE</span>
+          {campaignOpen && (
+            <div className="t4-hero__mobile-top">
+              <div className="t4-hero__season-pill">
+                <span className="t4-dot-live" aria-hidden="true" />
+                <span>SAISON {campaignSeason} OUVERTE</span>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="t4-hero__content">
             <h1>
@@ -101,7 +147,7 @@ export default function Landing() {
               <Link to="/cours-et-tarifs" className="btn btn-primary">
                 Découvrir les cours &amp; tarifs
               </Link>
-              <Link to="/adhesion?group=10-14-deb" className="btn t4-hero__cta-signup">
+              <Link to="/adhesion?group=10-14-debutant" className="btn t4-hero__cta-signup">
                 <UserPlus size={16} aria-hidden="true" />
                 <span>Démarrer mon inscription</span>
               </Link>
@@ -227,7 +273,7 @@ export default function Landing() {
           >
             <article className="t4-card">
               <img
-                src="/assets/official/activite-cours.jpg"
+                src="/assets/official/activite-cours.webp"
                 alt="Cours hebdomadaires de Parkour"
                 className="t4-activity-card__img"
               />
@@ -245,7 +291,7 @@ export default function Landing() {
 
             <article className="t4-card">
               <img
-                src="/assets/official/activite-demo.jpg"
+                src="/assets/official/activite-demo.webp"
                 alt="Démonstrations et événements Parkour"
                 className="t4-activity-card__img"
               />
@@ -263,7 +309,7 @@ export default function Landing() {
 
             <article className="t4-card">
               <img
-                src="/assets/official/activite-initiation.jpg"
+                src="/assets/official/activite-initiation.webp"
                 alt="Initiations et stages vacances"
                 className="t4-activity-card__img"
               />
@@ -316,9 +362,9 @@ export default function Landing() {
               </div>
               <div className="t4-goal-card__footer">
                 <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>
-                  180 € / an
+                  {youthPriceLabel}
                 </span>
-                <Link to="/adhesion?group=10-14-deb" className="btn btn-primary btn-sm">
+                <Link to="/adhesion?group=10-14-debutant" className="btn btn-primary btn-sm">
                   <span>S&apos;inscrire</span>
                 </Link>
               </div>
@@ -335,9 +381,9 @@ export default function Landing() {
               </div>
               <div className="t4-goal-card__footer">
                 <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>
-                  160–180 € / an
+                  {adultPriceLabel}
                 </span>
-                <Link to="/adhesion?group=15-deb" className="btn btn-primary btn-sm">
+                <Link to="/adhesion?group=15-plus-debutant" className="btn btn-primary btn-sm">
                   <span>S&apos;inscrire</span>
                 </Link>
               </div>
@@ -354,7 +400,7 @@ export default function Landing() {
               </div>
               <div className="t4-goal-card__footer">
                 <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>
-                  Dès 25 € / stage
+                  Dès {stageMinPrice} € / stage
                 </span>
                 <Link to="/stages-et-evenements" className="btn btn-primary btn-sm">
                   <span>Voir les stages</span>

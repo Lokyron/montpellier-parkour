@@ -8,6 +8,11 @@ import { getDb } from '../db.js';
 import { authenticate, requireRole, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { sendTransactionalEmail } from '../lib/brevo.js';
+import {
+  convertUploadedImageToWebp,
+  DISPLAY_IMAGE_EXTENSIONS,
+  isAcceptedDisplayImage,
+} from '../lib/images.js';
 
 const router = Router();
 
@@ -15,11 +20,7 @@ const STAFF_ROLES = new Set(['administrateur', 'president', 'secretaire', 'treso
 const MAX_FILES_PER_MESSAGE = 5;
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 Mo
 
-const ALLOWED_CHAT_EXTENSIONS = new Set([
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
+const ALLOWED_CHAT_NON_IMAGE_EXTENSIONS = new Set([
   '.pdf',
   '.mp4',
   '.mov',
@@ -27,11 +28,7 @@ const ALLOWED_CHAT_EXTENSIONS = new Set([
   '.txt',
 ]);
 
-const ALLOWED_CHAT_MIMES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
+const ALLOWED_CHAT_NON_IMAGE_MIMES = new Set([
   'application/pdf',
   'video/mp4',
   'video/quicktime',
@@ -57,7 +54,8 @@ const storage = multer.diskStorage({
   },
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '');
-    const safeExt = ALLOWED_CHAT_EXTENSIONS.has(ext) ? ext : '.bin';
+    const safeExt =
+      DISPLAY_IMAGE_EXTENSIONS.has(ext) || ALLOWED_CHAT_NON_IMAGE_EXTENSIONS.has(ext) ? ext : '.bin';
     cb(null, `${crypto.randomUUID()}${safeExt}`);
   },
 });
@@ -71,10 +69,13 @@ const upload = multer({
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
     const mime = String(file.mimetype || '').toLowerCase();
-    if (ALLOWED_CHAT_EXTENSIONS.has(ext) && ALLOWED_CHAT_MIMES.has(mime)) {
+    if (
+      isAcceptedDisplayImage(file) ||
+      (ALLOWED_CHAT_NON_IMAGE_EXTENSIONS.has(ext) && ALLOWED_CHAT_NON_IMAGE_MIMES.has(mime))
+    ) {
       return cb(null, true);
     }
-    return cb(new AppError(400, 'Type de fichier non autorisé dans le chat (JPG, PNG, WEBP, PDF, MP4, MOV, WEBM, TXT).'));
+    return cb(new AppError(400, 'Type de fichier non autorisé dans le chat (Images, PDF, MP4, MOV, WEBM, TXT).'));
   },
 });
 
@@ -368,7 +369,7 @@ function markChannelRead(db, channelId, userId, lastMessageId) {
   ).run(channelId, userId, lastMessageId);
 }
 
-function createChannelMessage(db, { channelId, user, body, files }) {
+async function createChannelMessage(db, { channelId, user, body, files }) {
   const content = String(body?.content || '').trim();
   const parentMessageId = body?.parent_message_id ? Number(body.parent_message_id) : null;
   const pollInput = parsePollInput(body?.poll);
@@ -376,6 +377,12 @@ function createChannelMessage(db, { channelId, user, body, files }) {
 
   if (!content && uploadedFiles.length === 0 && !pollInput) {
     throw new AppError(400, 'Le message doit contenir du texte, une pièce jointe ou un sondage.');
+  }
+
+  for (const file of uploadedFiles) {
+    if (isAcceptedDisplayImage(file)) {
+      await convertUploadedImageToWebp(file, { maxDimension: 1920, quality: 82 });
+    }
   }
 
   if (parentMessageId) {
@@ -707,7 +714,7 @@ router.post(
     }
 
     try {
-      const message = createChannelMessage(db, {
+      const message = await createChannelMessage(db, {
         channelId,
         user: req.user,
         body: req.body,
@@ -755,7 +762,7 @@ router.post(
 
     let message;
     try {
-      message = createChannelMessage(db, {
+      message = await createChannelMessage(db, {
         channelId: channel.id,
         user: req.user,
         body: req.body,
@@ -828,7 +835,7 @@ router.post(
 
     let message;
     try {
-      message = createChannelMessage(db, {
+      message = await createChannelMessage(db, {
         channelId: channel.id,
         user: req.user,
         body: req.body,

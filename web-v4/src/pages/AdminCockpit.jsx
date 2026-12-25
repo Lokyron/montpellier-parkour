@@ -131,13 +131,13 @@ function resolveLegacyTab(raw) {
 const ROLES_LIST = ['administrateur', 'president', 'tresorier', 'secretaire', 'encadrant', 'membre'];
 
 const OFFICIAL_EVENT_PHOTOS = [
-  { label: 'Stage & Initiation', url: '/assets/official/activite-initiation.jpg' },
-  { label: 'Démonstration Parkour', url: '/assets/official/activite-demo.jpg' },
-  { label: 'Cours Collectif', url: '/assets/official/activite-cours.jpg' },
-  { label: 'Hero Parkour Montpellier', url: '/assets/official/hero-parkour.jpg' },
-  { label: 'Groupe AMP', url: '/assets/official/groupe-amp.jpg' },
-  { label: 'Cours 10-14 ans', url: '/assets/official/cours-10-14-1.jpg' },
-  { label: 'Histoire du Parkour', url: '/assets/official/parkour-histoire.jpg' },
+  { label: 'Stage & Initiation', url: '/assets/official/activite-initiation.webp' },
+  { label: 'Démonstration Parkour', url: '/assets/official/activite-demo.webp' },
+  { label: 'Cours Collectif', url: '/assets/official/activite-cours.webp' },
+  { label: 'Hero Parkour Montpellier', url: '/assets/official/hero-parkour.webp' },
+  { label: 'Groupe AMP', url: '/assets/official/groupe-amp.webp' },
+  { label: 'Cours 10-14 ans', url: '/assets/official/cours-10-14-1.webp' },
+  { label: 'Histoire du Parkour', url: '/assets/official/parkour-histoire.webp' },
 ];
 
 function formatEuros(cents) {
@@ -391,7 +391,7 @@ export default function AdminCockpit() {
     requires_authorization: true,
     enable_attendance: true,
     notify_email: false,
-    image_url: '/assets/official/activite-demo.jpg',
+    image_url: '/assets/official/activite-demo.webp',
     registrations_count: 0,
     present_count: 0,
     absent_count: 0,
@@ -1401,7 +1401,7 @@ export default function AdminCockpit() {
       skip_holidays: true,
       holiday_zone: 'C',
       series_id: null,
-      image_url: '/assets/official/activite-demo.jpg',
+      image_url: '/assets/official/activite-demo.webp',
       registrations_count: 0,
       present_count: 0,
       absent_count: 0,
@@ -1443,7 +1443,7 @@ export default function AdminCockpit() {
       requires_authorization: Boolean(item.requires_authorization),
       enable_attendance: Boolean(item.enable_attendance),
       notify_email: false,
-      image_url: item.image_url || '/assets/official/activite-demo.jpg',
+      image_url: item.image_url || '/assets/official/activite-demo.webp',
       registrations_count: Number(item.registrations_count || 0),
       present_count: Number(item.present_count || 0),
       absent_count: Number(item.absent_count || 0),
@@ -6594,7 +6594,7 @@ export default function AdminCockpit() {
               <div className="flex-row" style={{ gap: 8 }}>
                 <input
                   className="input font-mono"
-                  placeholder="Ajouter une URL (ex: /assets/official/hero-parkour.jpg)"
+                  placeholder="Ajouter une URL (ex: /assets/official/hero-parkour.webp)"
                   value={newSlideUrl}
                   onChange={(e) => setNewSlideUrl(e.target.value)}
                 />

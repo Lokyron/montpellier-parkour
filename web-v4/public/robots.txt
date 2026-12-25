@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+
+Disallow: /admin
+Disallow: /espace-membre
+Disallow: /api/
+Disallow: /verifier-email
+Disallow: /reinitialiser-mot-de-passe
+
+Sitemap: /sitemap.xml

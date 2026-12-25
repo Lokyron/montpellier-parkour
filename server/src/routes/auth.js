@@ -10,6 +10,7 @@ import QRCode from 'qrcode';
 import { getDb } from '../db.js';
 import { getConfig } from '../config.js';
 import { notifyMemberSync } from '../lib/syncWebhook.js';
+import { convertUploadedImageToWebp, isAcceptedDisplayImage } from '../lib/images.js';
 import {
   authenticate,
   optionalAuth,
@@ -75,9 +76,6 @@ function verifyTotpWithReplayCheck(db, userRow, code, secretOverride = null) {
   return true;
 }
 
-const AVATAR_ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-const AVATAR_ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-
 const avatarUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => {
@@ -86,16 +84,14 @@ const avatarUpload = multer({
       cb(null, dir);
     },
     filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname || '').toLowerCase();
-      const safeExt = AVATAR_ALLOWED_EXTENSIONS.has(ext) ? ext : '.jpg';
-      cb(null, `${crypto.randomUUID()}${safeExt}`);
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.tmp';
+      cb(null, `${crypto.randomUUID()}${ext}`);
     },
   }),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    if (!AVATAR_ALLOWED_EXTENSIONS.has(ext) || !AVATAR_ALLOWED_MIME_TYPES.has(file.mimetype)) {
-      return cb(new AppError(400, 'Format non autorisé. Utilisez JPG, PNG ou WEBP (max 5 Mo).'));
+    if (!isAcceptedDisplayImage(file)) {
+      return cb(new AppError(400, 'Format image non autorisé (max 10 Mo).'));
     }
     return cb(null, true);
   },
@@ -402,6 +398,7 @@ router.post(
       throw new AppError(400, 'Aucune photo transmise.');
     }
 
+    await convertUploadedImageToWebp(req.file, { maxDimension: 512, quality: 82 });
     const db = getDb();
     const existing = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(req.user.id);
     const newAvatarUrl = `/api/public/avatars/${req.file.filename}`;

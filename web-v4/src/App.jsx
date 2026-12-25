@@ -18,6 +18,7 @@ import MemberPortal from './pages/MemberPortal';
 import AdminCockpit from './pages/AdminCockpit';
 import { useAuth } from './context/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
+import PageMeta from './components/PageMeta';
 import './styles/mobile-pages.css';
 
 function PublicLayout() {
@@ -71,6 +72,7 @@ function ScrollToTop() {
 export default function App() {
   return (
     <ErrorBoundary>
+      <PageMeta />
       <ScrollToTop />
       <Routes>
       <Route element={<PublicLayout />}>

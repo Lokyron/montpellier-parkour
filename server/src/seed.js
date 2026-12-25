@@ -79,7 +79,7 @@ export function seedDatabase() {
         phone: '0612345601',
         role: 'administrateur',
         roles_json: JSON.stringify(['administrateur', 'president', 'encadrant']),
-        avatar_url: '/assets/official/team-theo.jpg',
+        avatar_url: '/assets/official/team-theo.webp',
         team_title: 'Président & Encadrant',
         parkour_since: 'Pratique le parkour depuis 2012 (14 ans)',
         team_bio: 'Président de l’AMP et encadrant sur les groupes +15 ans. Passionné par les grands tracés urbains, la transmission et le développement de la communauté montpelliéraine.',
@@ -90,7 +90,7 @@ export function seedDatabase() {
         last_name: 'Laurent',
         phone: '0612345602',
         role: 'secretaire',
-        avatar_url: '/assets/official/team-manon.jpg',
+        avatar_url: '/assets/official/team-manon.webp',
         team_title: 'Secrétaire',
         parkour_since: 'Pratique le parkour depuis 2018 (8 ans)',
         team_bio: 'Secrétaire de l’association : suivi des licences FPK, inscriptions, relation avec les familles et organisation des événements associatifs.',
@@ -102,7 +102,7 @@ export function seedDatabase() {
         phone: '0612345603',
         role: 'tresorier',
         roles_json: JSON.stringify(['tresorier']),
-        avatar_url: '/assets/official/team-floriane.jpg',
+        avatar_url: '/assets/official/team-floriane.webp',
         team_title: 'Trésorière',
         parkour_since: 'Pratique le parkour depuis 2017 (9 ans)',
         team_bio: 'Trésorière de l’AMP. Gère le budget, les subventions, le suivi Pass’Sport / Coup de Pouce Jeune et les projets de déplacements.',
@@ -113,7 +113,7 @@ export function seedDatabase() {
         last_name: 'Benali',
         phone: '0612345604',
         role: 'encadrant',
-        avatar_url: '/assets/official/team-mehdi.jpg',
+        avatar_url: '/assets/official/team-mehdi.webp',
         team_title: 'Responsable encadrants / Coach',
         parkour_since: 'Pratique le parkour depuis 2014 (12 ans)',
         team_bio: 'Coordinateur pédagogique et coach principal. Veille à la sécurité, à la progression technique et à la formation continue des encadrants bénévoles.',
@@ -124,7 +124,7 @@ export function seedDatabase() {
         last_name: 'AMP',
         phone: '0612345606',
         role: 'encadrant',
-        avatar_url: '/assets/official/team-maix.jpg',
+        avatar_url: '/assets/official/team-maix.webp',
         team_title: 'Encadrant',
         parkour_since: 'Pratique le parkour depuis 2016 (10 ans)',
         team_bio: 'Encadrant terrain sur les sessions extérieures. Spécialiste des sauts de précision, de l’équilibre et de la lecture d’obstacles en milieu urbain.',
@@ -135,7 +135,7 @@ export function seedDatabase() {
         last_name: 'AMP',
         phone: '0612345607',
         role: 'encadrant',
-        avatar_url: '/assets/official/team-evane.jpg',
+        avatar_url: '/assets/official/team-evane.webp',
         team_title: 'Encadrante',
         parkour_since: 'Pratique le parkour depuis 2019 (7 ans)',
         team_bio: 'Encadrante auprès des jeunes et des débutants. Met l’accent sur la fluidité, la confiance en soi et l’entraide au sein du groupe.',
@@ -146,7 +146,7 @@ export function seedDatabase() {
         last_name: 'AMP',
         phone: '0612345608',
         role: 'encadrant',
-        avatar_url: '/assets/official/team-louis.jpg',
+        avatar_url: '/assets/official/team-louis.webp',
         team_title: 'Encadrant',
         parkour_since: 'Pratique le parkour depuis 2017 (9 ans)',
         team_bio: 'Encadrant passionné par le franchissement rapide, la préparation physique fonctionnelle et les réceptions maîtrisées.',
@@ -157,7 +157,7 @@ export function seedDatabase() {
         last_name: 'AMP',
         phone: '0612345609',
         role: 'encadrant',
-        avatar_url: '/assets/official/team-simon.jpg',
+        avatar_url: '/assets/official/team-simon.webp',
         team_title: 'Encadrant',
         parkour_since: 'Pratique le parkour depuis 2018 (8 ans)',
         team_bio: 'Encadrant sur les créneaux indoor et extérieur, avec une approche ludique axée sur la créativité et le dépassement de soi.',
@@ -440,7 +440,7 @@ export function seedDatabase() {
         event_type: 'stage',
         description:
           'Trois jours immersifs pendant les vacances scolaires pour découvrir le Parkour en sécurité : jeux moteurs, équilibre, sauts et parcours d’obstacles avec nos encadrants diplômés.',
-        image_url: '/assets/official/activite-initiation.jpg',
+        image_url: '/assets/official/activite-initiation.webp',
         start_date: daysFromNow(21),
         end_date: daysFromNow(23),
         location: 'Palais Universitaire des sports & Esplanade Antigone',
@@ -456,7 +456,7 @@ export function seedDatabase() {
         event_type: 'evenement_special',
         description:
           'Journée de rassemblement avec les associations de Parkour de Toulouse, Nîmes et Marseille sur les meilleurs spots de Montpellier.',
-        image_url: '/assets/official/activite-demo.jpg',
+        image_url: '/assets/official/activite-demo.webp',
         start_date: daysFromNow(35),
         end_date: daysFromNow(35),
         location: 'Antigone & Rives du Lez - Montpellier',
@@ -472,7 +472,7 @@ export function seedDatabase() {
         event_type: 'evenement_special',
         description:
           'Week-end associatif exceptionnel sur les spots historiques du Parkour français. Transport, hébergement et encadrement inclus.',
-        image_url: '/assets/official/parkour-histoire.jpg',
+        image_url: '/assets/official/parkour-histoire.webp',
         start_date: daysFromNow(60),
         end_date: daysFromNow(62),
         location: 'Lisses & Évry (Départ Gare Montpellier Saint-Roch)',
@@ -488,7 +488,7 @@ export function seedDatabase() {
         event_type: 'evenement_special',
         description:
           'Bilan moral et financier de l’association, projets de la saison et verre de l’amitié ouvert à tous les adhérents et parents.',
-        image_url: '/assets/official/groupe-amp.jpg',
+        image_url: '/assets/official/groupe-amp.webp',
         start_date: daysFromNow(14),
         end_date: daysFromNow(14),
         location: 'Maison pour Tous Albert Camus - Montpellier',
@@ -539,7 +539,7 @@ export function seedDatabase() {
         description:
           'T-shirt technique respirant 100 % coton bio peigné 180g, coupe athlétique, sérigraphie AMP Bleu Électrique.',
         price_cents: 2200,
-        image_url: '/assets/official/activite-cours.jpg',
+        image_url: '/assets/official/activite-cours.webp',
         variants: [
           { label: '10-14 ans - Noir/Bleu', sku: 'AMP-TS-JR', stock: 12 },
           { label: 'S - Noir/Bleu', sku: 'AMP-TS-S', stock: 15 },
@@ -555,7 +555,7 @@ export function seedDatabase() {
         description:
           'Hoodie molleton épais 350g/m², intérieur brossé ultra confortable pour les sessions hivernales en extérieur.',
         price_cents: 4500,
-        image_url: '/assets/official/cours-10-14-1.jpg',
+        image_url: '/assets/official/cours-10-14-1.webp',
         variants: [
           { label: 'S - Noir Obsidienne', sku: 'AMP-SW-S', stock: 10 },
           { label: 'M - Noir Obsidienne', sku: 'AMP-SW-M', stock: 14 },
@@ -570,7 +570,7 @@ export function seedDatabase() {
         description:
           'Bracelet gravé en creux "Entraide • Dépassement • Partage • Respect", silicone haute résistance.',
         price_cents: 500,
-        image_url: '/assets/official/cours-10-14-2.jpg',
+        image_url: '/assets/official/cours-10-14-2.webp',
         variants: [
           { label: 'Unique - Bleu Électrique', sku: 'AMP-BR-BLU', stock: 50 },
           { label: 'Unique - Noir Obsidienne', sku: 'AMP-BR-BLK', stock: 40 },
@@ -583,7 +583,7 @@ export function seedDatabase() {
         description:
           'Gourde isotherme double paroi acier inoxydable 750 ml avec gravure laser Montpellier Parkour.',
         price_cents: 1800,
-        image_url: '/assets/official/activite-demo.jpg',
+        image_url: '/assets/official/activite-demo.webp',
         variants: [
           { label: '750 ml - Noir Mat Gravé', sku: 'AMP-GD-750', stock: 25 },
         ],

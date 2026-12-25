@@ -1,21 +1,21 @@
 export const OFFICIAL_ASSETS = {
   logos: {
-    amp: '/assets/official/logo-amp.png',
-    fpk: '/assets/official/logo-fpk.png',
-    teampulse: '/assets/official/logo-teampulse.png',
+    amp: '/assets/official/logo-amp.webp',
+    fpk: '/assets/official/logo-fpk.webp',
+    teampulse: '/assets/official/logo-teampulse.webp',
   },
-  hero: '/assets/official/hero-parkour.jpg',
-  history: '/assets/official/parkour-histoire.jpg',
-  group: '/assets/official/groupe-amp.jpg',
+  hero: '/assets/official/hero-parkour.webp',
+  history: '/assets/official/parkour-histoire.webp',
+  group: '/assets/official/groupe-amp.webp',
   activities: {
-    cours: '/assets/official/activite-cours.jpg',
-    demo: '/assets/official/activite-demo.jpg',
-    initiation: '/assets/official/activite-initiation.jpg',
+    cours: '/assets/official/activite-cours.webp',
+    demo: '/assets/official/activite-demo.webp',
+    initiation: '/assets/official/activite-initiation.webp',
   },
   cours1014: [
-    '/assets/official/cours-10-14-1.jpg',
-    '/assets/official/cours-10-14-2.jpg',
-    '/assets/official/cours-10-14-3.jpg',
+    '/assets/official/cours-10-14-1.webp',
+    '/assets/official/cours-10-14-2.webp',
+    '/assets/official/cours-10-14-3.webp',
   ],
 };
 
@@ -80,7 +80,7 @@ export const COURSE_GROUPS = [
     level: 'Débutant',
     title: '10-14 ans - Débutant',
     priceEur: 180,
-    image: '/assets/official/cours-10-14-1.jpg',
+    image: '/assets/official/cours-10-14-1.webp',
     summary: 'Bases du franchissement, réceptions sécurisées, motricité urbaine et lecture d’environnement.',
     sessions: [
       {
@@ -103,7 +103,7 @@ export const COURSE_GROUPS = [
     level: 'Avancé',
     title: '10-14 ans - Avancé',
     priceEur: 180,
-    image: '/assets/official/cours-10-14-2.jpg',
+    image: '/assets/official/cours-10-14-2.webp',
     summary: 'Enchaînements fluides, précision, passements engagés et travail en gymnase.',
     sessions: [
       {
@@ -127,7 +127,7 @@ export const COURSE_GROUPS = [
     level: 'Débutant',
     title: '+15 ans - Débutant',
     priceEur: 160,
-    image: '/assets/official/activite-cours.jpg',
+    image: '/assets/official/activite-cours.webp',
     summary: 'Conditionnement physique fonctionnel, roulades, sauts de précision et franchissements fondamentaux.',
     sessions: [
       {
@@ -150,7 +150,7 @@ export const COURSE_GROUPS = [
     level: 'Avancé',
     title: '+15 ans - Avancé',
     priceEur: 180,
-    image: '/assets/official/activite-demo.jpg',
+    image: '/assets/official/activite-demo.webp',
     summary: 'Perfectionnement technique, lignes longues, acrobatie appliquée et entraînement en gymnase.',
     sessions: [
       {
@@ -181,49 +181,49 @@ export const TEAM_ROSTER = [
     name: 'Théo',
     role: 'Président & Encadrant',
     pole: 'Bureau / Encadrement',
-    image: '/assets/official/team-theo.jpg',
+    image: '/assets/official/team-theo.webp',
   },
   {
     name: 'Floriane',
     role: 'Trésorière',
     pole: 'Bureau',
-    image: '/assets/official/team-floriane.jpg',
+    image: '/assets/official/team-floriane.webp',
   },
   {
     name: 'Manon',
     role: 'Secrétaire',
     pole: 'Bureau',
-    image: '/assets/official/team-manon.jpg',
+    image: '/assets/official/team-manon.webp',
   },
   {
     name: 'Mehdi',
     role: 'Responsable encadrants / Coach',
     pole: 'Encadrement',
-    image: '/assets/official/team-mehdi.jpg',
+    image: '/assets/official/team-mehdi.webp',
   },
   {
     name: 'Maix',
     role: 'Encadrant',
     pole: 'Encadrement',
-    image: '/assets/official/team-maix.jpg',
+    image: '/assets/official/team-maix.webp',
   },
   {
     name: 'Evane',
     role: 'Encadrante',
     pole: 'Encadrement',
-    image: '/assets/official/team-evane.jpg',
+    image: '/assets/official/team-evane.webp',
   },
   {
     name: 'Louis',
     role: 'Encadrant',
     pole: 'Encadrement',
-    image: '/assets/official/team-louis.jpg',
+    image: '/assets/official/team-louis.webp',
   },
   {
     name: 'Simon',
     role: 'Encadrant',
     pole: 'Encadrement',
-    image: '/assets/official/team-simon.jpg',
+    image: '/assets/official/team-simon.webp',
   },
 ];
 

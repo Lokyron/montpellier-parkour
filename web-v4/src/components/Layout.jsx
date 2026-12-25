@@ -60,7 +60,7 @@ export default function Layout({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState({});
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatUnread, setChatUnread] = useState(3);
+  const [chatUnread, setChatUnread] = useState(0);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [checkoutSuccess, setCheckoutSuccess] = useState('');
@@ -297,7 +297,7 @@ export default function Layout({ children }) {
         <div className="container t4-topbar__main">
           <Link to="/" className="t4-brand" onClick={() => setMobileOpen(false)}>
             <img
-              src="/assets/official/drive/visuel-face.png"
+              src="/assets/official/drive/visuel-face.webp"
               alt="Logo Association Montpellier Parkour"
               className="t4-brand__logo"
             />
@@ -766,7 +766,7 @@ export default function Layout({ children }) {
               <div className="t4-mobile-drawer__header">
                 <div className="t4-mobile-drawer__brand">
                   <img
-                    src="/assets/official/drive/visuel-face.png"
+                    src="/assets/official/drive/visuel-face.webp"
                     alt="Logo Association Montpellier Parkour"
                     className="t4-mobile-drawer__brand-logo"
                   />
@@ -990,7 +990,7 @@ export default function Layout({ children }) {
           <div className="t4-footer-mobile">
             <div className="t4-footer-mobile__brand">
               <img
-                src="/assets/official/drive/visuel-face-blanc-trim.png"
+                src="/assets/official/drive/visuel-face-blanc-trim.webp"
                 alt="Logo Association Montpellier Parkour"
               />
               <div>
@@ -1002,10 +1002,10 @@ export default function Layout({ children }) {
             <div className="t4-footer-mobile__mid">
               <div className="t4-footer-mobile__partners">
                 <div className="t4-footer-mobile__partner-pill" title="Fédération de Parkour (FPK)">
-                  <img src="/assets/official/logo-fpk.png" alt="Logo Fédération de Parkour (FPK)" />
+                  <img src="/assets/official/logo-fpk.webp" alt="Logo Fédération de Parkour (FPK)" />
                 </div>
                 <div className="t4-footer-mobile__partner-pill" title="Partenaire TeamPulse">
-                  <img src="/assets/official/logo-teampulse.png" alt="Logo TeamPulse" />
+                  <img src="/assets/official/logo-teampulse.webp" alt="Logo TeamPulse" />
                 </div>
               </div>
               <div className="t4-footer-mobile__socials">
@@ -1062,7 +1062,7 @@ export default function Layout({ children }) {
             <div>
               <div className="brand-mark" style={{ gap: 6 }}>
                 <img
-                  src="/assets/official/drive/visuel-face-blanc-trim.png"
+                  src="/assets/official/drive/visuel-face-blanc-trim.webp"
                   alt="Logo Association Montpellier Parkour"
                   style={{
                     width: 62,
@@ -1097,7 +1097,7 @@ export default function Layout({ children }) {
                   title="Fédération de Parkour (FPK)"
                 >
                   <img
-                    src="/assets/official/logo-fpk.png"
+                    src="/assets/official/logo-fpk.webp"
                     alt="Logo Fédération de Parkour (FPK)"
                     style={{ height: 24, width: 'auto', objectFit: 'contain' }}
                   />
@@ -1115,7 +1115,7 @@ export default function Layout({ children }) {
                   title="Partenaire TeamPulse"
                 >
                   <img
-                    src="/assets/official/logo-teampulse.png"
+                    src="/assets/official/logo-teampulse.webp"
                     alt="Logo TeamPulse"
                     style={{ height: 22, width: 'auto', objectFit: 'contain' }}
                   />

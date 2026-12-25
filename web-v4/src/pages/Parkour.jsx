@@ -12,14 +12,14 @@ const HISTORY_GALLERY = [
     position: 'center top',
   },
   {
-    src: '/assets/official/parkour-yamakasi.avif',
+    src: '/assets/official/parkour-yamakasi.webp',
     alt: 'Film Yamakasi (2001)',
     caption: 'Yamakasi (2001)',
     fit: 'contain',
     position: 'center center',
   },
   {
-    src: '/assets/official/parkour-banlieue13.jpg',
+    src: '/assets/official/parkour-banlieue13.webp',
     alt: 'Banlieue 13 : Ultimatum (2009)',
     caption: 'Banlieue 13 : Ultimatum (2009)',
     fit: 'contain',
@@ -152,7 +152,7 @@ export default function Parkour() {
               }}
             >
               <img
-                src="/assets/official/parkour-aujourdhui.jpg"
+                src="/assets/official/parkour-aujourdhui.webp"
                 alt="Le Parkour aujourd’hui au FISE Montpellier"
                 style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
               />
@@ -240,7 +240,7 @@ export default function Parkour() {
                   <span>Fédération de Parkour (FPK)</span>
                 </span>
                 <img
-                  src={OFFICIAL_ASSETS.logos?.fpk || '/assets/official/logo-fpk.png'}
+                  src={OFFICIAL_ASSETS.logos?.fpk || '/assets/official/logo-fpk.webp'}
                   alt="Logo Fédération de Parkour (FPK)"
                   style={{
                     height: 38,
@@ -293,7 +293,7 @@ export default function Parkour() {
                   <span>Fédération Internationale de Gymnastique (FIG)</span>
                 </span>
                 <img
-                  src="/assets/official/logo-fig.png"
+                  src="/assets/official/logo-fig.webp"
                   alt="Logo Fédération Internationale de Gymnastique (FIG)"
                   style={{
                     height: 38,
@@ -361,7 +361,7 @@ export default function Parkour() {
                 }}
               >
                 <img
-                  src={OFFICIAL_ASSETS.logos?.fpk || '/assets/official/logo-fpk.png'}
+                  src={OFFICIAL_ASSETS.logos?.fpk || '/assets/official/logo-fpk.webp'}
                   alt="Logo Fédération de Parkour (FPK)"
                   style={{
                     height: 36,
@@ -381,7 +381,7 @@ export default function Parkour() {
                   ×
                 </span>
                 <img
-                  src="/assets/official/drive/visuel-face.png"
+                  src="/assets/official/drive/visuel-face.webp"
                   alt="Logo Association Montpellier Parkour (AMP)"
                   style={{
                     height: 44,

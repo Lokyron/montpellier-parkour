@@ -1410,8 +1410,8 @@ test('Course groups CRUD (POST/DELETE + 409 guard), promo valid_from/DELETE & wi
   const migrated = JSON.parse(upgradeOut.trim());
   assert.ok(migrated.promoCols.includes('valid_from'));
   assert.ok(migrated.eventCols.includes('image_url'));
-  assert.equal(migrated.voyage.image_url, '/assets/official/parkour-histoire.jpg');
-  assert.equal(migrated.tshirt.image_url, '/assets/official/activite-cours.jpg');
+  assert.equal(migrated.voyage.image_url, '/assets/official/parkour-histoire.webp');
+  assert.equal(migrated.tshirt.image_url, '/assets/official/activite-cours.webp');
   assert.equal(migrated.sweat.image_url, '/custom/keep-me.jpg');
 });
 
@@ -1484,20 +1484,25 @@ test('Site content seed/get/update, media upload (AVIF/WEBP/PNG/JPG) & path trav
   fdBlocked.append('file', new Blob([Buffer.from('PNGDATA')], { type: 'image/png' }), 'pic.png');
   assert.equal((await coach.request('POST', '/api/admin/media/upload', { formData: fdBlocked })).status, 403);
 
-  const avifBytes = Buffer.from('FAKEAVIFDATA12345');
-  const fdAvif = new FormData();
-  fdAvif.append('file', new Blob([avifBytes], { type: 'image/avif' }), 'hero-custom.avif');
+  const { default: sharp } = await import('sharp');
+  const pngBytes = await sharp({
+    create: { width: 8, height: 8, channels: 3, background: { r: 229, g: 57, b: 53 } },
+  })
+    .png()
+    .toBuffer();
+  const fdPng = new FormData();
+  fdPng.append('file', new Blob([pngBytes], { type: 'image/png' }), 'hero-custom.png');
   const uploadRes = await tresoriere.request('POST', '/api/admin/media/upload', {
-    formData: fdAvif,
+    formData: fdPng,
   });
   assert.equal(uploadRes.status, 201);
   assert.ok(uploadRes.data.url.startsWith('/api/public/media/'));
-  assert.ok(uploadRes.data.url.endsWith('.avif'));
+  assert.ok(uploadRes.data.url.endsWith('.webp'));
 
   const served = await anon.request('GET', uploadRes.data.url);
   assert.equal(served.status, 200);
-  assert.ok(String(served.headers['content-type']).includes('image/avif'));
-  assert.deepEqual(served.bodyBuffer, avifBytes);
+  assert.ok(String(served.headers['content-type']).includes('image/webp'));
+  assert.ok(served.bodyBuffer.subarray(0, 4).toString('ascii') === 'RIFF');
 
   // Path traversal attempts must be rejected
   assert.equal((await anon.request('GET', '/api/public/media/..%2F..%2Fpackage.json')).status, 400);

@@ -110,7 +110,7 @@ export default function AppShell({
       <div className="app-sidebar__brand">
         <Link to="/" className="app-sidebar__logo-link" onClick={() => setDrawerOpen(false)}>
           <img
-            src="/assets/official/drive/visuel-ventre-blanc.png"
+            src="/assets/official/drive/visuel-ventre-blanc.webp"
             alt="AMP"
             className="app-sidebar__logo"
             style={{ width: 42, height: 36, objectFit: 'contain' }}

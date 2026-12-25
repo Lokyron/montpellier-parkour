@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LogIn,
   UserPlus,
@@ -229,6 +229,15 @@ function AuthPortal({ initialMode = 'login' }) {
                         onChange={(e) => setPassword(e.target.value)}
                       />
                     </label>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -8 }}>
+                      <Link
+                        to="/reinitialiser-mot-de-passe"
+                        style={{ fontSize: '0.84rem', color: 'var(--accent)', fontWeight: 600 }}
+                      >
+                        Mot de passe oublié ?
+                      </Link>
+                    </div>
 
                     <button
                       type="submit"
