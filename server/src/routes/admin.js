@@ -7,7 +7,13 @@ import { getConfig } from '../config.js';
 import { getDb, getSetting, setSetting } from '../db.js';
 import { authenticate, normalizeRoleName, parseUserRoles, requireRole, ROLES, sanitizeUser, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
-import { escapeHtml, sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
+import {
+  escapeHtml,
+  renderAmpEmailHtml,
+  renderEmailNoticeBox,
+  sendTransactionalEmail,
+  syncContactsToBrevo,
+} from '../lib/brevo.js';
 import { issueEmailVerification, issuePasswordReset } from './auth.js';
 import { buildUserSnapshot, moveToTrash, restoreFromTrash } from '../lib/trash.js';
 import {
@@ -931,9 +937,18 @@ router.post(
         const resetUrl = issuePasswordReset(db, t.id);
         await sendTransactionalEmail({
           to: t.email,
-          subject: 'Réinitialisation de votre mot de passe - Montpellier Parkour (AMP)',
+          subject: 'Réinitialisation de votre mot de passe - Montpellier Parkour',
           templateCode: 'password_reset',
-          html: `<p>Bonjour ${escapeHtml(t.first_name)},</p><p>L’équipe Montpellier Parkour a déclenché une réinitialisation de votre mot de passe.</p><p>Cliquez sur le lien ci-dessous (valable 24h) pour définir un nouveau mot de passe :</p><p><a href="${resetUrl}">Réinitialiser mon mot de passe</a></p>`,
+          html: renderAmpEmailHtml({
+            eyebrow: 'Accès au compte',
+            title: 'Définir un nouveau mot de passe',
+            bodyHtml: `<p>Bonjour <strong>${escapeHtml(t.first_name)}</strong>,</p>
+<p>Une demande de réinitialisation de mot de passe a été effectuée pour votre compte AMP.</p>
+<p>Cliquez sur le bouton ci-dessous pour choisir un nouveau mot de passe sécurisé :</p>`,
+            ctaLabel: 'Réinitialiser mon mot de passe',
+            ctaUrl: resetUrl,
+            note: 'Ce lien expire dans 24 heures. Si vous n’avez pas demandé ce changement, ignorez simplement cet e-mail.',
+          }),
         });
         affectedCount += 1;
       }
@@ -1383,14 +1398,24 @@ router.put(
       if (status === 'rejected') {
         await sendTransactionalEmail({
           to: membership.email,
-          subject: `Pièce justificative refusée (${reviewedDoc.doc_type}) - ${membership.group_name}`,
+          subject: `Pièce à corriger sur votre dossier AMP - ${reviewedDoc.doc_type}`,
           templateCode: 'dossier_review',
-          html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>Votre document <strong>${escapeHtml(
-            reviewedDoc.doc_type
-          )}</strong> (${escapeHtml(reviewedDoc.original_name)}) pour le dossier <strong>${escapeHtml(
-            membership.group_name
-          )}</strong> a été refusé${reviewNote ? ` : ${escapeHtml(reviewNote)}` : ''}.</p>`,
+          html: renderAmpEmailHtml({
+            eyebrow: 'Suivi des pièces',
+            title: 'Une pièce justificative nécessite votre attention',
+            bodyHtml: `<p>Bonjour <strong>${escapeHtml(membership.first_name)}</strong>,</p>
+<p>Lors de la révision de votre dossier <strong>${escapeHtml(membership.group_name)}</strong>, une pièce n’a pas pu être validée :</p>
+${renderEmailNoticeBox({
+  tone: 'danger',
+  title: `${escapeHtml(reviewedDoc.doc_type)} (${escapeHtml(reviewedDoc.original_name)})`,
+  bodyHtml: reviewNote ? `Motif : ${escapeHtml(reviewNote)}` : 'Merci de déposer un nouveau justificatif depuis votre Espace Membre.',
+})}`,
+            ctaLabel: 'Redéposer ma pièce',
+            ctaUrl: '/espace-membre',
+          }),
         });
+      } else if (isMembershipCardEligible(updatedMembership)) {
+        await sendDeferredConfirmationWithCardIfReady(db, membershipId);
       } else if (
         status === 'approved' &&
         updatedMembership.status !== membership.status &&
@@ -1400,11 +1425,16 @@ router.put(
           to: membership.email,
           subject: `Dossier validé - ${membership.group_name}`,
           templateCode: 'dossier_review',
-          html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>Toutes les pièces de votre dossier pour <strong>${escapeHtml(
-            membership.group_name
-          )}</strong> ont été validées (statut : <strong>${escapeHtml(
-            updatedMembership.status
-          )}</strong>)${reviewNote ? ` - Note : ${escapeHtml(reviewNote)}` : ''}.</p>`,
+          html: renderAmpEmailHtml({
+            eyebrow: 'Suivi des pièces',
+            title: 'Toutes vos pièces ont été validées',
+            bodyHtml: `<p>Bonjour <strong>${escapeHtml(membership.first_name)}</strong>,</p>
+<p>Toutes les pièces justificatives de votre dossier pour <strong>${escapeHtml(
+              membership.group_name
+            )}</strong> ont été validées${reviewNote ? ` (${escapeHtml(reviewNote)})` : ''}.</p>`,
+            ctaLabel: 'Accéder à mon Espace Membre',
+            ctaUrl: '/espace-membre',
+          }),
         });
       }
     } else if (isMembershipCardEligible(updatedMembership)) {
@@ -1419,11 +1449,18 @@ router.put(
         to: membership.email,
         subject: `Mise à jour de votre dossier AMP - ${membership.group_name}`,
         templateCode: 'dossier_review',
-        html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>Votre dossier pour <strong>${escapeHtml(
-          membership.group_name
-        )}</strong> a été mis à jour (statut : <strong>${escapeHtml(
-          updatedMembership.status
-        )}</strong>)${reviewNote ? ` - Note : ${escapeHtml(reviewNote)}` : ''}.</p>`,
+        html: renderAmpEmailHtml({
+          eyebrow: 'Suivi du dossier',
+          title: 'Mise à jour de votre dossier d’adhésion',
+          bodyHtml: `<p>Bonjour <strong>${escapeHtml(membership.first_name)}</strong>,</p>
+<p>Votre dossier pour <strong>${escapeHtml(
+            membership.group_name
+          )}</strong> a été mis à jour (statut : <strong>${escapeHtml(
+            updatedMembership.status
+          )}</strong>)${reviewNote ? ` - Note : ${escapeHtml(reviewNote)}` : ''}.</p>`,
+          ctaLabel: 'Voir mon dossier',
+          ctaUrl: '/espace-membre',
+        }),
       });
     }
 
@@ -1565,29 +1602,8 @@ router.post(
       notifyMemberSync(updated.user_id, { db, force: true });
     }
 
-    if (action === 'cancel') {
-      await sendTransactionalEmail({
-        to: membership.email,
-        subject: `Annulation de votre empreinte bancaire AMP — ${membership.group_name}`,
-        templateCode: 'membership_capture',
-        html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>L’empreinte bancaire pour votre dossier <strong>${escapeHtml(
-          membership.group_name
-        )}</strong> a été annulée sans débit.</p>`,
-      });
-    } else {
-      const cardRes = await sendDeferredConfirmationWithCardIfReady(db, membershipId);
-      if (!cardRes?.sent) {
-        await sendTransactionalEmail({
-          to: membership.email,
-          subject: `Validation de votre paiement AMP — ${membership.group_name}`,
-          templateCode: 'membership_capture',
-          html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>Votre dossier <strong>${escapeHtml(
-            membership.group_name
-          )}</strong> a été validé. Le montant final prélevé sur votre empreinte bancaire est de <strong>${(
-            amountToCapture / 100
-          ).toFixed(2)} €</strong>.</p>`,
-        });
-      }
+    if (action !== 'cancel') {
+      await sendDeferredConfirmationWithCardIfReady(db, membershipId);
     }
 
     res.json({
@@ -2766,9 +2782,23 @@ router.put(
     if (nextStatus === 'ready_pickup' && order?.email) {
       await sendTransactionalEmail({
         to: order.email,
-        subject: `Commande #${orderId} prête pour retrait - Montpellier Parkour`,
+        subject: `Commande AMP #${orderId} prête pour retrait aux cours`,
         templateCode: 'order_ready',
-        html: `<p>Bonjour ${order.first_name},</p><p>Votre commande #${orderId} est prête ! Vous pouvez la retirer au prochain cours (${order.pickup_note || 'voir encadrant'}).</p>`,
+        html: renderAmpEmailHtml({
+          eyebrow: 'Boutique officielle',
+          title: 'Votre commande est prête',
+          bodyHtml: `<p>Bonjour <strong>${escapeHtml(order.first_name)}</strong>,</p>
+<p>Votre commande <strong>#${orderId}</strong> est prête !</p>
+${renderEmailNoticeBox({
+  tone: 'warning',
+  title: 'Remise en main propre',
+  bodyHtml: `Présentez votre nom aux encadrants lors de votre prochain entraînement hebdomadaire pour récupérer vos articles${
+    order.pickup_note ? ` (${escapeHtml(order.pickup_note)})` : ''
+  }.`,
+})}`,
+          ctaLabel: 'Voir mes commandes',
+          ctaUrl: '/espace-membre',
+        }),
       });
     }
 

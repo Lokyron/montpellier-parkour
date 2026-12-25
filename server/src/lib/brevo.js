@@ -11,6 +11,80 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+const NOTICE_BOX_STYLES = {
+  info: { bg: '#EFF6FF', border: '#BFDBFE', accent: '#0284C7', title: '#0369A1', text: '#1E3A8A' },
+  success: { bg: '#ECFDF5', border: '#A7F3D0', accent: '#059669', title: '#065F46', text: '#064E3B' },
+  warning: { bg: '#FFFBEB', border: '#FDE68A', accent: '#D97706', title: '#92400E', text: '#78350F' },
+  danger: { bg: '#FEF2F2', border: '#FECACA', accent: '#DC2626', title: '#991B1B', text: '#7F1D1D' },
+  neutral: { bg: '#F4EFE6', border: '#E5E0D8', accent: '#141821', title: '#141821', text: '#334155' },
+};
+
+export function renderEmailNoticeBox({ tone = 'info', title = '', bodyHtml = '' }) {
+  const s = NOTICE_BOX_STYLES[tone] || NOTICE_BOX_STYLES.info;
+  return `<div style="background:${s.bg};border:1px solid ${s.border};border-left:4px solid ${s.accent};border-radius:10px;padding:14px 16px;margin:16px 0;">
+${title ? `<div style="font-weight:700;color:${s.title};margin-bottom:4px;font-size:14px;">${title}</div>` : ''}
+<div style="margin:0;font-size:13px;color:${s.text};line-height:1.55;">${bodyHtml}</div>
+</div>`;
+}
+
+export function renderAmpEmailHtml({
+  eyebrow = 'Association Montpellier Parkour',
+  title = '',
+  bodyHtml = '',
+  ctaLabel = '',
+  ctaUrl = '',
+  note = '',
+}) {
+  const baseUrl = String(getConfig().appPublicUrl || 'https://montpellier-parkour.com').replace(/\/+$/, '');
+  const logoUrl = `${baseUrl}/assets/official/drive/visuel-face-blanc-trim.webp`;
+  const resolvedCtaUrl =
+    ctaUrl && ctaUrl.startsWith('/') ? `${baseUrl}${ctaUrl}` : ctaUrl || baseUrl;
+
+  return `<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8" /></head>
+<body style="margin:0;padding:16px;background:#FAF8F5;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#141821;">
+  <div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #D6CFC3;border-radius:16px;overflow:hidden;">
+    <div style="background:#141821;padding:20px 24px;border-bottom:4px solid #0284C7;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td width="52" valign="middle">
+            <img src="${escapeHtml(logoUrl)}" alt="Logo AMP" width="40" height="40" style="display:block;object-fit:contain;" />
+          </td>
+          <td valign="middle">
+            <div style="color:#38BDF8;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Association Montpellier Parkour</div>
+            <div style="color:#FFFFFF;font-size:15px;font-weight:800;margin-top:2px;">Loi 1901 - Affiliée FPK depuis 2009</div>
+          </td>
+        </tr>
+      </table>
+    </div>
+    <div style="background:#FFFFFF;padding:26px 24px;font-size:14px;line-height:1.65;color:#1E293B;">
+      ${eyebrow ? `<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#0284C7;margin-bottom:6px;">${escapeHtml(eyebrow)}</div>` : ''}
+      ${title ? `<h2 style="margin:0 0 16px;font-size:20px;font-weight:800;color:#141821;line-height:1.25;">${escapeHtml(title)}</h2>` : ''}
+      ${bodyHtml}
+      ${
+        ctaLabel
+          ? `<div style="margin-top:22px;margin-bottom:${note ? '14px' : '4px'};"><a href="${escapeHtml(
+              resolvedCtaUrl
+            )}" style="display:inline-block;background:#0284C7;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:11px 22px;border-radius:10px;">${escapeHtml(
+              ctaLabel
+            )}</a></div>`
+          : ''
+      }
+      ${note ? `<p style="margin:12px 0 0;font-size:12px;color:#64748B;">${escapeHtml(note)}</p>` : ''}
+    </div>
+    <div style="background:#F4EFE6;padding:16px 24px;border-top:1px solid #E5E0D8;font-size:12px;color:#525B6C;text-align:center;">
+      <div style="font-weight:600;color:#141821;">Association Montpellier Parkour (AMP)</div>
+      <div style="margin-top:4px;">100 % bénévole - Affiliée Fédération de Parkour (FPK) - <span style="font-family:monospace;">montpellier-parkour.com</span></div>
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid #E5E0D8;font-size:11px;line-height:1.5;color:#64748B;">
+        E-mail de service automatique envoyé suite à vos actions sur la plateforme AMP - ceci n’est pas une newsletter ni un message promotionnel.
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 export function isBrevoConfigured() {
   const { brevoApiKey, smtpHost, smtpUser, smtpPass } = getConfig();
   return Boolean(brevoApiKey || (smtpHost && smtpUser && smtpPass));

@@ -72,6 +72,10 @@ Le socle technique et métier (backend, base de données, espace membre, cockpit
 - [x] Ajout du lien « Mot de passe oublié ? » sur `AuthPages.jsx` (+ correction de l'import `Link`).
 - [x] Synchronisation dynamique des tarifs et de la pilule saison (`SAISON ... OUVERTE`) avec `/api/public/overview` sur `Landing.jsx` et `Cours.jsx`.
 - [x] Initialisation du compteur de messages non lus à `0` dans `Layout.jsx`.
+- [x] **Vérification e-mail & Templates d'e-mails transactionnels unifiés** :
+  - Correction de la double invocation dans `VerifyEmail.jsx` (`verifiedTokenRef`) qui provoquait l'erreur *« Lien de vérification invalide ou déjà utilisé. »*.
+  - Moteur de templates HTML unifié (`renderAmpEmailHtml` & `renderEmailNoticeBox` dans `server/src/lib/brevo.js`) aux couleurs AMP (`#141821` / `#0284C7` / `#FAF8F5`) avec mention transactionnelle de pied de page et objets sans tirets longs (`-`).
+  - Suppression des e-mails superflus (`membership_hold_authorized`, `membership_capture`, notifications e-mail de chat) et intégration de l'explication dynamique de l'empreinte bancaire directement dans `membership_application`.
 - [x] **Export adhérents filtré & trié pour l'administration** :
   - Route `GET /api/admin/members/export` (`server/src/routes/admin.js`) avec filtres (saison, groupe, statut, catégorie mineur/majeur, droit à l'image), tri (nom, groupe, naissance, inscription), 3 préréglages de colonnes (`Complet`, `Licence FPK`, `Encadrement / Urgences`), aperçu compteur et export CSV UTF-8 BOM sécurisé.
   - Modale dédiée « Exporter des adhérents » dans `AdminCockpit.jsx`.

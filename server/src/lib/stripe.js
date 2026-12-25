@@ -4,7 +4,7 @@ import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
 import { AppError } from '../middleware/error.js';
 import { incrementPromoUsage } from './pricing.js';
-import { sendTransactionalEmail } from './brevo.js';
+import { escapeHtml, renderAmpEmailHtml, renderEmailNoticeBox, sendTransactionalEmail } from './brevo.js';
 import { notifyMemberSync } from './syncWebhook.js';
 import { sendDeferredConfirmationWithCardIfReady } from './membershipCard.js';
 
@@ -261,20 +261,6 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
         ).run(piId, sessionId || null, membership.id);
 
         const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membership.id);
-        const user = db.prepare('SELECT email, first_name FROM users WHERE id = ?').get(membership.user_id);
-        const group = db.prepare('SELECT name FROM course_groups WHERE id = ?').get(membership.group_id);
-        if (user?.email) {
-          const holdEur = (Number(updated.hold_amount_cents || updated.base_price_cents || 0) / 100).toFixed(2);
-          const netEur = (Number(updated.final_price_cents || 0) / 100).toFixed(2);
-          emailJob = {
-            to: user.email,
-            subject: `Empreinte bancaire enregistrée — ${group?.name || 'Montpellier Parkour'}`,
-            templateCode: 'membership_hold_authorized',
-            html: `<p>Bonjour ${user.first_name || ''},</p>
-<p>Votre empreinte bancaire temporaire (${holdEur} €) pour le groupe <strong>${group?.name || ''}</strong> (saison ${updated.season}) a bien été enregistrée.</p>
-<p>Aucun montant n’est débité pour l’instant : dès que nos administrateurs auront validé vos aides (Pass’Sport / Coup de Pouce), seul le montant net de <strong>${netEur} €</strong> sera prélevé et vous recevrez votre confirmation définitive avec votre <strong>carte d’adhérent en PDF</strong>.</p>`,
-          };
-        }
         result = { alreadyProcessed: false, type, membership: updated, holdAuthorized: true };
         return;
       }
@@ -322,9 +308,24 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
           to: user.email,
           subject: `Commande boutique #${order.id} confirmée - Montpellier Parkour`,
           templateCode: 'order_paid',
-          html: `<p>Bonjour ${user.first_name},</p><p>Votre commande #${order.id} d'un montant de ${(
-            updated.final_cents / 100
-          ).toFixed(2)} € est confirmée. Retrait directement aux créneaux de cours.</p>`,
+          html: renderAmpEmailHtml({
+            eyebrow: 'Boutique officielle',
+            title: 'Commande confirmée',
+            bodyHtml: `<p>Bonjour <strong>${escapeHtml(user.first_name)}</strong>,</p>
+<p>Votre commande boutique <strong>#${order.id}</strong> d’un montant de <strong>${(
+              updated.final_cents / 100
+            )
+              .toFixed(2)
+              .replace('.', ',')} €</strong> est confirmée.</p>
+${renderEmailNoticeBox({
+  tone: 'warning',
+  title: 'Retrait aux entraînements',
+  bodyHtml:
+    'Vos articles seront remis en main propre par les encadrants lors des cours hebdomadaires.',
+})}`,
+            ctaLabel: 'Voir mes commandes',
+            ctaUrl: '/espace-membre',
+          }),
         };
       }
 
@@ -379,12 +380,33 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
         : null;
 
       if (user?.email) {
-        const codes = updated.map((r) => `${r.participant_name}: ${r.ticket_code}`).join('<br/>');
+        const codes = updated
+          .map(
+            (r) =>
+              `${escapeHtml(r.participant_name)}: <strong style="font-family:monospace;color:#0284C7;">${escapeHtml(
+                r.ticket_code
+              )}</strong>`
+          )
+          .join('<br/>');
         emailJob = {
           to: user.email,
           subject: `Billet confirmé - ${event?.title || 'Événement AMP'}`,
           templateCode: 'event_ticket',
-          html: `<p>Bonjour ${user.first_name},</p><p>Vos billets pour <strong>${event?.title}</strong> (${event?.location}) sont confirmés :</p><p>${codes}</p>`,
+          html: renderAmpEmailHtml({
+            eyebrow: 'Billetterie Stages & Événements',
+            title: 'Votre inscription est confirmée',
+            bodyHtml: `<p>Bonjour <strong>${escapeHtml(user.first_name)}</strong>,</p>
+<p>Votre participation à l’événement <strong>${escapeHtml(event?.title || '')}</strong> est confirmée :</p>
+${renderEmailNoticeBox({
+  tone: 'neutral',
+  bodyHtml: `<div><strong>Date :</strong> ${escapeHtml(event?.start_date || '')}</div>
+<div style="margin-top:4px;"><strong>Lieu :</strong> ${escapeHtml(event?.location || '')}</div>
+<div style="margin-top:6px;">${codes}</div>`,
+})}`,
+            ctaLabel: 'Afficher mon billet QR',
+            ctaUrl: '/espace-membre',
+            note: 'Présentez votre QR code depuis votre Espace Membre à votre arrivée.',
+          }),
         };
       }
 

@@ -3,7 +3,7 @@ import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import sharp from 'sharp';
 import { getConfig } from '../config.js';
-import { escapeHtml, sendTransactionalEmail } from './brevo.js';
+import { escapeHtml, renderAmpEmailHtml, renderEmailNoticeBox, sendTransactionalEmail } from './brevo.js';
 
 function resolveOfficialAsset(relPath) {
   const candidates = [
@@ -337,20 +337,30 @@ export async function sendDeferredConfirmationWithCardIfReady(db, membershipId) 
   const generated = await generateMembershipCardPdf(db, membershipId);
   if (!generated) return { sent: false };
 
+  const netEur = (Number(row.final_price_cents || 0) / 100).toFixed(2).replace('.', ',');
   const result = await sendTransactionalEmail({
     to: row.user_email,
-    subject: `Confirmation d’inscription définitive & Carte d’adhérent — ${row.group_name}`,
+    subject: `Confirmation d’inscription et carte d’adhérent - ${row.group_name}`,
     templateCode: 'membership_confirmed_with_card',
-    html: `<p>Bonjour ${escapeHtml(row.user_first_name || generated.data.firstName)},</p>
-<p>Votre adhésion à l’<strong>Association Montpellier Parkour</strong> pour <strong>${escapeHtml(
-      generated.data.fullName
-    )}</strong> (${escapeHtml(row.group_name)}, saison ${escapeHtml(
-      row.season
-    )}) est désormais <strong>définitivement validée</strong> !</p>
-<p>Vous trouverez en pièce jointe votre <strong>carte d’adhérent nominative (PDF)</strong> (n° <strong>${escapeHtml(
-      generated.cardNumber
-    )}</strong>). Elle est également téléchargeable à tout moment depuis votre Espace Membre.</p>
+    html: renderAmpEmailHtml({
+      eyebrow: 'Adhésion validée',
+      title: 'Votre inscription est définitivement validée !',
+      bodyHtml: `<p>Bonjour <strong>${escapeHtml(row.user_first_name || generated.data.firstName)}</strong>,</p>
+<p>Votre dossier et vos justificatifs ont été validés par l’équipe. Votre adhésion à l’<strong>Association Montpellier Parkour</strong> pour <strong>${escapeHtml(
+        generated.data.fullName
+      )}</strong> (<strong>${escapeHtml(row.group_name)}</strong>, saison ${escapeHtml(
+        row.season
+      )}) est désormais <strong>définitivement confirmée</strong> (montant réglé : <strong>${netEur} €</strong>).</p>
+${renderEmailNoticeBox({
+  tone: 'success',
+  title: `Carte d’adhérent n° ${escapeHtml(generated.cardNumber)}`,
+  bodyHtml:
+    'Votre <strong>carte d’adhérent nominative (PDF)</strong> est jointe à cet e-mail. Elle reste également téléchargeable à tout moment depuis votre Espace Membre.',
+})}
 <p>À très bientôt sur les spots de Montpellier !</p>`,
+      ctaLabel: 'Accéder à mon Espace Membre',
+      ctaUrl: '/espace-membre',
+    }),
     attachments: [
       {
         filename: generated.filename,

@@ -786,14 +786,6 @@ router.post(
       )
       .all(eventId, req.user.id);
 
-    const preview = message.content ? message.content.slice(0, 240) : 'Nouveau message avec pièce jointe ou sondage.';
-    sendBestEffortNotifications(recipients, {
-      subject: `[Montpellier Parkour] Nouveau message — ${event.title}`,
-      text: `${message.author_name} a publié dans le canal "${event.title}" :\n\n${preview}`,
-      html: `<p><strong>${message.author_name}</strong> a publié dans le canal <em>${event.title}</em> :</p><p>${preview}</p>`,
-      templateCode: 'chat_event_notification',
-    });
-
     res.status(201).json({
       channel: formatChannel(db, channel, req.user.id),
       message,
@@ -865,14 +857,6 @@ router.post(
            )`
       )
       .all(req.user.id, session.group_id, session.group_id);
-
-    const preview = message.content ? message.content.slice(0, 240) : 'Nouveau message avec pièce jointe ou sondage.';
-    sendBestEffortNotifications(recipients, {
-      subject: `[Montpellier Parkour] Nouveau message — ${session.title}`,
-      text: `${message.author_name} a publié dans le canal "${session.title}" :\n\n${preview}`,
-      html: `<p><strong>${message.author_name}</strong> a publié dans le canal <em>${session.title}</em> :</p><p>${preview}</p>`,
-      templateCode: 'chat_session_notification',
-    });
 
     res.status(201).json({
       channel: formatChannel(db, channel, req.user.id),

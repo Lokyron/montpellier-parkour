@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, Mail } from 'lucide-react';
 import { api } from '../lib/api';
@@ -9,6 +9,9 @@ export default function VerifyEmail() {
   const token = searchParams.get('token') || '';
   const { isAuthenticated, refresh } = useAuth();
   const [state, setState] = useState({ status: 'loading', message: 'Vérification de votre adresse e-mail...' });
+  const verifiedTokenRef = useRef('');
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
 
   useEffect(() => {
     let active = true;
@@ -19,17 +22,23 @@ export default function VerifyEmail() {
       };
     }
 
+    if (verifiedTokenRef.current === token) {
+      return () => {
+        active = false;
+      };
+    }
+    verifiedTokenRef.current = token;
+
     api
       .get(`/api/auth/verify-email?token=${encodeURIComponent(token)}`)
       .then(async (res) => {
         if (!active) return;
-        if (isAuthenticated) {
-          try {
-            await refresh();
-          } catch {
-            // ignore refresh failure
-          }
+        try {
+          await refreshRef.current?.();
+        } catch {
+          // ignore refresh failure when not logged in
         }
+        if (!active) return;
         setState({
           status: 'success',
           message: `Adresse e-mail ${res?.email || ''} confirmée avec succès !`,
@@ -46,7 +55,7 @@ export default function VerifyEmail() {
     return () => {
       active = false;
     };
-  }, [token, isAuthenticated, refresh]);
+  }, [token]);
 
   return (
     <section className="section">

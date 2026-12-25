@@ -5,7 +5,7 @@ import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculateMembershipPricing } from '../lib/pricing.js';
 import { createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
 import { validateGroupAgeEligibility } from '../lib/ageRules.js';
-import { escapeHtml, sendTransactionalEmail } from '../lib/brevo.js';
+import { escapeHtml, renderAmpEmailHtml, renderEmailNoticeBox, sendTransactionalEmail } from '../lib/brevo.js';
 import { generateMembershipCardPdf, isMembershipCardEligible } from '../lib/membershipCard.js';
 
 const router = Router();
@@ -391,25 +391,33 @@ router.post(
 
     if (req.user?.email) {
       const hasAidsOrHold = Boolean(passSportCode || promoCode || pricing.discount_cents > 0);
-      const holdEur = ((pricing.base_price_cents + pricing.stripe_fee_cents) / 100).toFixed(2);
-      const netEur = (pricing.final_price_cents / 100).toFixed(2);
+      const holdEur = ((pricing.base_price_cents + pricing.stripe_fee_cents) / 100).toFixed(2).replace('.', ',');
+      const netEur = (pricing.final_price_cents / 100).toFixed(2).replace('.', ',');
       await sendTransactionalEmail({
         to: req.user.email,
-        subject: `Prise en compte de votre dossier AMP — ${group.name}`,
+        subject: `Dossier pris en compte - ${group.name} (Saison ${effectiveSeason})`,
         templateCode: 'membership_application',
-        html: hasAidsOrHold
-          ? `<p>Bonjour ${escapeHtml(req.user.first_name || '')},</p>
-<p>Votre dossier d’adhésion pour le groupe <strong>${escapeHtml(group.name)}</strong> (saison ${escapeHtml(
-              effectiveSeason
-            )}) a bien été enregistré.</p>
-<p><strong>Comment fonctionne l’empreinte bancaire pour vos aides (Pass’Sport / Coup de Pouce) ?</strong><br/>
-Lors du règlement, une <strong>empreinte bancaire temporaire</strong> du montant plein (${holdEur} €) est autorisée pendant 7 jours maximum, sans débit immédiat. Cela nous permet de réserver votre place le temps que le bureau vérifie vos justificatifs d’aides.<br/>
-Une fois vos réductions validées par nos administrateurs, seul le montant réduit (<strong>${netEur} €</strong>) sera réellement prélevé, et vous recevrez votre <strong>e-mail de confirmation définitive accompagné de votre carte d’adhérent en PDF</strong>.</p>`
-          : `<p>Bonjour ${escapeHtml(req.user.first_name || '')},</p>
-<p>Votre dossier d’adhésion pour le groupe <strong>${escapeHtml(group.name)}</strong> (saison ${escapeHtml(
-              effectiveSeason
-            )}) a bien été pris en compte.</p>
-<p>Dès que vos pièces justificatives et votre règlement seront validés par l’équipe bénévole, vous recevrez votre confirmation d’inscription définitive accompagnée de votre <strong>carte d’adhérent nominative en PDF</strong>.</p>`,
+        html: renderAmpEmailHtml({
+          eyebrow: `Saison ${effectiveSeason}`,
+          title: 'Votre dossier est pris en compte et en cours de révision',
+          bodyHtml: `<p>Bonjour <strong>${escapeHtml(req.user.first_name || '')}</strong>,</p>
+<p>Nous vous confirmons que votre dossier d’adhésion pour le groupe <strong>${escapeHtml(
+            group.name
+          )}</strong> (saison ${escapeHtml(
+            effectiveSeason
+          )}) a bien été pris en compte et transmis à l’équipe de l’association pour révision.</p>
+${
+  hasAidsOrHold
+    ? renderEmailNoticeBox({
+        tone: 'info',
+        title: `Empreinte bancaire temporaire : ${holdEur} €`,
+        bodyHtml: `Une <strong>empreinte bancaire de ${holdEur} €</strong> est effectuée (sans débit immédiat) le temps que l’équipe de l’association vérifie vos pièces justificatives et vos aides éventuelles.<br/>Cette empreinte sera ensuite révisée et validée en fonction de vos justificatifs pour un prélèvement final de <strong>${netEur} €</strong>. Dès validation complète, vous recevrez votre confirmation d’inscription accompagnée de votre <strong>carte d’adhérent en PDF</strong>.`,
+      })
+    : `<p>Montant de l’adhésion : <strong>${netEur} €</strong>. Dès que vos pièces justificatives et votre règlement seront validés par l’équipe bénévole, vous recevrez votre confirmation d’inscription définitive accompagnée de votre <strong>carte d’adhérent nominative en PDF</strong>.</p>`
+}`,
+          ctaLabel: 'Suivre mon dossier',
+          ctaUrl: '/espace-membre',
+        }),
       });
     }
 

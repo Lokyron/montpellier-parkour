@@ -4,7 +4,7 @@ import { authenticate } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculatePricing, incrementPromoUsage } from '../lib/pricing.js';
 import { createCheckoutSession } from '../lib/stripe.js';
-import { sendTransactionalEmail } from '../lib/brevo.js';
+import { escapeHtml, renderAmpEmailHtml, renderEmailNoticeBox, sendTransactionalEmail } from '../lib/brevo.js';
 
 const router = Router();
 
@@ -203,9 +203,21 @@ router.post(
     if (createdOrder.final_cents === 0) {
       await sendTransactionalEmail({
         to: req.user.email,
-        subject: `Commande boutique #${createdOrder.id} confirmée - AMP`,
+        subject: `Commande boutique #${createdOrder.id} confirmée - Montpellier Parkour`,
         templateCode: 'order_paid',
-        html: `<p>Bonjour ${req.user.first_name}, votre commande #${createdOrder.id} est validée.</p>`,
+        html: renderAmpEmailHtml({
+          eyebrow: 'Boutique officielle',
+          title: 'Commande confirmée',
+          bodyHtml: `<p>Bonjour <strong>${escapeHtml(req.user.first_name)}</strong>,</p>
+<p>Votre commande boutique <strong>#${createdOrder.id}</strong> est validée.</p>
+${renderEmailNoticeBox({
+  tone: 'warning',
+  title: 'Retrait aux entraînements',
+  bodyHtml: 'Vos articles seront remis en main propre lors des cours hebdomadaires.',
+})}`,
+          ctaLabel: 'Voir mes commandes',
+          ctaUrl: '/espace-membre',
+        }),
       });
       return res.status(201).json({
         mode: 'free',

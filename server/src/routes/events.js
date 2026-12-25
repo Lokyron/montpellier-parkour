@@ -6,7 +6,7 @@ import { authenticate, optionalAuth, requireRole, userHasAnyRole } from '../midd
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculatePricing, incrementPromoUsage, parseIdArrayJson } from '../lib/pricing.js';
 import { createCheckoutSession } from '../lib/stripe.js';
-import { sendTransactionalEmail } from '../lib/brevo.js';
+import { escapeHtml, renderAmpEmailHtml, renderEmailNoticeBox, sendTransactionalEmail } from '../lib/brevo.js';
 
 export const eventsRouter = Router();
 export const ticketsRouter = Router();
@@ -398,13 +398,23 @@ eventsRouter.post(
 
     if (finalChargeCents === 0) {
       if (req.user?.email) {
+        const codes = regsWithQr.map((r) => escapeHtml(r.ticket_code)).join(', ');
         await sendTransactionalEmail({
           to: req.user.email,
           subject: `Billet confirmé - ${eventRow.title}`,
           templateCode: 'event_ticket',
-          html: `<p>Votre inscription gratuite à <strong>${eventRow.title}</strong> est confirmée. Code billet : ${regsWithQr
-            .map((r) => r.ticket_code)
-            .join(', ')}.</p>`,
+          html: renderAmpEmailHtml({
+            eyebrow: 'Billetterie Stages & Événements',
+            title: 'Votre inscription est confirmée',
+            bodyHtml: `<p>Bonjour <strong>${escapeHtml(req.user.first_name || '')}</strong>,</p>
+<p>Votre inscription gratuite à <strong>${escapeHtml(eventRow.title)}</strong> est confirmée.</p>
+${renderEmailNoticeBox({
+  tone: 'neutral',
+  bodyHtml: `<strong>Code(s) billet :</strong> <span style="font-family:monospace;font-weight:700;color:#0284C7;">${codes}</span>`,
+})}`,
+            ctaLabel: 'Afficher mon billet QR',
+            ctaUrl: '/espace-membre',
+          }),
         });
       }
       return res.status(201).json({

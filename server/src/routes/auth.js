@@ -21,7 +21,7 @@ import {
   clearAuthCookie,
 } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
-import { escapeHtml, sendTransactionalEmail } from '../lib/brevo.js';
+import { escapeHtml, renderAmpEmailHtml, sendTransactionalEmail } from '../lib/brevo.js';
 import { normalizeBirthDate } from './memberships.js';
 
 function normalizeGender(raw) {
@@ -153,7 +153,16 @@ router.post(
       to: userRow.email,
       subject: 'Bienvenue à Montpellier Parkour (AMP)',
       templateCode: 'welcome',
-      html: `<p>Bonjour ${escapeHtml(userRow.first_name)},</p><p>Votre compte Montpellier Parkour est créé. Vous pouvez maintenant déposer un dossier d’adhésion, rattacher vos mineurs ou réserver vos billets événements.</p><p>Pour confirmer votre adresse e-mail, cliquez sur le lien ci-dessous :</p><p><a href="${verifyUrl}">Confirmer mon adresse e-mail</a></p>`,
+      html: renderAmpEmailHtml({
+        eyebrow: 'Compte créé',
+        title: 'Bienvenue dans la communauté AMP',
+        bodyHtml: `<p>Bonjour <strong>${escapeHtml(userRow.first_name)}</strong>,</p>
+<p>Votre compte Montpellier Parkour est créé. Vous pouvez maintenant déposer un dossier d’adhésion, rattacher vos mineurs ou réserver vos billets événements.</p>
+<p>Pour confirmer votre adresse e-mail, cliquez sur le bouton ci-dessous :</p>`,
+        ctaLabel: 'Confirmer mon adresse e-mail',
+        ctaUrl: verifyUrl,
+        note: 'Ce lien est à usage unique.',
+      }),
     });
 
     res.status(201).json({ user: sanitizeUser(userRow) });
@@ -537,9 +546,17 @@ router.post(
     const verifyUrl = issueEmailVerification(db, userRow.id);
     const mailRes = await sendTransactionalEmail({
       to: userRow.email,
-      subject: 'Confirmez votre adresse e-mail - Montpellier Parkour (AMP)',
+      subject: 'Confirmez votre adresse e-mail - Montpellier Parkour',
       templateCode: 'email_verification',
-      html: `<p>Bonjour ${escapeHtml(userRow.first_name)},</p><p>Merci de confirmer votre adresse e-mail en cliquant sur le lien ci-dessous :</p><p><a href="${verifyUrl}">Confirmer mon adresse e-mail</a></p>`,
+      html: renderAmpEmailHtml({
+        eyebrow: 'Sécurité du compte',
+        title: 'Confirmez votre adresse e-mail',
+        bodyHtml: `<p>Bonjour <strong>${escapeHtml(userRow.first_name)}</strong>,</p>
+<p>Pour finaliser la vérification de votre compte Montpellier Parkour, veuillez confirmer votre adresse e-mail en cliquant sur le bouton ci-dessous :</p>`,
+        ctaLabel: 'Confirmer mon adresse e-mail',
+        ctaUrl: verifyUrl,
+        note: 'Ce lien est à usage unique. Si vous n’êtes pas à l’origine de cette demande, vous pouvez ignorer cet e-mail.',
+      }),
     });
 
     res.json({ sent: true, status: mailRes.status, email: userRow.email });
