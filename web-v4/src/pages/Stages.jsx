@@ -20,6 +20,7 @@ import { useRealtimeTopic } from '../lib/realtime';
 import { useAuth } from '../context/AuthContext';
 import { EventsSkeleton } from '../components/Skeleton';
 import StripeEmbeddedModal from '../components/StripeEmbeddedModal';
+import { useSiteContent } from '../context/SiteContentContext';
 
 const CATEGORY_LABELS = {
   all: 'Tous',
@@ -82,6 +83,8 @@ function getMondayOfWeek(date) {
 }
 
 export default function Stages() {
+  const { content } = useSiteContent();
+  const s = content.stages || {};
   const { isAuthenticated, user } = useAuth();
   const [events, setEvents] = useState([]);
   const [filter, setFilter] = useState('all');
@@ -352,12 +355,9 @@ export default function Stages() {
     <>
       <section className="page-hero" style={{ padding: '42px 0 34px' }}>
         <div className="container">
-          <div className="eyebrow">Calendrier &amp; Billetterie QR - Dès 7 ans</div>
-          <h1 className="display-xl mt-2">Stages &amp; Événements</h1>
-          <p className="page-hero__lead">
-            Repérez les prochains stages vacances, jams et voyages sur le calendrier, puis cliquez
-            sur un événement pour afficher tous les détails et réserver votre billet QR.
-          </p>
+          <div className="eyebrow">{s.hero_eyebrow || 'Vacances, Jams & Sorties'}</div>
+          <h1 className="display-xl mt-2">{s.hero_title || 'Stages & Événements'}</h1>
+          <p className="page-hero__lead">{s.hero_lead}</p>
         </div>
       </section>
 

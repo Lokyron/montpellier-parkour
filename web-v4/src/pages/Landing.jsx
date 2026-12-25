@@ -3,31 +3,18 @@ import { Link } from 'react-router-dom';
 import { Calendar, UserPlus, MapPin, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { OFFICIAL_ASSETS } from '../data/ampData';
 import { api } from '../lib/api';
-
-const HERO_SLIDES = [
-  {
-    src: '/assets/official/banniere/DSC6872-scaled.webp',
-    objectPosition: '54% 78%',
-    shiftX: '0px',
-  },
-  {
-    src: '/assets/official/banniere/cropped-DSC0889-1-scaled-1.webp',
-    objectPosition: '47% 45%',
-    shiftX: '11%',
-  },
-  {
-    src: '/assets/official/banniere/cropped-DSC0903-scaled-1.webp',
-    objectPosition: '48% 40%',
-    shiftX: '11%',
-  },
-  {
-    src: '/assets/official/banniere/cropped-DSC7490-scaled-1.webp',
-    objectPosition: '49% 38%',
-    shiftX: '0px',
-  },
-];
+import { useSiteContent } from '../context/SiteContentContext';
 
 export default function Landing() {
+  const { content } = useSiteContent();
+  const landing = content.landing || {};
+  const heroSlides =
+    Array.isArray(landing.slides) && landing.slides.length > 0
+      ? landing.slides
+      : (content.hero_slides || []).map((src) => ({ src, objectPosition: '50% 45%', shiftX: '0px' }));
+  const activities = Array.isArray(landing.activities) ? landing.activities : [];
+  const kpis = Array.isArray(landing.kpis) ? landing.kpis : [];
+
   const [slideIdx, setSlideIdx] = useState(0);
   const [actDot, setActDot] = useState(0);
   const [goalDot, setGoalDot] = useState(0);
@@ -78,11 +65,14 @@ export default function Landing() {
   const stageMinPrice = stagePrices.length > 0 ? Math.min(...stagePrices) : 25;
 
   useEffect(() => {
+    if (heroSlides.length <= 1) return undefined;
     const timer = setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+      setSlideIdx((prev) => (prev + 1) % heroSlides.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, []);
+  }, [heroSlides.length]);
+
+  const safeSlideIdx = heroSlides.length > 0 ? slideIdx % heroSlides.length : 0;
 
   const handleCarouselScroll = (ref, setDot, count) => {
     const el = ref.current;
@@ -98,24 +88,24 @@ export default function Landing() {
     <>
       <section className="t4-hero">
         <div className="t4-hero__bg" aria-hidden="true">
-          {HERO_SLIDES.map((slide, idx) => (
+          {heroSlides.map((slide, idx) => (
             <div
-              key={slide.src}
-              className={`t4-hero__slide${idx === slideIdx ? ' is-active' : ''}`}
+              key={`${slide.src}-${idx}`}
+              className={`t4-hero__slide${idx === safeSlideIdx ? ' is-active' : ''}`}
             >
               <img
                 src={slide.src}
                 alt=""
                 className="t4-hero__slide-blur"
-                style={{ objectPosition: slide.objectPosition }}
+                style={{ objectPosition: slide.objectPosition || '50% 45%' }}
               />
               <img
                 src={slide.src}
                 alt=""
                 className="t4-hero__slide-main"
                 style={{
-                  objectPosition: slide.objectPosition,
-                  '--shift-x': slide.shiftX,
+                  objectPosition: slide.objectPosition || '50% 45%',
+                  '--shift-x': slide.shiftX || '0px',
                 }}
               />
             </div>
@@ -135,43 +125,42 @@ export default function Landing() {
 
           <div className="t4-hero__content">
             <h1>
-              <span className="t4-hero__sub">Association</span>
-              Montpellier <em>PARKOUR</em>
+              <span className="t4-hero__sub">{landing.hero_eyebrow || 'Association'}</span>
+              {(content.hero_title || 'Association Montpellier Parkour')
+                .replace(/^Association\s+/i, '')
+                .replace(/\s+Parkour$/i, '')}{' '}
+              {/parkour$/i.test(content.hero_title || 'Parkour') && <em>PARKOUR</em>}
             </h1>
-            <p className="t4-hero__lead">
-              Depuis 2009, l&apos;Association Montpellier Parkour (100 % bénévole, affiliée FPK)
-              transmet la discipline en extérieur dans les rues de Montpellier, dans un esprit
-              d&apos;entraide et de progression durable.
-            </p>
+            <p className="t4-hero__lead">{landing.hero_lead || content.hero_subtitle}</p>
             <div className="t4-hero__ctas">
               <Link to="/cours-et-tarifs" className="btn btn-primary">
-                Découvrir les cours &amp; tarifs
+                {landing.cta_primary_label || 'Découvrir les cours & tarifs'}
               </Link>
               <Link to="/adhesion?group=10-14-debutant" className="btn t4-hero__cta-signup">
                 <UserPlus size={16} aria-hidden="true" />
-                <span>Démarrer mon inscription</span>
+                <span>{landing.cta_secondary_label || 'Démarrer mon inscription'}</span>
               </Link>
             </div>
 
             <div className="t4-hero__kpis t4-hero__kpis--desktop">
-              <div className="t4-kpi-box">
-                <div className="t4-kpi-box__val">
-                  2009<span>.</span>
-                </div>
-                <div className="t4-kpi-box__label">Création de l&apos;asso</div>
-              </div>
-              <div className="t4-kpi-box">
-                <div className="t4-kpi-box__val">
-                  FPK<span>/</span>
-                </div>
-                <div className="t4-kpi-box__label">Fédération de Parkour</div>
-              </div>
-              <div className="t4-kpi-box">
-                <div className="t4-kpi-box__val">
-                  100<span>%</span>
-                </div>
-                <div className="t4-kpi-box__label">Équipe Bénévole</div>
-              </div>
+              {kpis.map((kpi, idx) => {
+                const match = String(kpi.value || '').match(/^(.*?)([./%])$/);
+                return (
+                  <div key={idx} className="t4-kpi-box">
+                    <div className="t4-kpi-box__val">
+                      {match ? (
+                        <>
+                          {match[1]}
+                          <span>{match[2]}</span>
+                        </>
+                      ) : (
+                        kpi.value
+                      )}
+                    </div>
+                    <div className="t4-kpi-box__label">{kpi.label}</div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -180,17 +169,19 @@ export default function Landing() {
           <button
             type="button"
             className="t4-hero__arrow"
-            onClick={() => setSlideIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+            onClick={() =>
+              setSlideIdx((prev) => (prev - 1 + heroSlides.length) % Math.max(1, heroSlides.length))
+            }
             aria-label="Photo précédente"
           >
             <ChevronLeft size={15} />
           </button>
           <div className="t4-hero__dots">
-            {HERO_SLIDES.map((_, idx) => (
+            {heroSlides.map((_, idx) => (
               <button
                 key={idx}
                 type="button"
-                className={`t4-hero__dot${idx === slideIdx ? ' is-active' : ''}`}
+                className={`t4-hero__dot${idx === safeSlideIdx ? ' is-active' : ''}`}
                 onClick={() => setSlideIdx(idx)}
                 aria-label={`Photo ${idx + 1}`}
               />
@@ -199,7 +190,7 @@ export default function Landing() {
           <button
             type="button"
             className="t4-hero__arrow"
-            onClick={() => setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length)}
+            onClick={() => setSlideIdx((prev) => (prev + 1) % Math.max(1, heroSlides.length))}
             aria-label="Photo suivante"
           >
             <ChevronRight size={15} />
@@ -208,18 +199,12 @@ export default function Landing() {
       </section>
 
       <div className="t4-mobile-kpi-strip" aria-label="Chiffres clés">
-        <div className="t4-mobile-kpi-item">
-          <div className="t4-mobile-kpi-item__val">2009.</div>
-          <div className="t4-mobile-kpi-item__lbl">Création de l&apos;asso</div>
-        </div>
-        <div className="t4-mobile-kpi-item">
-          <div className="t4-mobile-kpi-item__val">FPK/</div>
-          <div className="t4-mobile-kpi-item__lbl">Fédération de Parkour</div>
-        </div>
-        <div className="t4-mobile-kpi-item">
-          <div className="t4-mobile-kpi-item__val">100%</div>
-          <div className="t4-mobile-kpi-item__lbl">Équipe Bénévole</div>
-        </div>
+        {kpis.map((kpi, idx) => (
+          <div key={idx} className="t4-mobile-kpi-item">
+            <div className="t4-mobile-kpi-item__val">{kpi.value}</div>
+            <div className="t4-mobile-kpi-item__lbl">{kpi.label}</div>
+          </div>
+        ))}
       </div>
 
       <section className="t4-mobile-quickgrid-wrap" aria-label="Accès rapides mobile">
@@ -257,76 +242,44 @@ export default function Landing() {
         <div className="container">
           <div className="t4-section-header">
             <div>
-              <div className="eyebrow eyebrow--light">Nos activités</div>
-              <h2>Une pratique adaptée à chaque envie</h2>
+              <div className="eyebrow eyebrow--light">{landing.activities_eyebrow || 'Nos activités'}</div>
+              <h2>{landing.activities_title || 'Une pratique adaptée à chaque envie'}</h2>
             </div>
-            <p>
-              En plein air sur l&apos;architecture montpelliéraine, chaque séance privilégie la
-              sécurité et le plaisir.
-            </p>
+            <p>{landing.activities_subtitle}</p>
           </div>
 
           <div
             className="t4-grid-3 t4-mobile-carousel"
             ref={actCarouselRef}
-            onScroll={() => handleCarouselScroll(actCarouselRef, setActDot, 3)}
+            onScroll={() => handleCarouselScroll(actCarouselRef, setActDot, activities.length || 3)}
           >
-            <article className="t4-card">
-              <img
-                src="/assets/official/activite-cours.webp"
-                alt="Cours hebdomadaires de Parkour"
-                className="t4-activity-card__img"
-              />
-              <div className="t4-activity-card__body">
-                <span className="badge badge-accent-light" style={{ alignSelf: 'flex-start' }}>
-                  Hebdomadaire
-                </span>
-                <h3>Cours réguliers à l&apos;année</h3>
-                <p>
-                  4 groupes de niveaux (10–14 ans et +15 ans) encadrés deux fois par semaine sur
-                  les spots de Montpellier.
-                </p>
-              </div>
-            </article>
-
-            <article className="t4-card">
-              <img
-                src="/assets/official/activite-demo.webp"
-                alt="Démonstrations et événements Parkour"
-                className="t4-activity-card__img"
-              />
-              <div className="t4-activity-card__body">
-                <span className="badge badge-warning" style={{ alignSelf: 'flex-start' }}>
-                  Événements
-                </span>
-                <h3>Démonstrations &amp; Jams</h3>
-                <p>
-                  Rencontres associatives, sorties inter-clubs et événements locaux pour partager la
-                  culture du déplacement.
-                </p>
-              </div>
-            </article>
-
-            <article className="t4-card">
-              <img
-                src="/assets/official/activite-initiation.webp"
-                alt="Initiations et stages vacances"
-                className="t4-activity-card__img"
-              />
-              <div className="t4-activity-card__body">
-                <span className="badge badge-success" style={{ alignSelf: 'flex-start' }}>
-                  Dès 7 ans
-                </span>
-                <h3>Stages &amp; Initiations</h3>
-                <p>
-                  Stages pendant les vacances scolaires et interventions collectivités pour
-                  découvrir franchissements et réceptions.
-                </p>
-              </div>
-            </article>
+            {activities.map((act, idx) => {
+              const badgeCls =
+                act.badge_variant === 'warning'
+                  ? 'badge-warning'
+                  : act.badge_variant === 'success'
+                    ? 'badge-success'
+                    : 'badge-accent-light';
+              return (
+                <article key={idx} className="t4-card">
+                  <img
+                    src={act.image}
+                    alt={act.title}
+                    className="t4-activity-card__img"
+                  />
+                  <div className="t4-activity-card__body">
+                    <span className={`badge ${badgeCls}`} style={{ alignSelf: 'flex-start' }}>
+                      {act.badge}
+                    </span>
+                    <h3>{act.title}</h3>
+                    <p>{act.description}</p>
+                  </div>
+                </article>
+              );
+            })}
           </div>
           <div className="t4-mobile-swipe-dots" aria-hidden="true">
-            {[0, 1, 2].map((i) => (
+            {activities.map((_, i) => (
               <span key={i} className={`t4-mobile-swipe-dot${actDot === i ? ' is-active' : ''}`} />
             ))}
           </div>
@@ -337,13 +290,10 @@ export default function Landing() {
         <div className="container">
           <div className="t4-section-header">
             <div>
-              <div className="eyebrow eyebrow--light">Accès rapide</div>
-              <h2>Choisissez votre parcours</h2>
+              <div className="eyebrow eyebrow--light">{landing.goals_eyebrow || 'Accès rapide'}</div>
+              <h2>{landing.goals_title || 'Choisissez votre parcours'}</h2>
             </div>
-            <p>
-              Cliquez directement sur « S&apos;inscrire » pour ouvrir le dossier avec la formule
-              pré-sélectionnée (création de compte requise).
-            </p>
+            <p>{landing.goals_subtitle}</p>
           </div>
 
           <div
@@ -353,12 +303,9 @@ export default function Landing() {
           >
             <article className="t4-card t4-goal-card">
               <div>
-                <span className="badge badge-accent-light">Jeunes • 2 groupes</span>
-                <h3>10–14 ans</h3>
-                <p>
-                  Groupes Débutant (mercredi &amp; samedi) et Avancé (jeudi gymnase &amp; samedi).
-                  Motricité, équilibre et autonomie.
-                </p>
+                <span className="badge badge-accent-light">{landing.goals_youth_badge || 'Jeunes • 2 groupes'}</span>
+                <h3>{landing.goals_youth_title || '10–14 ans'}</h3>
+                <p>{landing.goals_youth_desc}</p>
               </div>
               <div className="t4-goal-card__footer">
                 <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>
@@ -372,12 +319,9 @@ export default function Landing() {
 
             <article className="t4-card t4-goal-card">
               <div>
-                <span className="badge badge-warning">Lycéens &amp; Adultes</span>
-                <h3>+15 ans</h3>
-                <p>
-                  Groupes Débutant (mardi &amp; dimanche) et Avancé (jeudi 2h au Palais
-                  Universitaire &amp; dimanche).
-                </p>
+                <span className="badge badge-warning">{landing.goals_adult_badge || 'Lycéens & Adultes'}</span>
+                <h3>{landing.goals_adult_title || '+15 ans'}</h3>
+                <p>{landing.goals_adult_desc}</p>
               </div>
               <div className="t4-goal-card__footer">
                 <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>
@@ -391,12 +335,9 @@ export default function Landing() {
 
             <article className="t4-card t4-goal-card">
               <div>
-                <span className="badge badge-success">Vacances scolaires</span>
-                <h3>Stages &amp; Découverte</h3>
-                <p>
-                  Stages Découverte dès 7 ans et Perfectionnement pendant les vacances, avec
-                  billetterie QR Code dédiée.
-                </p>
+                <span className="badge badge-success">{landing.goals_stage_badge || 'Vacances scolaires'}</span>
+                <h3>{landing.goals_stage_title || 'Stages & Découverte'}</h3>
+                <p>{landing.goals_stage_desc}</p>
               </div>
               <div className="t4-goal-card__footer">
                 <span className="font-mono t4-goal-card__price" style={{ fontWeight: 700 }}>

@@ -72,6 +72,10 @@ Le socle technique et métier (backend, base de données, espace membre, cockpit
 - [x] Ajout du lien « Mot de passe oublié ? » sur `AuthPages.jsx` (+ correction de l'import `Link`).
 - [x] Synchronisation dynamique des tarifs et de la pilule saison (`SAISON ... OUVERTE`) avec `/api/public/overview` sur `Landing.jsx` et `Cours.jsx`.
 - [x] Initialisation du compteur de messages non lus à `0` dans `Layout.jsx`.
+- [x] **Éditeur CMS complet de la vitrine publique** :
+  - Extension du schéma `site_content` (`server/src/lib/siteContent.js`) pour couvrir toutes les pages publiques (`global`, `landing`, `cours`, `association`, `parkour`, `cartes`, `stages`, `boutique`, `adhesion`, `documents`, `contact`) + route `GET /api/admin/media`.
+  - Création de `SiteContentContext.jsx` avec synchronisation temps réel SSE (`content`) et raccordement de `Layout.jsx` + toutes les pages publiques.
+  - Refonte de l'onglet Admin « Contenu & Photos » via `SiteContentEditor.jsx` (édition par page, médiathèque WebP, réorganisation des listes, réinitialisation par section, aperçu en un clic).
 - [x] **Optimisation & conversion WebP complète des images** :
   - Conversion de 35 visuels statiques de `web-v4/public/assets/official/` en WebP (`11,82 Mo` → `5,68 Mo`, favicon conservée en PNG) et mise à jour des références (`web-v4/` + `seed.js`).
   - Conversion automatique en WebP à l'upload côté backend (`server/src/lib/images.js` avec `sharp`) pour tous les médias affichés (site/boutique/équipe `admin.js`, spots `spots.js`, avatars `auth.js`, pièces jointes images `chat.js`).

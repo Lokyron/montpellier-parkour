@@ -4,6 +4,7 @@ import { Calendar, Clock, MapPin, Check, Info, Tag, Pencil, Calculator } from 'l
 import { COURSE_GROUPS, INCLUDED_KIT, OFFICIAL_ASSETS } from '../data/ampData';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
+import { useSiteContent } from '../context/SiteContentContext';
 
 function CourseColumn({ indexLabel, categoryTitle, subtitle, priceLabel, groups, anchorId }) {
   return (
@@ -103,6 +104,9 @@ function CourseColumn({ indexLabel, categoryTitle, subtitle, priceLabel, groups,
 }
 
 export default function Cours() {
+  const { content } = useSiteContent();
+  const c = content.cours || {};
+  const kitItems = Array.isArray(c.kit_items) && c.kit_items.length > 0 ? c.kit_items : INCLUDED_KIT;
   const { isAdmin, hasRole } = useAuth();
   const canEditPricing = isAdmin && hasRole('administrateur', 'president', 'secretaire', 'tresorier');
   const [mobileAgeTab, setMobileAgeTab] = useState('jeunes');
@@ -207,7 +211,7 @@ export default function Cours() {
       <section className="page-hero" style={{ padding: '44px 0 38px' }}>
         <div className="container">
           <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <div className="eyebrow">Saison Sportive - Montpellier</div>
+            <div className="eyebrow">{c.hero_eyebrow || 'Saison Sportive - Montpellier'}</div>
             {canEditPricing && (
               <Link to="/admin?tab=pricing" className="admin-inline-edit-btn">
                 <Pencil size={13} />
@@ -215,10 +219,9 @@ export default function Cours() {
               </Link>
             )}
           </div>
-          <h1 className="display-xl mt-1">Cours &amp; Tarifs</h1>
+          <h1 className="display-xl mt-1">{c.hero_title || 'Cours & Tarifs'}</h1>
           <p className="page-hero__lead" style={{ marginTop: 10 }}>
-            Deux entraînements par semaine par groupe, encadrés par nos bénévoles diplômés FPK,
-            principalement en extérieur (accessibles en tramway).
+            {c.hero_lead}
           </p>
         </div>
       </section>
@@ -276,15 +279,13 @@ export default function Cours() {
               <div className="t4-aid-banner__copy">
                 <div className="eyebrow">
                   <Tag size={13} />
-                  <span>Aides Financières &amp; Réductions Immédiates</span>
+                  <span>{c.aid_eyebrow || 'Aides Financières & Réductions Immédiates'}</span>
                 </div>
                 <h2 className="display-md mt-1">
-                  Pass’Sport &amp; Coup de Pouce Jeune acceptés
+                  {c.aid_title || 'Pass’Sport & Coup de Pouce Jeune acceptés'}
                 </h2>
                 <p className="text-muted-dark mt-1" style={{ fontSize: '0.94rem', marginBottom: 0 }}>
-                  Saisissez votre code Pass’Sport ou Coup de Pouce Jeune lors de votre adhésion en
-                  ligne : une empreinte bancaire du montant total est effectuée, puis le montant
-                  réduit est validé sous 7 jours maximum après vérification par l’équipe AMP.
+                  {c.aid_description}
                 </p>
               </div>
               <button
@@ -495,7 +496,7 @@ export default function Cours() {
             <div className="flex-between" style={{ flexWrap: 'wrap', gap: 14, alignItems: 'center' }}>
               <div className="flex-row" style={{ gap: 16, flexWrap: 'wrap' }}>
                 <span className="eyebrow eyebrow--light" style={{ marginRight: 4 }}>Inclus dans chaque cotisation :</span>
-                {INCLUDED_KIT.map((item) => (
+                {kitItems.map((item) => (
                   <span key={item} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.88rem' }}>
                     <Check size={15} className="text-accent-light" />
                     <span>{item}</span>

@@ -7,6 +7,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { FALLBACK_PRODUCTS } from '../data/ampData';
 import { ShopGridSkeleton } from '../components/Skeleton';
+import { useSiteContent } from '../context/SiteContentContext';
 
 const SHOP_FILTERS = [
   { key: 'all', label: 'Tous' },
@@ -23,6 +24,8 @@ function getProductFilterKey(prod) {
 }
 
 export default function Boutique() {
+  const { content } = useSiteContent();
+  const b = content.boutique || {};
   const { isAdmin, hasRole } = useAuth();
   const canEditShop = isAdmin && hasRole('administrateur', 'president', 'secretaire', 'tresorier');
   const { addShopItem, openDrawer } = useCart();
@@ -124,7 +127,7 @@ export default function Boutique() {
       <section className="page-hero">
         <div className="container">
           <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <div className="eyebrow">Équipement Officiel AMP</div>
+            <div className="eyebrow">{b.hero_eyebrow || 'Équipement officiel AMP'}</div>
             {canEditShop && (
               <Link to="/admin?tab=shop" className="admin-inline-edit-btn">
                 <Pencil size={13} />
@@ -132,11 +135,8 @@ export default function Boutique() {
               </Link>
             )}
           </div>
-          <h1 className="display-xl mt-2">Boutique</h1>
-          <p className="page-hero__lead">
-            Textile technique et accessoires aux couleurs de Montpellier Parkour. Stocks suivis en
-            temps réel et remise directe aux entraînements.
-          </p>
+          <h1 className="display-xl mt-2">{b.hero_title || 'Boutique'}</h1>
+          <p className="page-hero__lead">{b.hero_lead}</p>
         </div>
       </section>
 
@@ -144,11 +144,7 @@ export default function Boutique() {
         <div className="container">
           <div className="alert alert-info mb-3">
             <MapPin size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
-            <div>
-              <strong>Retrait aux entraînements uniquement :</strong> vos commandes sont remises en
-              main propre par les encadrants lors des cours hebdomadaires (zéro frais de livraison).
-              Cliquez sur un article pour ouvrir sa fiche détaillée.
-            </div>
+            <div>{b.pickup_notice}</div>
           </div>
 
           <div className="flex-between mb-3 mp-shop-toolbar" style={{ flexWrap: 'wrap', gap: 12 }}>

@@ -21,6 +21,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { COURSE_GROUPS, INCLUDED_KIT, RELATIONSHIP_OPTIONS } from '../data/ampData';
+import { useSiteContent } from '../context/SiteContentContext';
 
 const HEALTH_QUESTIONS = [
   'Un membre de votre famille est-il décédé subitement d’une cause cardiaque ou inexpliquée ?',
@@ -48,6 +49,8 @@ function computeAgeFromBirthDate(birthDateStr) {
 }
 
 export default function Adhesion() {
+  const { content } = useSiteContent();
+  const adh = content.adhesion || {};
   const [searchParams] = useSearchParams();
   const { isAuthenticated, user, register, refresh: refreshAuth } = useAuth();
   const { addMembershipItem, openDrawer } = useCart();
@@ -597,13 +600,9 @@ export default function Adhesion() {
     <>
       <section className="page-hero">
         <div className="container">
-          <div className="eyebrow">Inscription Saison - Dossier Unifié</div>
-          <h1 className="display-xl mt-2">Adhésion AMP</h1>
-          <p className="page-hero__lead">
-            Choisissez votre groupe (Enfant 10-14 ans ou Adulte +15 ans), complétez le
-            questionnaire de santé, déposez vos pièces justificatives et appliquez votre code
-            Pass’Sport ou Coup de Pouce Jeune.
-          </p>
+          <div className="eyebrow">{adh.hero_eyebrow || 'Saison Sportive AMP'}</div>
+          <h1 className="display-xl mt-2">{adh.hero_title || 'Adhésion en ligne'}</h1>
+          <p className="page-hero__lead">{adh.hero_lead}</p>
         </div>
       </section>
 

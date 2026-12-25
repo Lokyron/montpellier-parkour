@@ -6,6 +6,7 @@ import { AMP_VALUES, TEAM_ROSTER, OFFICIAL_ASSETS } from '../data/ampData';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { OrgChartSkeleton } from '../components/Skeleton';
+import { useSiteContent } from '../context/SiteContentContext';
 
 function getInitials(member) {
   const f = (member.first_name || member.name || '').trim()[0] || '';
@@ -44,6 +45,9 @@ function OrgNode({ member, isBureau, onSelect }) {
 }
 
 export default function Association() {
+  const { content } = useSiteContent();
+  const a = content.association || {};
+  const valuesList = Array.isArray(a.values) && a.values.length > 0 ? a.values : AMP_VALUES;
   const { user, isAdmin, hasRole } = useAuth();
   const canEditContent = isAdmin && hasRole('administrateur', 'president', 'secretaire');
   const [team, setTeam] = useState([]);
@@ -138,7 +142,7 @@ export default function Association() {
       <section className="page-hero">
         <div className="container">
           <div className="flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <div className="eyebrow">Fondée en 2009 - 100 % Bénévole</div>
+            <div className="eyebrow">{a.hero_eyebrow || 'Association Loi 1901 - 100 % Bénévole'}</div>
             {canEditContent && (
               <Link to="/admin?tab=content" className="admin-inline-edit-btn">
                 <Pencil size={13} />
@@ -146,12 +150,8 @@ export default function Association() {
               </Link>
             )}
           </div>
-          <h1 className="display-xl mt-2">L’Association AMP</h1>
-          <p className="page-hero__lead">
-            Montpellier Parkour (AMP) est une association loi 1901 dédiée à la pratique et à la
-            transmission du parkour à Montpellier, 100 % bénévole et affiliée à la Fédération de
-            Parkour (FPK).
-          </p>
+          <h1 className="display-xl mt-2">{a.hero_title || 'L’Association AMP'}</h1>
+          <p className="page-hero__lead">{a.hero_lead}</p>
         </div>
       </section>
 
@@ -160,16 +160,12 @@ export default function Association() {
         <div className="container">
           <div className="grid grid-2" style={{ gap: 36, alignItems: 'center' }}>
             <div>
-              <div className="eyebrow eyebrow--light">Histoire &amp; Indépendance</div>
-              <h2 className="display-lg mt-1">15 ans de terrain à Montpellier</h2>
-              <p className="text-muted-light mt-2">
-                Née en 2009 de la volonté de traceurs montpelliérains de structurer une pratique
-                responsable et ouverte à tous, l’AMP fonctionne exclusivement grâce à l’engagement
-                bénévole de son bureau et de ses encadrants.
-              </p>
+              <div className="eyebrow eyebrow--light">{a.history_eyebrow || 'Histoire & Indépendance'}</div>
+              <h2 className="display-lg mt-1">{a.history_title || '15 ans de terrain à Montpellier'}</h2>
+              <p className="text-muted-light mt-2">{a.history_text}</p>
               <div className="grid grid-2 mt-3 t4-values-grid" style={{ gap: 12 }}>
-                {AMP_VALUES.map((v, idx) => (
-                  <div key={v.id} className="card card-offwhite accent-bar-left" style={{ padding: 14 }}>
+                {valuesList.map((v, idx) => (
+                  <div key={v.id || v.title || idx} className="card card-offwhite accent-bar-left" style={{ padding: 14 }}>
                     <div className="flex-between">
                       <div className="flex-row">
                         <CheckCircle2 size={15} className="text-accent-light" />
@@ -205,7 +201,7 @@ export default function Association() {
               }}
             >
               <img
-                src={OFFICIAL_ASSETS.group}
+                src={a.group_image || OFFICIAL_ASSETS.group}
                 alt="Collectif Association Montpellier Parkour"
                 style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
               />
@@ -219,8 +215,8 @@ export default function Association() {
         <div className="container">
           <div className="flex-between mb-3" style={{ flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <div className="eyebrow eyebrow--light">Bureau &amp; Encadrants</div>
-              <h2 className="display-lg mt-1">L’équipe bénévole</h2>
+              <div className="eyebrow eyebrow--light">{a.team_eyebrow || 'Bureau & Encadrants'}</div>
+              <h2 className="display-lg mt-1">{a.team_title || 'L’équipe bénévole'}</h2>
             </div>
             <div className="badge badge-accent-light">
               <Users size={14} />

@@ -1,34 +1,11 @@
 import { useState } from 'react';
 import { MapPin, Clock, CheckCircle2, Send, ChevronDown, HelpCircle } from 'lucide-react';
-
-const FAQ_ITEMS = [
-  {
-    q: 'Comment faire une séance d’essai avant de m’inscrire ?',
-    a: 'Les séances d’essai sont possibles sur les créneaux Débutants (Mercredi/Samedi pour les 10–14 ans, Mardi/Dimanche pour les +15 ans). Prévenez-nous via le formulaire ci-dessous afin que l’encadrant vous confirme l’arrêt de tram exact de rendez-vous.',
-  },
-  {
-    q: 'Où ont lieu les entraînements en extérieur ?',
-    a: 'Pour les cours en extérieur, le lieu de rendez-vous est un arrêt de tramway de Montpellier. L’arrêt exact est diffusé chaque semaine aux adhérents via l’Espace Membre et/ou l’application.',
-  },
-  {
-    q: 'Quelle tenue et quel équipement faut-il prévoir ?',
-    a: 'Une tenue de sport confortable (jogging ou short), une paire de baskets propres à semelle souple avec une bonne accroche, et une gourde d’eau. Le t-shirt officiel AMP est proposé en option lors de votre inscription.',
-  },
-  {
-    q: 'Quels sont les tarifs et les aides acceptées (Pass’Sport, Coup de Pouce) ?',
-    a: 'La cotisation annuelle est de 180 € (10–14 ans et +15 ans Avancé) ou 160 € (+15 ans Débutant), incluant licence FPK et assurance (t-shirt officiel AMP en option). Les aides Pass’Sport et Coup de Pouce Jeune sont applicables directement lors de votre inscription en ligne.',
-  },
-  {
-    q: 'Faut-il un certificat médical obligatoire ?',
-    a: 'Pour les pratiquants majeurs (18 ans et plus), un certificat médical mentionnant « apte à la pratique du parkour » est requis. Pour les mineurs, le questionnaire de santé (9 questions) suffit s’il comporte uniquement des réponses « Non ».',
-  },
-  {
-    q: 'Comment récupérer une commande de la boutique ?',
-    a: 'Il n’y a aucun frais de port : les articles commandés sur la boutique sont remis en main propre par les encadrants lors des entraînements hebdomadaires. Vous êtes prévenu dans votre Espace Membre dès que votre commande est prête.',
-  },
-];
+import { useSiteContent } from '../context/SiteContentContext';
 
 export default function Contact() {
+  const { content } = useSiteContent();
+  const c = content.contact || {};
+  const faqItems = Array.isArray(c.faq_items) ? c.faq_items : [];
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [topic, setTopic] = useState('essai');
@@ -45,12 +22,9 @@ export default function Contact() {
     <>
       <section className="page-hero">
         <div className="container">
-          <div className="eyebrow">Aide &amp; Équipe Bénévole AMP</div>
-          <h1 className="display-xl mt-2">Contact &amp; FAQ</h1>
-          <p className="page-hero__lead">
-            Retrouvez d’abord les réponses aux questions les plus fréquentes. Si besoin,
-            écrivez directement à l’équipe bénévole.
-          </p>
+          <div className="eyebrow">{c.hero_eyebrow || 'Aide & Équipe Bénévole AMP'}</div>
+          <h1 className="display-xl mt-2">{c.hero_title || 'Contact & FAQ'}</h1>
+          <p className="page-hero__lead">{c.hero_lead}</p>
         </div>
       </section>
 
@@ -66,7 +40,7 @@ export default function Contact() {
           </div>
 
           <div className="faq-list">
-            {FAQ_ITEMS.map((item, idx) => {
+            {faqItems.map((item, idx) => {
               const isOpen = openFaq === idx;
               return (
                 <div key={idx} className="faq-item">
@@ -102,25 +76,20 @@ export default function Contact() {
               <div className="card card-offwhite mp-contact-info-card" style={{ flex: 1 }}>
                 <MapPin size={20} className="text-accent-light" />
                 <h2 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
-                  Lieux de rendez-vous
+                  {c.meeting_title || 'Lieux de rendez-vous'}
                 </h2>
                 <p className="text-muted-light mt-1" style={{ fontSize: '0.92rem', marginBottom: 0 }}>
-                  Les séances se déroulent en extérieur sur les spots de Montpellier : l’arrêt de
-                  tram de rendez-vous est diffusé chaque semaine via l’espace membre et
-                  l’application. (Les groupes Avancés disposent également d’un créneau hebdomadaire
-                  au Palais Universitaire des sports le jeudi soir.)
+                  {c.meeting_text}
                 </p>
               </div>
 
               <div className="card card-warm accent-bar-left mp-contact-info-card" style={{ flex: 1 }}>
                 <Clock size={20} className="text-accent-light" />
                 <h2 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
-                  Séance d’essai
+                  {c.trial_title || 'Séance d’essai'}
                 </h2>
                 <p className="text-muted-light mt-1" style={{ fontSize: '0.92rem', marginBottom: 0 }}>
-                  Prévenez-nous avant de venir sur un créneau débutant (Mercredi/Samedi pour les
-                  10-14 ans, Mardi/Dimanche pour les +15 ans) afin que l’encadrant vous confirme
-                  l’arrêt de tram de rendez-vous.
+                  {c.trial_text}
                 </p>
               </div>
             </div>
@@ -135,8 +104,8 @@ export default function Contact() {
                 <div className="alert alert-success mt-2">
                   <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
                   <div>
-                    Message enregistré ! Un membre du bureau bénévole (Théo, Manon ou Floriane)
-                    vous répondra rapidement à <strong>{email}</strong>.
+                    {c.form_success_text || 'Merci, un bénévole vous répondra rapidement.'}{' '}
+                    (<strong>{email}</strong>)
                   </div>
                 </div>
               ) : (

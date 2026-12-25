@@ -6,8 +6,11 @@ import { api } from '../lib/api';
 import { useRealtimeTopic } from '../lib/realtime';
 import InteractiveMap from '../components/InteractiveMap';
 import mapPoints from '../data/mapPoints.json';
+import { useSiteContent } from '../context/SiteContentContext';
 
 export default function Cartes() {
+  const { content } = useSiteContent();
+  const c = content.cartes || {};
   const { isAuthenticated, isAdmin, hasRole } = useAuth();
   const isStaff = isAdmin && hasRole('administrateur', 'president', 'secretaire', 'tresorier', 'encadrant');
 
@@ -103,12 +106,9 @@ export default function Cartes() {
     <>
       <section className="page-hero">
         <div className="container">
-          <div className="eyebrow">Terrains &amp; Déplacements</div>
-          <h1 className="display-xl mt-2">Carte des Spots &amp; Voyages</h1>
-          <p className="page-hero__lead">
-            Explorez les spots d’entraînement autour de Montpellier (imagerie satellite IGN) ainsi
-            que les destinations de voyages et rencontres inter-clubs de l’AMP.
-          </p>
+          <div className="eyebrow">{c.hero_eyebrow || 'Terrain & Découverte'}</div>
+          <h1 className="display-xl mt-2">{c.hero_title || 'Carte des Spots & Voyages'}</h1>
+          <p className="page-hero__lead">{c.hero_lead}</p>
         </div>
       </section>
 
@@ -160,9 +160,7 @@ export default function Cartes() {
           {activeMap !== 'voyages' && (
             <div className="alert alert-info mb-3">
               <AlertTriangle size={16} style={{ flexShrink: 0 }} />
-              <span>
-                Attention aux propriétés privées et au voisinage : respectez les lieux et les usagers.
-              </span>
+              <span>{c.warning_text}</span>
             </div>
           )}
 

@@ -3443,6 +3443,32 @@ router.put(
   })
 );
 
+router.get(
+  '/media',
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
+  asyncHandler(async (_req, res) => {
+    const dir = path.join(getConfig().uploadsDir, 'site');
+    if (!fs.existsSync(dir)) {
+      return res.json({ files: [] });
+    }
+    const entries = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile() && /\.(webp|png|jpe?g|avif)$/i.test(e.name))
+      .map((e) => {
+        const full = path.join(dir, e.name);
+        const stat = fs.statSync(full);
+        return {
+          filename: e.name,
+          url: `/api/public/media/${encodeURIComponent(e.name)}`,
+          size: stat.size,
+          updated_at: stat.mtime.toISOString(),
+        };
+      })
+      .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+    res.json({ files: entries });
+  })
+);
+
 router.post(
   '/media/upload',
   requireRole('administrateur', 'president', 'secretaire', 'tresorier'),

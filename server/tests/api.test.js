@@ -1431,16 +1431,17 @@ test('Site content seed/get/update, media upload (AVIF/WEBP/PNG/JPG) & path trav
   assert.equal(initialRes.status, 200);
   const c = initialRes.data.content;
   assert.deepEqual(c.hero_slides, [
-    '/assets/official/hero-parkour.jpg',
-    '/assets/official/groupe-amp.jpg',
-    '/assets/official/activite-cours.jpg',
+    '/assets/official/banniere/DSC6872-scaled.webp',
+    '/assets/official/banniere/cropped-DSC0889-1-scaled-1.webp',
+    '/assets/official/banniere/cropped-DSC0903-scaled-1.webp',
+    '/assets/official/banniere/cropped-DSC7490-scaled-1.webp',
   ]);
   assert.ok(c.hero_title);
   assert.ok(c.hero_subtitle);
-  assert.equal(c.cours_img, '/assets/official/activite-cours.jpg');
-  assert.equal(c.demo_img, '/assets/official/activite-demo.jpg');
-  assert.equal(c.initiation_img, '/assets/official/activite-initiation.jpg');
-  assert.equal(c.histoire_img, '/assets/official/parkour-histoire.jpg');
+  assert.equal(c.cours_img, '/assets/official/activite-cours.webp');
+  assert.equal(c.demo_img, '/assets/official/activite-demo.webp');
+  assert.equal(c.initiation_img, '/assets/official/activite-initiation.webp');
+  assert.equal(c.histoire_img, '/assets/official/parkour-histoire.webp');
 
   // 2. RBAC on PUT /api/admin/site-content
   assert.equal(
@@ -1509,22 +1510,34 @@ test('Site content seed/get/update, media upload (AVIF/WEBP/PNG/JPG) & path trav
   assert.equal((await anon.request('GET', '/api/public/media/..%5Camp-test.db')).status, 400);
   assert.equal((await anon.request('GET', '/api/public/media/does-not-exist.jpg')).status, 404);
 
-  // 4. Update site-content referencing uploaded URL and verify persistence
+  // Media library list returns uploaded WebP asset
+  const mediaListRes = await secretaire.request('GET', '/api/admin/media');
+  assert.equal(mediaListRes.status, 200);
+  assert.ok(mediaListRes.data.files.some((f) => f.url === uploadRes.data.url));
+
+  // 4. Update site-content referencing uploaded URL and nested page sections
   const updRes = await secretaire.request('PUT', '/api/admin/site-content', {
     body: {
       hero_title: 'Montpellier Parkour — Saison 2026-2027',
-      hero_slides: [uploadRes.data.url, '/assets/official/groupe-amp.jpg'],
+      hero_slides: [uploadRes.data.url, '/assets/official/groupe-amp.webp'],
       cours_img: uploadRes.data.url,
+      contact: {
+        hero_title: 'Contact & FAQ AMP',
+        faq_items: [{ q: 'Question test ?', a: 'Réponse test.' }],
+      },
     },
   });
   assert.equal(updRes.status, 200);
   assert.equal(updRes.data.content.hero_title, 'Montpellier Parkour — Saison 2026-2027');
   assert.deepEqual(updRes.data.content.hero_slides, [
     uploadRes.data.url,
-    '/assets/official/groupe-amp.jpg',
+    '/assets/official/groupe-amp.webp',
   ]);
+  assert.equal(updRes.data.content.contact.hero_title, 'Contact & FAQ AMP');
+  assert.equal(updRes.data.content.contact.faq_items.length, 1);
+  assert.equal(updRes.data.content.landing.hero_eyebrow, 'Association');
   assert.equal(updRes.data.content.cours_img, uploadRes.data.url);
-  assert.equal(updRes.data.content.demo_img, '/assets/official/activite-demo.jpg');
+  assert.equal(updRes.data.content.demo_img, '/assets/official/activite-demo.webp');
 
   const afterGet = await anon.request('GET', '/api/public/site-content');
   assert.equal(afterGet.status, 200);

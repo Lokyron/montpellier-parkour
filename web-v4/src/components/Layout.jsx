@@ -24,6 +24,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { api } from '../lib/api';
+import { useSiteContent } from '../context/SiteContentContext';
 import ChatDrawer from './ChatDrawer';
 import StripeEmbeddedModal from './StripeEmbeddedModal';
 
@@ -57,6 +58,8 @@ function formatEur(cents) {
 }
 
 export default function Layout({ children }) {
+  const { content } = useSiteContent();
+  const g = content.global || {};
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState({});
   const [chatOpen, setChatOpen] = useState(false);
@@ -297,13 +300,13 @@ export default function Layout({ children }) {
         <div className="container t4-topbar__main">
           <Link to="/" className="t4-brand" onClick={() => setMobileOpen(false)}>
             <img
-              src="/assets/official/drive/visuel-face.webp"
-              alt="Logo Association Montpellier Parkour"
+              src={g.header_logo || '/assets/official/drive/visuel-face.webp'}
+              alt={`Logo ${g.brand_title || 'Association Montpellier Parkour'}`}
               className="t4-brand__logo"
             />
             <span>
-              <span className="t4-brand__name">Montpellier Parkour</span>
-              <span className="t4-brand__sub">Association Loi 1901 • Affiliée FPK depuis 2009</span>
+              <span className="t4-brand__name">{g.brand_title || 'Montpellier Parkour'}</span>
+              <span className="t4-brand__sub">{g.brand_subtitle || 'Association Loi 1901 • Affiliée FPK depuis 2009'}</span>
             </span>
           </Link>
 
@@ -990,11 +993,11 @@ export default function Layout({ children }) {
           <div className="t4-footer-mobile">
             <div className="t4-footer-mobile__brand">
               <img
-                src="/assets/official/drive/visuel-face-blanc-trim.webp"
-                alt="Logo Association Montpellier Parkour"
+                src={g.footer_logo || '/assets/official/drive/visuel-face-blanc-trim.webp'}
+                alt={`Logo ${g.brand_title || 'Association Montpellier Parkour'}`}
               />
               <div>
-                <strong>Montpellier Parkour</strong>
+                <strong>{g.brand_title || 'Montpellier Parkour'}</strong>
                 <span>Loi 1901 • Affiliée FPK • Depuis 2009</span>
               </div>
             </div>
@@ -1002,15 +1005,15 @@ export default function Layout({ children }) {
             <div className="t4-footer-mobile__mid">
               <div className="t4-footer-mobile__partners">
                 <div className="t4-footer-mobile__partner-pill" title="Fédération de Parkour (FPK)">
-                  <img src="/assets/official/logo-fpk.webp" alt="Logo Fédération de Parkour (FPK)" />
+                  <img src={g.footer_fpk_logo || '/assets/official/logo-fpk.webp'} alt="Logo Fédération de Parkour (FPK)" />
                 </div>
                 <div className="t4-footer-mobile__partner-pill" title="Partenaire TeamPulse">
-                  <img src="/assets/official/logo-teampulse.webp" alt="Logo TeamPulse" />
+                  <img src={g.footer_teampulse_logo || '/assets/official/logo-teampulse.webp'} alt="Logo TeamPulse" />
                 </div>
               </div>
               <div className="t4-footer-mobile__socials">
                 <a
-                  href="https://www.instagram.com/montpellierparkour/"
+                  href={g.instagram_url || 'https://www.instagram.com/montpellier_parkour/'}
                   target="_blank"
                   rel="noreferrer"
                   className="t4-footer-mobile__social-btn"
@@ -1019,7 +1022,7 @@ export default function Layout({ children }) {
                   <Instagram size={15} />
                 </a>
                 <a
-                  href="https://www.youtube.com/@ParkourAMP"
+                  href={g.youtube_url || 'https://www.youtube.com/@montpellierparkour'}
                   target="_blank"
                   rel="noreferrer"
                   className="t4-footer-mobile__social-btn"
@@ -1028,7 +1031,7 @@ export default function Layout({ children }) {
                   <Youtube size={15} />
                 </a>
                 <a
-                  href="https://www.facebook.com/associationmontpellierparkour"
+                  href={g.facebook_url || 'https://www.facebook.com/MontpellierParkour/'}
                   target="_blank"
                   rel="noreferrer"
                   className="t4-footer-mobile__social-btn"
@@ -1044,7 +1047,7 @@ export default function Layout({ children }) {
                 <Link to="/contact-et-faq">Contact &amp; FAQ</Link>
                 <Link to="/documents-et-rgpd">Documents &amp; RGPD</Link>
                 <a
-                  href="https://www.google.com/search?q=Association+Montpellier+Parkour+avis"
+                  href={g.google_reviews_url || 'https://www.google.com/search?q=Montpellier+Parkour+avis'}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -1062,19 +1065,18 @@ export default function Layout({ children }) {
             <div>
               <div className="brand-mark" style={{ gap: 6 }}>
                 <img
-                  src="/assets/official/drive/visuel-face-blanc-trim.webp"
-                  alt="Logo Association Montpellier Parkour"
+                  src={g.footer_logo || '/assets/official/drive/visuel-face-blanc-trim.webp'}
+                  alt={`Logo ${g.brand_title || 'Association Montpellier Parkour'}`}
                   style={{
                     width: 62,
                     height: 61,
                     objectFit: 'contain',
                   }}
                 />
-                <span>Montpellier Parkour</span>
+                <span>{g.brand_title || 'Montpellier Parkour'}</span>
               </div>
               <p className="text-muted-dark mt-2" style={{ fontSize: '0.9rem', maxWidth: 340 }}>
-                Association loi 1901 fondée en 2009, 100 % bénévole, affiliée à la Fédération de
-                Parkour (FPK). Transmission de l’art du déplacement à Montpellier.
+                {g.footer_about}
               </p>
               <div className="flex-row mt-2" style={{ alignItems: 'center', gap: 10 }}>
                 <span className="badge badge-accent-dark">Affiliée FPK</span>

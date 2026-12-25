@@ -1,58 +1,21 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileText, ShieldCheck, Upload, Lock, ChevronDown } from 'lucide-react';
-
-const REQUIRED_DOCS = [
-  {
-    code: 'REGLEMENT',
-    title: 'Règlement intérieur signé',
-    audience: 'Tous les adhérents',
-    description:
-      'Engagement de respect des règles de sécurité, des encadrants et de l’espace public montpelliérain.',
-  },
-  {
-    code: 'IMAGE',
-    title: 'Autorisation de droit à l’image',
-    audience: 'Tous les adhérents (signée par le responsable légal pour les mineurs)',
-    description:
-      'Accord ou refus explicite pour l’utilisation de photos/vidéos associatives sur les supports AMP.',
-  },
-  {
-    code: 'RC',
-    title: 'Attestation de Responsabilité Civile',
-    audience: 'Tous les adhérents',
-    description:
-      'Attestation d’assurance responsabilité civile couvrant le pratiquant (fournie par votre assureur habitation).',
-  },
-  {
-    code: 'SANTE',
-    title: 'Certificat médical ou Questionnaire de santé',
-    audience: 'Selon âge et renouvellement FPK',
-    description:
-      'Certificat de non-contre-indication à la pratique du Parkour ou attestation QS-Sport.',
-  },
-  {
-    code: 'PHOTO',
-    title: 'Photo d’identité',
-    audience: 'Tous les adhérents',
-    description:
-      'Permet aux encadrants d’identifier rapidement les pratiquants lors de l’appel et des stages.',
-  },
-];
+import { useSiteContent } from '../context/SiteContentContext';
 
 export default function Documents() {
+  const { content } = useSiteContent();
+  const d = content.documents || {};
+  const requiredDocs = Array.isArray(d.required_docs) ? d.required_docs : [];
   const [openDoc, setOpenDoc] = useState(null);
 
   return (
     <>
       <section className="page-hero">
         <div className="container">
-          <div className="eyebrow">Dossier d’Adhésion &amp; Règlement</div>
-          <h1 className="display-xl mt-2">Documents &amp; RGPD</h1>
-          <p className="page-hero__lead">
-            Toutes les pièces justificatives se déposent directement sur la plateforme depuis votre
-            Espace Membre, avec suivi de validation en temps réel.
-          </p>
+          <div className="eyebrow">{d.hero_eyebrow || 'Dossier administratif & Confidentialité'}</div>
+          <h1 className="display-xl mt-2">{d.hero_title || 'Documents & RGPD'}</h1>
+          <p className="page-hero__lead">{d.hero_lead}</p>
         </div>
       </section>
 
@@ -70,7 +33,7 @@ export default function Documents() {
           </div>
 
           <div className="grid grid-2">
-            {REQUIRED_DOCS.map((doc) => {
+            {requiredDocs.map((doc) => {
               const isOpen = openDoc === doc.code;
               return (
                 <article key={doc.code} className={`card card-offwhite mp-doc-card${isOpen ? ' is-open' : ''}`}>
@@ -109,19 +72,16 @@ export default function Documents() {
           <div className="grid grid-2" style={{ gap: 28 }}>
             <div className="card card-light">
               <ShieldCheck size={22} className="text-accent-light" />
-              <h2 className="display-md mt-2">Workflow de validation</h2>
+              <h2 className="display-md mt-2">{d.workflow_title || 'Workflow de validation'}</h2>
               <p className="text-muted-light mt-2" style={{ fontSize: '0.94rem' }}>
-                Chaque document déposé passe par le statut <code className="font-mono">pending</code>,
-                puis est vérifié par le secrétariat (<code className="font-mono">approved</code> ou{' '}
-                <code className="font-mono">rejected</code> avec motif précis pour correction rapide).
+                {d.workflow_text}
               </p>
             </div>
             <div className="card card-light">
               <Lock size={22} className="text-accent-light" />
-              <h2 className="display-md mt-2">Protection des données (RGPD)</h2>
+              <h2 className="display-md mt-2">{d.rgpd_title || 'Protection des données (RGPD)'}</h2>
               <p className="text-muted-light mt-2" style={{ fontSize: '0.94rem' }}>
-                Les pièces sensibles (certificats médicaux, photos) sont stockées de manière
-                sécurisée et purgées automatiquement en fin de saison sportive.
+                {d.rgpd_text}
               </p>
               <Link to="/adhesion" className="btn btn-outline-light btn-sm mt-3">
                 <span>Démarrer une adhésion</span>
