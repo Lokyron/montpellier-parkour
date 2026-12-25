@@ -697,6 +697,34 @@ function ensureSyncMetadata(db) {
       END;
     `);
   }
+
+  // Migrate legacy /assets/official/*.(jpg|jpeg|png|avif) URLs to .webp in existing DBs
+  const legacyAssetTables = [
+    { table: 'users', col: 'avatar_url' },
+    { table: 'events', col: 'image_url' },
+    { table: 'products', col: 'image_url' },
+    { table: 'map_spots', col: 'image_url' },
+  ];
+  for (const { table, col } of legacyAssetTables) {
+    const hasTable = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
+      .get(table);
+    if (!hasTable) continue;
+    const rows = db
+      .prepare(
+        `SELECT id, ${col} AS val FROM ${table}
+         WHERE ${col} LIKE '/assets/official/%'
+           AND (${col} LIKE '%.jpg' OR ${col} LIKE '%.jpeg' OR ${col} LIKE '%.png' OR ${col} LIKE '%.avif')`
+      )
+      .all();
+    const upd = db.prepare(`UPDATE ${table} SET ${col} = ? WHERE id = ?`);
+    for (const r of rows) {
+      const next = String(r.val).replace(/\.(jpg|jpeg|png|avif)$/i, '.webp');
+      if (!r.val.includes('favicon-face')) {
+        upd.run(next, r.id);
+      }
+    }
+  }
 }
 
 /**

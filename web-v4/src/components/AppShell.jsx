@@ -45,6 +45,7 @@ export default function AppShell({
   const { user, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const hoverTimerRef = useRef(null);
   const [chatOpen, setChatOpen] = useState(false);
@@ -202,8 +203,12 @@ export default function AppShell({
             title="Mon compte & paramètres personnels"
           >
             <div className="app-sidebar__avatar" aria-hidden="true">
-              {user?.avatar_url ? (
-                <img src={user.avatar_url} alt={fullName} />
+              {user?.avatar_url && !avatarFailed ? (
+                <img
+                  src={user.avatar_url}
+                  alt={fullName}
+                  onError={() => setAvatarFailed(true)}
+                />
               ) : (
                 initials
               )}
