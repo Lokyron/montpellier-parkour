@@ -69,6 +69,8 @@ export default function Layout({ children }) {
   const [checkoutSuccess, setCheckoutSuccess] = useState('');
   const [failedCartImages, setFailedCartImages] = useState({});
   const [embeddedStripe, setEmbeddedStripe] = useState(null);
+  const [pendingCheckoutQueue, setPendingCheckoutQueue] = useState([]);
+  const [pendingCompletedLabels, setPendingCompletedLabels] = useState([]);
   const [shopPromoInput, setShopPromoInput] = useState('');
   const [shopPromoApplied, setShopPromoApplied] = useState(null);
   const [shopPromoError, setShopPromoError] = useState('');
@@ -190,6 +192,116 @@ export default function Layout({ children }) {
     }
   };
 
+  const processCheckoutQueue = async (queue, initialCompletedLabels = []) => {
+    const completedLabels = [...initialCompletedLabels];
+    setCheckingOut(true);
+    setCheckoutError('');
+
+    try {
+      for (let idx = 0; idx < queue.length; idx += 1) {
+        const step = queue[idx];
+        const remainingQueue = queue.slice(idx + 1);
+
+        if (step.kind === 'shop') {
+          const shopRes = await api.post('/api/shop/checkout', {
+            items: step.items.map((i) => ({
+              variant_id: i.variantId,
+              quantity: i.quantity,
+            })),
+            promo_code: step.promoCode || undefined,
+          });
+          const label = `Commande boutique #${shopRes?.order?.id || 'AMP'}`;
+
+          if (shopRes?.sessionId?.startsWith('cs_demo_')) {
+            await api.post('/api/payments/demo-confirm', {
+              session_id: shopRes.sessionId,
+              type: 'order',
+              entity_id: shopRes.order?.id,
+            });
+            clearShopItems();
+            completedLabels.push(label);
+          } else if (shopRes?.clientSecret) {
+            setPendingCheckoutQueue(remainingQueue);
+            setPendingCompletedLabels(completedLabels);
+            closeDrawer();
+            setEmbeddedStripe({
+              kind: 'shop',
+              clientSecret: shopRes.clientSecret,
+              sessionId: shopRes.sessionId,
+              title: `Boutique AMP - Commande #${shopRes.order?.id || ''}`,
+              subtitle: 'Paiement sécurisé par carte',
+              label,
+            });
+            return;
+          } else if (shopRes?.checkoutUrl) {
+            window.location.href = shopRes.checkoutUrl;
+            return;
+          } else {
+            clearShopItems();
+            completedLabels.push(label);
+          }
+        } else if (step.kind === 'membership') {
+          const m = step.membership;
+          const mRes = await api.post(`/api/memberships/${m.membershipId}/checkout`);
+          const label = `Adhésion ${m.groupName}`;
+
+          if (mRes?.mode === 'free' || mRes?.activated) {
+            removeMembershipItem(m.membershipId);
+            completedLabels.push(label);
+          } else if (mRes?.sessionId?.startsWith('cs_demo_')) {
+            await api.post('/api/payments/demo-confirm', {
+              session_id: mRes.sessionId,
+              type: 'membership',
+              entity_id: m.membershipId,
+            });
+            removeMembershipItem(m.membershipId);
+            completedLabels.push(label);
+          } else if (mRes?.clientSecret) {
+            setPendingCheckoutQueue(remainingQueue);
+            setPendingCompletedLabels(completedLabels);
+            closeDrawer();
+            setEmbeddedStripe({
+              kind: 'membership',
+              membershipId: m.membershipId,
+              clientSecret: mRes.clientSecret,
+              sessionId: mRes.sessionId,
+              title: `Adhésion ${m.groupName}`,
+              subtitle: 'Paiement sécurisé par carte',
+              label,
+            });
+            return;
+          } else if (mRes?.checkoutUrl) {
+            window.location.href = mRes.checkoutUrl;
+            return;
+          } else {
+            removeMembershipItem(m.membershipId);
+            completedLabels.push(label);
+          }
+        }
+      }
+
+      setPendingCheckoutQueue([]);
+      setPendingCompletedLabels([]);
+      if (completedLabels.length > 0) {
+        setCheckoutSuccess(
+          `Paiement validé avec succès (${completedLabels.join(' + ')}). Retrouvez vos suivis dans votre Espace Membre.`
+        );
+      }
+      openDrawer();
+    } catch (err) {
+      setPendingCheckoutQueue([]);
+      setPendingCompletedLabels([]);
+      if (err.status === 401) {
+        setCheckoutError('Session expirée. Reconnectez-vous pour finaliser le paiement.');
+      } else {
+        setCheckoutError(err.message || 'Erreur lors de la validation du paiement.');
+      }
+      openDrawer();
+    } finally {
+      setCheckingOut(false);
+    }
+  };
+
   const handleCheckoutAll = async () => {
     if (items.length === 0) return;
 
@@ -198,100 +310,25 @@ export default function Layout({ children }) {
       return;
     }
 
-    setCheckingOut(true);
     setCheckoutError('');
     setCheckoutSuccess('');
 
-    const completedLabels = [];
-
-    try {
-      // 1. Process shop items if present
-      if (shopItems.length > 0) {
-        const shopRes = await api.post('/api/shop/checkout', {
-          items: shopItems.map((i) => ({
-            variant_id: i.variantId,
-            quantity: i.quantity,
-          })),
-          promo_code: shopPromoApplied?.code || undefined,
-        });
-
-        if (shopRes?.sessionId?.startsWith('cs_demo_')) {
-          await api.post('/api/payments/demo-confirm', {
-            session_id: shopRes.sessionId,
-            type: 'order',
-            entity_id: shopRes.order?.id,
-          });
-          clearShopItems();
-          completedLabels.push(`Commande boutique #${shopRes.order?.id || 'AMP'}`);
-        } else if (shopRes?.clientSecret) {
-          clearShopItems();
-          closeDrawer();
-          setEmbeddedStripe({
-            clientSecret: shopRes.clientSecret,
-            sessionId: shopRes.sessionId,
-            title: `Boutique AMP - Commande #${shopRes.order?.id || ''}`,
-            subtitle: 'Paiement sécurisé par carte',
-            label: `Commande boutique #${shopRes.order?.id || 'AMP'}`,
-          });
-          return;
-        } else if (shopRes?.checkoutUrl) {
-          clearShopItems();
-          window.location.href = shopRes.checkoutUrl;
-          return;
-        } else {
-          clearShopItems();
-          completedLabels.push(`Commande boutique #${shopRes?.order?.id || 'AMP'}`);
-        }
-      }
-
-      // 2. Process membership items if present
-      for (const m of membershipItems) {
-        const mRes = await api.post(`/api/memberships/${m.membershipId}/checkout`);
-
-        if (mRes?.mode === 'free' || mRes?.activated) {
-          removeMembershipItem(m.membershipId);
-          completedLabels.push(`Adhésion ${m.groupName}`);
-        } else if (mRes?.sessionId?.startsWith('cs_demo_')) {
-          await api.post('/api/payments/demo-confirm', {
-            session_id: mRes.sessionId,
-            type: 'membership',
-            entity_id: m.membershipId,
-          });
-          removeMembershipItem(m.membershipId);
-          completedLabels.push(`Adhésion ${m.groupName}`);
-        } else if (mRes?.clientSecret) {
-          removeMembershipItem(m.membershipId);
-          closeDrawer();
-          setEmbeddedStripe({
-            clientSecret: mRes.clientSecret,
-            sessionId: mRes.sessionId,
-            title: `Adhésion ${m.groupName}`,
-            subtitle: 'Paiement sécurisé par carte',
-            label: `Adhésion ${m.groupName}`,
-          });
-          return;
-        } else if (mRes?.checkoutUrl) {
-          removeMembershipItem(m.membershipId);
-          window.location.href = mRes.checkoutUrl;
-          return;
-        } else {
-          removeMembershipItem(m.membershipId);
-          completedLabels.push(`Adhésion ${m.groupName}`);
-        }
-      }
-
-      setCheckoutSuccess(
-        `Paiement validé avec succès (${completedLabels.join(' + ')}). Retrouvez vos suivis dans votre Espace Membre.`
-      );
-    } catch (err) {
-      if (err.status === 401) {
-        setCheckoutError('Session expirée. Reconnectez-vous pour finaliser le paiement.');
-      } else {
-        setCheckoutError(err.message || 'Erreur lors de la validation du paiement.');
-      }
-    } finally {
-      setCheckingOut(false);
+    const queue = [];
+    if (shopItems.length > 0) {
+      queue.push({
+        kind: 'shop',
+        items: [...shopItems],
+        promoCode: shopPromoApplied?.code || null,
+      });
     }
+    for (const m of membershipItems) {
+      queue.push({
+        kind: 'membership',
+        membership: m,
+      });
+    }
+
+    await processCheckoutQueue(queue, []);
   };
 
   return (
@@ -559,6 +596,24 @@ export default function Layout({ children }) {
                             <div className="text-muted-light mt-1" style={{ fontSize: '0.82rem' }}>
                               Pratiquant : {m.participantName || 'Adhérent AMP'}
                             </div>
+                            {Number(m.holdAmountCents) > Number(m.finalPriceCents) && (
+                              <div
+                                className="mt-2"
+                                style={{
+                                  fontSize: '0.78rem',
+                                  padding: '6px 8px',
+                                  borderRadius: 6,
+                                  backgroundColor: 'rgba(217, 119, 6, 0.1)',
+                                  color: '#92400E',
+                                  lineHeight: 1.4,
+                                }}
+                              >
+                                Empreinte bancaire Stripe :{' '}
+                                <strong>{formatEur(m.holdAmountCents)}</strong> autorisés
+                                temporairement avant prélèvement réduit de{' '}
+                                <strong>{formatEur(m.finalPriceCents)}</strong> après vérification.
+                              </div>
+                            )}
                             <div className="flex-between mt-2">
                               {m.promoCode ? (
                                 <span className="badge badge-accent-light font-mono">
@@ -1246,14 +1301,35 @@ export default function Layout({ children }) {
         sessionId={embeddedStripe?.sessionId}
         title={embeddedStripe?.title}
         subtitle={embeddedStripe?.subtitle}
-        onClose={() => setEmbeddedStripe(null)}
-        onCompleted={() => {
-          const label = embeddedStripe?.label || 'Paiement';
+        onClose={() => {
           setEmbeddedStripe(null);
-          setCheckoutSuccess(
-            `Paiement validé avec succès (${label}). Retrouvez vos suivis dans votre Espace Membre.`
-          );
+          setPendingCheckoutQueue([]);
+          setPendingCompletedLabels([]);
           openDrawer();
+        }}
+        onCompleted={async () => {
+          const current = embeddedStripe;
+          const nextLabels = [...pendingCompletedLabels, current?.label || 'Paiement'];
+          const nextQueue = [...pendingCheckoutQueue];
+
+          if (current?.kind === 'shop') {
+            clearShopItems();
+          } else if (current?.kind === 'membership' && current?.membershipId) {
+            removeMembershipItem(current.membershipId);
+          }
+
+          setEmbeddedStripe(null);
+
+          if (nextQueue.length > 0) {
+            await processCheckoutQueue(nextQueue, nextLabels);
+          } else {
+            setPendingCheckoutQueue([]);
+            setPendingCompletedLabels([]);
+            setCheckoutSuccess(
+              `Paiement validé avec succès (${nextLabels.join(' + ')}). Retrouvez vos suivis dans votre Espace Membre.`
+            );
+            openDrawer();
+          }
         }}
       />
     </div>

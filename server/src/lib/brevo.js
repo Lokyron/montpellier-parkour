@@ -42,15 +42,42 @@ function parseSender(rawFrom) {
  * Send a transactional email via Brevo HTTP API v3 (BREVO_API_KEY),
  * falling back to Nodemailer SMTP if configured, or recording a dry-run log.
  */
-export async function sendTransactionalEmail({ to, subject, html, text, templateCode = 'generic' }) {
+export async function sendTransactionalEmail({
+  to,
+  subject,
+  html,
+  text,
+  templateCode = 'generic',
+  attachments = [],
+}) {
   const { brevoApiKey, smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getConfig();
 
   if (!to) {
     return { status: 'skipped', reason: 'missing_recipient' };
   }
 
+  const normalizedAttachments = Array.isArray(attachments)
+    ? attachments.filter((a) => a && a.filename && a.content)
+    : [];
+
   if (brevoApiKey) {
     try {
+      const payload = {
+        sender: parseSender(smtpFrom),
+        to: [{ email: to }],
+        subject,
+        htmlContent: html || `<p>${escapeHtml(subject)}</p>`,
+        textContent: text || subject,
+      };
+      if (normalizedAttachments.length > 0) {
+        payload.attachment = normalizedAttachments.map((a) => ({
+          name: a.filename,
+          content: Buffer.isBuffer(a.content)
+            ? a.content.toString('base64')
+            : Buffer.from(a.content).toString('base64'),
+        }));
+      }
+
       const response = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: {
@@ -58,13 +85,7 @@ export async function sendTransactionalEmail({ to, subject, html, text, template
           'content-type': 'application/json',
           accept: 'application/json',
         },
-        body: JSON.stringify({
-          sender: parseSender(smtpFrom),
-          to: [{ email: to }],
-          subject,
-          htmlContent: html || `<p>${escapeHtml(subject)}</p>`,
-          textContent: text || subject,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (!response.ok) {
@@ -119,6 +140,15 @@ export async function sendTransactionalEmail({ to, subject, html, text, template
       subject,
       text: text || subject,
       html: html || `<p>${subject}</p>`,
+      ...(normalizedAttachments.length > 0
+        ? {
+            attachments: normalizedAttachments.map((a) => ({
+              filename: a.filename,
+              content: a.content,
+              contentType: a.contentType || 'application/pdf',
+            })),
+          }
+        : {}),
     });
 
     const logId = logEmail({

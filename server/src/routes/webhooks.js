@@ -96,6 +96,17 @@ webhooksRouter.post(
       return res.json({ received: true, failed: pi.id || null });
     }
 
+    if (event.type === 'payment_intent.canceled') {
+      const pi = event.data?.object || {};
+      const db = getDb();
+      if (pi.id) {
+        db.prepare(
+          "UPDATE memberships SET capture_status = 'expired' WHERE stripe_payment_intent_id = ? AND capture_status = 'authorized'"
+        ).run(pi.id);
+      }
+      return res.json({ received: true, canceled: pi.id || null });
+    }
+
     if (event.type === 'charge.refunded') {
       const charge = event.data?.object || {};
       const db = getDb();

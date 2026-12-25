@@ -175,6 +175,10 @@ const TABLE_COLUMN_MIGRATIONS = {
       sql: 'ALTER TABLE memberships ADD COLUMN tshirt_size TEXT',
     },
     {
+      name: 'confirmation_card_sent_at',
+      sql: 'ALTER TABLE memberships ADD COLUMN confirmation_card_sent_at TEXT',
+    },
+    {
       name: 'selected_options_json',
       sql: 'ALTER TABLE memberships ADD COLUMN selected_options_json TEXT',
     },

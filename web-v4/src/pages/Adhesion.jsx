@@ -35,9 +35,21 @@ const HEALTH_QUESTIONS = [
   'Avez-vous besoin d’un avis médical complémentaire avant de pratiquer les sauts et réceptions du Parkour ?',
 ];
 
+const SLUG_ALIASES = {
+  '15-plus-debutant': '15-debutant',
+  '15-plus-avance': '15-avance',
+};
+
+function normalizeGroupSlug(slug) {
+  return SLUG_ALIASES[slug] || slug;
+}
+
 function computeAgeFromBirthDate(birthDateStr) {
   if (!birthDateStr) return null;
-  const dob = new Date(birthDateStr);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(birthDateStr).trim());
+  const dob = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(birthDateStr);
   if (Number.isNaN(dob.getTime())) return null;
   const today = new Date();
   let age = today.getFullYear() - dob.getFullYear();
@@ -57,7 +69,9 @@ export default function Adhesion() {
 
   const explicitGroupParam = searchParams.get('group');
   const hasExplicitGroup = Boolean(explicitGroupParam);
-  const initialGroupParam = explicitGroupParam || COURSE_GROUPS[0].id;
+  const initialGroupParam = explicitGroupParam
+    ? normalizeGroupSlug(explicitGroupParam)
+    : normalizeGroupSlug(COURSE_GROUPS[0].id);
   const initialCategory = initialGroupParam.startsWith('10-14') ? 'enfant' : 'adulte';
 
   const [ageTrack, setAgeTrack] = useState(initialCategory); // 'enfant' (10-14) | 'adulte' (+15)
@@ -67,11 +81,6 @@ export default function Adhesion() {
   const [participantFirstName, setParticipantFirstName] = useState('');
   const [participantLastName, setParticipantLastName] = useState('');
   const [birthDate, setBirthDate] = useState('');
-  const [accountEmail, setAccountEmail] = useState('');
-  const [accountPassword, setAccountPassword] = useState('');
-  const [accountPasswordConfirm, setAccountPasswordConfirm] = useState('');
-  const [guardianFirstName, setGuardianFirstName] = useState('');
-  const [guardianLastName, setGuardianLastName] = useState('');
 
   // Mandatory Account Gate (Theme 4 rule)
   const [gateFirstName, setGateFirstName] = useState('');
@@ -86,6 +95,7 @@ export default function Adhesion() {
   const [gateLoading, setGateLoading] = useState(false);
 
   // Promo / Pass'Sport
+  const [passSportCode, setPassSportCode] = useState('');
   const [promoCode, setPromoCode] = useState('');
   const [promoResult, setPromoResult] = useState(null);
   const [promoError, setPromoError] = useState('');
@@ -93,6 +103,7 @@ export default function Adhesion() {
 
   // Required & optional adhesion fields
   const [droitImageChoice, setDroitImageChoice] = useState('accept'); // 'accept' | 'refuse'
+  const [rgpdAccepted, setRgpdAccepted] = useState(false);
   const [healthAnswers, setHealthAnswers] = useState(() =>
     HEALTH_QUESTIONS.map(() => 'non')
   );
@@ -101,9 +112,12 @@ export default function Adhesion() {
     rc: null,
     photo: null,
     medical: null,
+    pass_sport: null,
   });
+  const [fileError, setFileError] = useState('');
 
   const [dbGroups, setDbGroups] = useState([]);
+  const [stripePassFees, setStripePassFees] = useState(false);
   const [activeCampaign, setActiveCampaign] = useState(null);
   const [minors, setMinors] = useState([]);
   const [beneficiaryKey, setBeneficiaryKey] = useState('self'); // 'self' | 'minor:<id>' | 'new_minor'
@@ -137,6 +151,9 @@ export default function Adhesion() {
         }
         if (Array.isArray(res?.settings?.calculator_config?.options)) {
           setCalculatorOptions(res.settings.calculator_config.options);
+        }
+        if (res?.settings?.stripe_pass_fees !== undefined) {
+          setStripePassFees(Boolean(res.settings.stripe_pass_fees));
         }
         if (res?.active_campaign) {
           setActiveCampaign(res.active_campaign);
@@ -226,6 +243,48 @@ export default function Adhesion() {
     return participantAge <= 14 ? 'enfant' : 'adulte';
   }, [participantAge]);
 
+  const mergedGroups = useMemo(() => {
+    if (dbGroups.length === 0) {
+      return COURSE_GROUPS.map((g) => {
+        const normalizedId = normalizeGroupSlug(g.id);
+        return {
+          ...g,
+          id: normalizedId,
+          slug: normalizedId,
+          dbId: null,
+          priceCents: (Number(g.priceEur) || 0) * 100,
+        };
+      });
+    }
+
+    return dbGroups.map((dbG) => {
+      const fallback = COURSE_GROUPS.find(
+        (c) =>
+          normalizeGroupSlug(c.id) === dbG.slug ||
+          (c.ageCategory === dbG.age_category &&
+            c.level.toLowerCase() === String(dbG.level || '').toLowerCase())
+      );
+      const sessions =
+        Array.isArray(dbG.schedule) && dbG.schedule.length > 0
+          ? dbG.schedule
+          : fallback?.sessions || [];
+      const priceCents = Number(dbG.annual_price_cents) || 0;
+      return {
+        id: dbG.slug || String(dbG.id),
+        dbId: dbG.id,
+        slug: dbG.slug || String(dbG.id),
+        ageCategory: dbG.age_category || fallback?.ageCategory || '+15 ans',
+        level: dbG.level || fallback?.level || '',
+        title: dbG.name || fallback?.title || `${dbG.age_category} - ${dbG.level}`,
+        priceEur: Number((priceCents / 100).toFixed(2)),
+        priceCents,
+        summary: dbG.description || fallback?.summary || '',
+        sessions,
+        image: fallback?.image || '/assets/official/activite-cours.webp',
+      };
+    });
+  }, [dbGroups]);
+
   // Auto-select compatible category & group as soon as birthDate gives a valid age (>= 10)
   useEffect(() => {
     if (participantAge === null || participantAge < 10) return;
@@ -233,13 +292,13 @@ export default function Adhesion() {
     if (ageTrack !== targetTrack) {
       setAgeTrack(targetTrack);
       setPromoResult(null);
-      const firstForTrack = COURSE_GROUPS.find((g) =>
-        targetTrack === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory === '+15 ans'
+      const firstForTrack = mergedGroups.find((g) =>
+        targetTrack === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory !== '10-14 ans'
       );
       if (firstForTrack) setSelectedGroupId(firstForTrack.id);
     }
     setAgeLockWarning('');
-  }, [participantAge, ageTrack]);
+  }, [participantAge, ageTrack, mergedGroups]);
 
   // Sync majority automatically if birthDate is filled on adult track
   useEffect(() => {
@@ -251,13 +310,37 @@ export default function Adhesion() {
   }, [ageTrack, birthDate]);
 
   const availableGroups = useMemo(() => {
-    return COURSE_GROUPS.filter((g) =>
-      ageTrack === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory === '+15 ans'
+    return mergedGroups.filter((g) =>
+      ageTrack === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory !== '10-14 ans'
     );
-  }, [ageTrack]);
+  }, [mergedGroups, ageTrack]);
 
   const selectedGroup =
-    availableGroups.find((g) => g.id === selectedGroupId) || availableGroups[0];
+    availableGroups.find(
+      (g) => g.id === selectedGroupId || String(g.dbId) === String(selectedGroupId)
+    ) ||
+    availableGroups[0] ||
+    mergedGroups[0];
+
+  const enfantPriceLabel = useMemo(() => {
+    const prices = mergedGroups
+      .filter((g) => g.ageCategory === '10-14 ans')
+      .map((g) => g.priceEur);
+    if (prices.length === 0) return '180 € / an';
+    const min = Math.min(...prices);
+    const max = Math.max(...prices);
+    return min === max ? `${min} € / an` : `${min} € à ${max} € / an`;
+  }, [mergedGroups]);
+
+  const adultePriceLabel = useMemo(() => {
+    const prices = mergedGroups
+      .filter((g) => g.ageCategory !== '10-14 ans')
+      .map((g) => g.priceEur);
+    if (prices.length === 0) return '160 € à 180 € / an';
+    const min = Math.min(...prices);
+    const max = Math.max(...prices);
+    return min === max ? `${min} € / an` : `${min} € à ${max} € / an`;
+  }, [mergedGroups]);
 
   const isEnfantLocked =
     requiredTrackForAge === 'adulte' || requiredTrackForAge === 'too_young';
@@ -285,8 +368,8 @@ export default function Adhesion() {
     setAgeLockWarning('');
     setAgeTrack(track);
     setPromoResult(null);
-    const firstForTrack = COURSE_GROUPS.find((g) =>
-      track === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory === '+15 ans'
+    const firstForTrack = mergedGroups.find((g) =>
+      track === 'enfant' ? g.ageCategory === '10-14 ans' : g.ageCategory !== '10-14 ans'
     );
     if (firstForTrack) setSelectedGroupId(firstForTrack.id);
   };
@@ -298,14 +381,29 @@ export default function Adhesion() {
       prev.includes(optId) ? prev.filter((id) => id !== optId) : [...prev, optId]
     );
   };
-  const groupPrice = selectedGroup.priceEur;
+  const groupPrice = selectedGroup?.priceEur ?? 0;
   const optionsPrice = chosenOptions.reduce((sum, o) => sum + (Number(o.price_cents) || 0) / 100, 0);
   const basePrice = groupPrice + optionsPrice;
   const discountEur = promoResult?.discountEur ?? 0;
-  const finalPrice = Math.max(0, basePrice - discountEur);
+  const netPriceCents = Math.max(0, Math.round(basePrice * 100) - Math.round(discountEur * 100));
+  const stripeFeeCents = promoResult
+    ? promoResult.stripeFeeCents ?? 0
+    : stripePassFees && netPriceCents > 0
+    ? Math.round(netPriceCents * 0.015) + 25
+    : 0;
+  const stripeFeeEur = Number((stripeFeeCents / 100).toFixed(2));
+  const finalPrice = Number(((netPriceCents + stripeFeeCents) / 100).toFixed(2));
   const hasHealthYes = healthAnswers.some((ans) => ans === 'oui');
 
+  const MAX_FILE_BYTES = 10 * 1024 * 1024;
   const handleFileChange = (key, fileObj) => {
+    if (fileObj && fileObj.size > MAX_FILE_BYTES) {
+      setFileError(
+        `Le fichier « ${fileObj.name} » dépasse la taille maximale autorisée de 10 Mo.`
+      );
+      return;
+    }
+    setFileError('');
     setFiles((prev) => ({ ...prev, [key]: fileObj || null }));
   };
 
@@ -338,33 +436,62 @@ export default function Adhesion() {
     URL.revokeObjectURL(url);
   };
 
-  const handleValidatePromo = async () => {
-    const code = promoCode.trim().toUpperCase();
-    if (!code) return;
-    setValidatingPromo(true);
-    setPromoError('');
-    setPromoResult(null);
+  const validateCodes = async (nextPassSport, nextPromo, { silent = false } = {}) => {
+    const cleanedPassSport = String(nextPassSport ?? passSportCode).trim().toUpperCase();
+    const cleanedPromo = String(nextPromo ?? promoCode).trim().toUpperCase();
+    if (!cleanedPassSport && !cleanedPromo) {
+      setPromoResult(null);
+      setPromoError('');
+      return;
+    }
+    if (!silent) {
+      setValidatingPromo(true);
+      setPromoError('');
+    }
 
     try {
       const res = await api.post('/api/promos/validate', {
-        code,
+        pass_sport_code: cleanedPassSport || undefined,
+        promo_code: cleanedPromo || undefined,
+        group_id: selectedGroup?.dbId || undefined,
+        context: 'membership',
         base_price_cents: Math.round(basePrice * 100),
       });
       const discountCents = res.discount_cents ?? 0;
-      const applied = res.applied_promos?.[0] || res.applied_codes?.[0];
+      const appliedPromos = res.applied_promos || [];
+      const aidPromo = appliedPromos.find(
+        (p) => p.kind === 'pass_sport' || p.kind === 'coup_de_pouce'
+      );
+      const regularPromo = appliedPromos.find((p) => p.kind === 'promo');
       setPromoResult({
-        code,
-        kind: applied?.kind || 'promo',
-        label: res.label || code,
-        discountEur:
-          res.discountEur ?? res.discount_eur ?? Number((discountCents / 100).toFixed(2)),
+        codes: appliedPromos.map((p) => p.code),
+        appliedPromos,
+        passSportCode: aidPromo?.code || (cleanedPassSport || null),
+        promoCode: regularPromo?.code || (cleanedPromo || null),
+        discountEur: Number((discountCents / 100).toFixed(2)),
+        discountCents,
+        stripeFeeCents: res.stripe_fee_cents ?? 0,
+        finalPriceCents: res.final_price_cents ?? Math.round(basePrice * 100),
       });
+      setPromoError('');
     } catch (err) {
+      setPromoResult(null);
       setPromoError(err.message || 'Code invalide ou expiré.');
     } finally {
-      setValidatingPromo(false);
+      if (!silent) setValidatingPromo(false);
     }
   };
+
+  const handleValidatePromo = () => validateCodes(passSportCode, promoCode);
+
+  useEffect(() => {
+    if (!promoResult) return;
+    const activePass = promoResult.passSportCode || '';
+    const activePromo = promoResult.promoCode || '';
+    if (!activePass && !activePromo) return;
+    validateCodes(activePass, activePromo, { silent: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [basePrice, selectedGroup?.dbId]);
 
   const handleGateRegister = async (e) => {
     e.preventDefault();
@@ -398,25 +525,6 @@ export default function Adhesion() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitError('');
-
-    if (!isAuthenticated) {
-      if (!accountEmail.trim() || accountPassword.length < 8) {
-        setSubmitError(
-          'Veuillez renseigner votre e-mail et un mot de passe (8 caractères min.) pour créer votre accès membre en même temps que votre adhésion.'
-        );
-        return;
-      }
-      if (accountPassword !== accountPasswordConfirm) {
-        setSubmitError('Les deux mots de passe ne correspondent pas.');
-        return;
-      }
-      if (isMinorParticipant && (!guardianFirstName.trim() || !guardianLastName.trim())) {
-        setSubmitError(
-          'Pour un pratiquant mineur, veuillez renseigner le prénom et le nom du parent / tuteur légal.'
-        );
-        return;
-      }
-    }
 
     if (participantAge !== null && participantAge < 10) {
       const msg =
@@ -457,34 +565,18 @@ export default function Adhesion() {
       );
       return;
     }
+    if (!rgpdAccepted) {
+      setSubmitError(
+        'Veuillez accepter le règlement intérieur et la politique de confidentialité (RGPD) avant de valider votre dossier.'
+      );
+      return;
+    }
 
     setSubmitting(true);
 
     try {
-      if (!isAuthenticated) {
-        await register({
-          email: accountEmail.trim(),
-          password: accountPassword,
-          first_name: isMinorParticipant
-            ? guardianFirstName.trim()
-            : participantFirstName.trim(),
-          last_name: isMinorParticipant
-            ? guardianLastName.trim()
-            : participantLastName.trim(),
-        });
-      }
-
-      const matchedDbGroup =
-        dbGroups.find((g) => g.slug === selectedGroup.id) ||
-        dbGroups.find(
-          (g) =>
-            g.age_category === selectedGroup.ageCategory &&
-            g.level.toLowerCase() === selectedGroup.level.toLowerCase()
-        ) ||
-        dbGroups[0];
-
       let minorId = selectedMinorId || null;
-      if (!minorId && isMinorParticipant) {
+      if (!minorId && isMinorParticipant && beneficiaryKey !== 'self') {
         const minorRes = await api.post('/api/minors', {
           first_name: participantFirstName.trim(),
           last_name: participantLastName.trim(),
@@ -498,25 +590,30 @@ export default function Adhesion() {
         minorId = minorRes?.minor?.id ?? null;
       }
 
-      const appliedCode = promoResult?.code;
-      const isPassSport =
-        promoResult?.kind === 'pass_sport' || promoResult?.kind === 'coup_de_pouce';
+      const appliedPromoCode = promoResult?.promoCode || null;
+      const appliedPassSportCode = promoResult?.passSportCode || null;
+      const appliedCodesLabel = promoResult?.codes?.length
+        ? promoResult.codes.join(' + ')
+        : appliedPassSportCode || appliedPromoCode || null;
 
       const res = await api.post('/api/memberships/apply', {
-        group_id: matchedDbGroup ? matchedDbGroup.id : selectedGroup.id,
+        group_id: selectedGroup?.dbId ?? selectedGroup?.id,
         minor_id: minorId,
+        is_adult_practitioner: isAdult18Plus,
         birth_date: birthDate || undefined,
         gender: gender || undefined,
         parent_relationship:
-          isMinorParticipant && parentRelationship ? parentRelationship : undefined,
+          isMinorParticipant && beneficiaryKey !== 'self' && parentRelationship
+            ? parentRelationship
+            : undefined,
         emergency_contact_name: emergencyContactName.trim() || undefined,
         emergency_contact_phone: emergencyContactPhone.trim() || undefined,
         emergency_contact_relationship:
-          isMinorParticipant && emergencyContactRelationship
+          isMinorParticipant && beneficiaryKey !== 'self' && emergencyContactRelationship
             ? emergencyContactRelationship
             : undefined,
-        promo_code: appliedCode && !isPassSport ? appliedCode : undefined,
-        pass_sport_code: appliedCode && isPassSport ? appliedCode : undefined,
+        promo_code: appliedPromoCode || undefined,
+        pass_sport_code: appliedPassSportCode || undefined,
         droit_image_consent: droitImageChoice === 'accept',
         health_questionnaire_answers: healthAnswers,
         selected_option_ids: selectedOptionIds,
@@ -540,6 +637,13 @@ export default function Adhesion() {
             label: 'Certificat médical (apte au parkour)',
           });
         }
+        if (files.pass_sport) {
+          docsToUpload.push({
+            type: 'pass_sport',
+            file: files.pass_sport,
+            label: 'Justificatif Pass’Sport / Coup de Pouce',
+          });
+        }
 
         for (const item of docsToUpload) {
           const formData = new FormData();
@@ -556,6 +660,10 @@ export default function Adhesion() {
           res?.pricing?.final_price_cents ??
           res?.membership?.final_price_cents ??
           Math.round(finalPrice * 100);
+        const holdCents =
+          discountEur > 0
+            ? Math.round(basePrice * 100) + stripeFeeCents
+            : finalCents;
         const participantFullName =
           `${participantFirstName} ${participantLastName}`.trim() ||
           `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''}`.trim() ||
@@ -566,7 +674,8 @@ export default function Adhesion() {
           groupName: selectedGroup.title,
           participantName: participantFullName,
           finalPriceCents: finalCents,
-          promoCode: appliedCode || null,
+          holdAmountCents: holdCents,
+          promoCode: appliedCodesLabel,
         });
       }
 
@@ -927,7 +1036,7 @@ export default function Adhesion() {
                         Groupe Enfant (10-14 ans)
                       </div>
                       <div style={{ fontSize: '0.84rem', opacity: 0.8 }}>
-                        Collégiens et jeunes pratiquants - 180 € / an
+                        Collégiens et jeunes pratiquants - {enfantPriceLabel}
                       </div>
                     </button>
 
@@ -958,7 +1067,7 @@ export default function Adhesion() {
                         Groupe Adulte (+15 ans)
                       </div>
                       <div style={{ fontSize: '0.84rem', opacity: 0.8 }}>
-                        Lycéens (15-17 ans) &amp; Majeurs (+18 ans) - 160 € à 180 € / an
+                        Lycéens (15-17 ans) &amp; Majeurs (+18 ans) - {adultePriceLabel}
                       </div>
                     </button>
                   </div>
@@ -1027,11 +1136,18 @@ export default function Adhesion() {
                             <strong className="font-mono text-accent-light">{g.priceEur} €</strong>
                           </div>
                           <div className="font-display mt-1" style={{ fontSize: '1.05rem' }}>
-                            Niveau {g.level}
+                            {g.level ? `Niveau ${g.level}` : g.title}
                           </div>
-                          <div style={{ fontSize: '0.8rem', opacity: 0.8, marginTop: 4 }}>
-                            {g.sessions.map((s) => `${s.day} ${s.time.split(' ')[0]}`).join(' • ')}
-                          </div>
+                          {g.summary && (
+                            <div style={{ fontSize: '0.78rem', opacity: 0.78, marginTop: 4 }}>
+                              {g.summary}
+                            </div>
+                          )}
+                          {g.sessions?.length > 0 && (
+                            <div style={{ fontSize: '0.8rem', opacity: 0.8, marginTop: 4 }}>
+                              {g.sessions.map((s) => `${s.day} ${String(s.time || '').split(' ')[0]}`).join(' • ')}
+                            </div>
+                          )}
                         </button>
                       );
                     })}
@@ -1138,29 +1254,16 @@ export default function Adhesion() {
                     <div className="field-label" style={{ marginBottom: 0 }}>
                       Contacts d&apos;urgence
                     </div>
-                    {isMinorParticipant && (
+                    {isMinorParticipant && beneficiaryKey !== 'self' && (
                       <>
                         <div className="alert alert-info" style={{ margin: 0, fontSize: '0.84rem' }}>
                           <div>
-                            <strong>1er contact d&apos;urgence :</strong>{' '}
-                            {isAuthenticated ? (
-                              <>
-                                titulaire du compte (
-                                <strong>
-                                  {user?.firstName || user?.first_name || ''}{' '}
-                                  {user?.lastName || user?.last_name || ''}
-                                </strong>
-                                {user?.phone ? ` - ${user.phone}` : ''}).
-                              </>
-                            ) : (
-                              <>
-                                parent / tuteur légal (
-                                <strong>
-                                  {guardianFirstName || 'Prénom'} {guardianLastName || 'Nom'}
-                                </strong>
-                                ).
-                              </>
-                            )}
+                            <strong>1er contact d&apos;urgence :</strong> titulaire du compte (
+                            <strong>
+                              {user?.firstName || user?.first_name || ''}{' '}
+                              {user?.lastName || user?.last_name || ''}
+                            </strong>
+                            {user?.phone ? ` - ${user.phone}` : ''}).
                           </div>
                         </div>
                         <label className="field">
@@ -1185,7 +1288,7 @@ export default function Adhesion() {
                     <div className="grid grid-2" style={{ gap: 12 }}>
                       <label className="field">
                         <span className="field-label">
-                          {isMinorParticipant
+                          {isMinorParticipant && beneficiaryKey !== 'self'
                             ? "2e contact d'urgence - Nom"
                             : "Contact d'urgence - Nom"}
                         </span>
@@ -1198,7 +1301,7 @@ export default function Adhesion() {
                       </label>
                       <label className="field">
                         <span className="field-label">
-                          {isMinorParticipant
+                          {isMinorParticipant && beneficiaryKey !== 'self'
                             ? "2e contact d'urgence - Téléphone"
                             : "Contact d'urgence - Téléphone"}
                         </span>
@@ -1211,7 +1314,7 @@ export default function Adhesion() {
                         />
                       </label>
                     </div>
-                    {isMinorParticipant && (
+                    {isMinorParticipant && beneficiaryKey !== 'self' && (
                       <label className="field">
                         <span className="field-label">Lien du 2e contact avec l&apos;enfant</span>
                         <select
@@ -1229,80 +1332,6 @@ export default function Adhesion() {
                       </label>
                     )}
                   </div>
-
-                  {!isAuthenticated && (
-                    <div
-                      className="card card-light mt-2"
-                      style={{ padding: 14, display: 'grid', gap: 12 }}
-                    >
-                      <div className="field-label" style={{ marginBottom: 0 }}>
-                        Coordonnées pour votre futur Espace Membre
-                      </div>
-                      {isMinorParticipant && (
-                        <div className="grid grid-2" style={{ gap: 12 }}>
-                          <label className="field">
-                            <span className="field-label">Prénom du parent / tuteur</span>
-                            <input
-                              className="input"
-                              required
-                              value={guardianFirstName}
-                              onChange={(e) => setGuardianFirstName(e.target.value)}
-                              placeholder="Prénom du responsable légal"
-                            />
-                          </label>
-                          <label className="field">
-                            <span className="field-label">Nom du parent / tuteur</span>
-                            <input
-                              className="input"
-                              required
-                              value={guardianLastName}
-                              onChange={(e) => setGuardianLastName(e.target.value)}
-                              placeholder="Nom du responsable légal"
-                            />
-                          </label>
-                        </div>
-                      )}
-                      <div className="grid grid-2" style={{ gap: 12 }}>
-                        <label className="field">
-                          <span className="field-label">Adresse e-mail</span>
-                          <input
-                            type="email"
-                            className="input"
-                            required
-                            value={accountEmail}
-                            onChange={(e) => setAccountEmail(e.target.value)}
-                            placeholder="vous@exemple.fr"
-                          />
-                        </label>
-                        <label className="field">
-                          <span className="field-label">Mot de passe (8 car. min.)</span>
-                          <input
-                            type="password"
-                            className="input"
-                            required
-                            minLength={8}
-                            autoComplete="new-password"
-                            value={accountPassword}
-                            onChange={(e) => setAccountPassword(e.target.value)}
-                            placeholder="Créer un mot de passe"
-                          />
-                        </label>
-                      </div>
-                      <label className="field">
-                        <span className="field-label">Confirmer le mot de passe</span>
-                        <input
-                          type="password"
-                          className="input"
-                          required
-                          minLength={8}
-                          autoComplete="new-password"
-                          value={accountPasswordConfirm}
-                          onChange={(e) => setAccountPasswordConfirm(e.target.value)}
-                          placeholder="Confirmer le mot de passe"
-                        />
-                      </label>
-                    </div>
-                  )}
                 </div>
 
                 {/* Step 3: Droit à l'image */}
@@ -1451,6 +1480,16 @@ export default function Adhesion() {
                 <div>
                   <div className="eyebrow eyebrow--light">Étape 5</div>
                   <h2 className="display-md mt-1">Pièces justificatives à déposer</h2>
+                  <p className="text-muted-light mt-1" style={{ fontSize: '0.82rem' }}>
+                    Formats acceptés : PDF, JPG, PNG ou WEBP (10 Mo max. par fichier).
+                  </p>
+
+                  {fileError && (
+                    <div className="alert alert-danger mt-2">
+                      <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                      <span>{fileError}</span>
+                    </div>
+                  )}
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}>
                     {/* 1. Règlement intérieur */}
@@ -1464,7 +1503,16 @@ export default function Adhesion() {
                       </div>
                       <p className="text-muted-light mt-1" style={{ fontSize: '0.82rem', margin: '4px 0 10px' }}>
                         Note importante : le règlement intérieur doit être paraphé sur chaque page
-                        et signé avant d’être déposé.
+                        et signé avant d’être déposé.{' '}
+                        <Link
+                          to="/documents-et-rgpd"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-accent-light"
+                          style={{ textDecoration: 'underline', fontWeight: 600 }}
+                        >
+                          Consulter et télécharger le règlement intérieur ↗
+                        </Link>
                       </p>
                       <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
                         <Upload size={14} />
@@ -1596,29 +1644,91 @@ export default function Adhesion() {
                       Coup de Pouce Jeune (Montpellier) ↗
                     </a>
                   </p>
-                  <div className="flex-row mt-2" style={{ alignItems: 'stretch' }}>
-                    <input
-                      className="input font-mono"
-                      style={{ flex: 1 }}
-                      placeholder="Ex: PASSPORT-50 ou COUPDEPOUCE"
-                      value={promoCode}
-                      onChange={(e) => setPromoCode(e.target.value)}
-                    />
+                  <div className="grid grid-2 mt-2" style={{ gap: 12 }}>
+                    <label className="field">
+                      <span className="field-label">Code aide (Pass’Sport / Coup de Pouce)</span>
+                      <input
+                        className="input font-mono"
+                        placeholder="Ex: PASSPORT-50 ou COUPDEPOUCE"
+                        value={passSportCode}
+                        onChange={(e) => setPassSportCode(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Code promo association</span>
+                      <input
+                        className="input font-mono"
+                        placeholder="Ex: FRATRIE10"
+                        value={promoCode}
+                        onChange={(e) => setPromoCode(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <div className="flex-row mt-2" style={{ gap: 10 }}>
                     <button
                       type="button"
                       onClick={handleValidatePromo}
-                      disabled={validatingPromo || !promoCode.trim()}
+                      disabled={validatingPromo || (!passSportCode.trim() && !promoCode.trim())}
                       className="btn btn-outline-light"
                     >
                       <Tag size={15} />
-                      <span>{validatingPromo ? 'Vérification...' : 'Appliquer'}</span>
+                      <span>{validatingPromo ? 'Vérification...' : 'Appliquer les codes'}</span>
                     </button>
+                    {promoResult && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPassSportCode('');
+                          setPromoCode('');
+                          setPromoResult(null);
+                          setPromoError('');
+                          setFiles((prev) => ({ ...prev, pass_sport: null }));
+                        }}
+                        className="btn btn-ghost btn-sm"
+                      >
+                        Retirer les codes
+                      </button>
+                    )}
                   </div>
+
+                  {(passSportCode.trim() ||
+                    promoResult?.appliedPromos?.some(
+                      (p) => p.kind === 'pass_sport' || p.kind === 'coup_de_pouce'
+                    )) && (
+                    <div className="card card-light mt-2" style={{ padding: 14 }}>
+                      <div className="flex-between" style={{ gap: 8 }}>
+                        <div className="flex-row">
+                          <FileText size={16} className="text-accent-light" />
+                          <strong>Justificatif Pass’Sport / Coup de Pouce (optionnel)</strong>
+                        </div>
+                        <span className="badge badge-neutral-light">PDF / Image</span>
+                      </div>
+                      <p className="text-muted-light mt-1" style={{ fontSize: '0.82rem', margin: '4px 0 10px' }}>
+                        Vous pouvez joindre dès maintenant votre attestation Pass’Sport ou Coup de
+                        Pouce pour accélérer la validation de votre dossier.
+                      </p>
+                      <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
+                        <Upload size={14} />
+                        <span>
+                          {files.pass_sport ? files.pass_sport.name : 'Choisir le justificatif'}
+                        </span>
+                        <input
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp"
+                          style={{ display: 'none' }}
+                          onChange={(e) => handleFileChange('pass_sport', e.target.files?.[0])}
+                        />
+                      </label>
+                    </div>
+                  )}
+
                   {promoResult && (
                     <div className="alert alert-success mt-2">
                       <CheckCircle2 size={16} />
                       <span>
-                        Code <strong>{promoResult.code}</strong> appliqué : -{promoResult.discountEur} €
+                        Code{promoResult.codes.length > 1 ? 's' : ''}{' '}
+                        <strong>{promoResult.codes.join(' + ')}</strong> appliqué
+                        {promoResult.codes.length > 1 ? 's' : ''} : -{promoResult.discountEur} €
                       </span>
                     </div>
                   )}
@@ -1691,6 +1801,17 @@ export default function Adhesion() {
                   </div>
                 )}
 
+                {stripePassFees && stripeFeeCents > 0 && (
+                  <div className="alert alert-info">
+                    <ShieldCheck size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
+                    <div>
+                      <strong>Frais de paiement en ligne (Stripe) :</strong> des frais de traitement
+                      de <strong>{stripeFeeEur} €</strong> s&apos;appliquent sur le règlement par
+                      carte bancaire.
+                    </div>
+                  </div>
+                )}
+
                 {discountEur > 0 && (
                   <div className="alert alert-info">
                     <ShieldCheck size={18} className="text-accent-light" style={{ flexShrink: 0 }} />
@@ -1703,6 +1824,38 @@ export default function Adhesion() {
                     </div>
                   </div>
                 )}
+
+                <label
+                  className="card card-light"
+                  style={{
+                    padding: 14,
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    required
+                    checked={rgpdAccepted}
+                    onChange={(e) => setRgpdAccepted(e.target.checked)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span style={{ fontSize: '0.86rem', lineHeight: 1.45 }}>
+                    J&apos;ai lu et j&apos;accepte le{' '}
+                    <Link
+                      to="/documents-et-rgpd"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-accent-light"
+                      style={{ textDecoration: 'underline', fontWeight: 600 }}
+                    >
+                      règlement intérieur et la politique de confidentialité (RGPD)
+                    </Link>{' '}
+                    de l&apos;Association Montpellier Parkour. *
+                  </span>
+                </label>
 
                 <button type="submit" disabled={submitting} className="btn btn-primary btn-lg">
                   {submitting
@@ -1740,61 +1893,16 @@ export default function Adhesion() {
                     </div>
                   ))}
 
-                  {/* Options paramétrables (T-shirt et autres options Admin) */}
-                  {activeOptions.length > 0 && (
-                    <div style={{ marginTop: 4 }}>
-                      <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', marginBottom: 6 }}>
-                        OPTIONS COMPLÉMENTAIRES (FACULTATIF)
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {activeOptions.map((opt) => {
-                          const checked = selectedOptionIds.includes(opt.id);
-                          const optEur = (Number(opt.price_cents) || 0) / 100;
-                          return (
-                            <div key={opt.id} className="card card-light" style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer', fontSize: '0.88rem' }}>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => toggleOption(opt.id)}
-                                  />
-                                  <strong>{opt.label}</strong>
-                                </span>
-                                <span className="font-mono text-accent-light" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                  +{optEur} €
-                                </span>
-                              </label>
-
-                              {checked && opt.has_sizes && (
-                                <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid var(--border-light)' }}>
-                                  <span className="font-mono text-muted-light" style={{ fontSize: '0.74rem', marginRight: 2 }}>
-                                    TAILLE :
-                                  </span>
-                                  {['XS', 'S', 'M', 'L', 'XL'].map((sz) => (
-                                    <button
-                                      key={sz}
-                                      type="button"
-                                      onClick={() => setTshirtSize(sz)}
-                                      className={`btn btn-sm ${tshirtSize === sz ? 'btn-dark' : 'btn-outline-light'}`}
-                                      style={{ padding: '2px 8px', fontSize: '0.75rem' }}
-                                    >
-                                      {sz}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
                   {discountEur > 0 && (
                     <div className="flex-between text-accent-light" style={{ fontSize: '0.9rem' }}>
-                      <span>Réduction ({promoResult.code})</span>
+                      <span>Réduction ({promoResult.codes.join(' + ')})</span>
                       <span className="font-mono">-{discountEur} €</span>
+                    </div>
+                  )}
+                  {stripePassFees && stripeFeeCents > 0 && (
+                    <div className="flex-between" style={{ fontSize: '0.88rem' }}>
+                      <span className="text-muted-light">Frais Stripe (carte bancaire)</span>
+                      <span className="font-mono">+{stripeFeeEur} €</span>
                     </div>
                   )}
                   <div
@@ -1811,8 +1919,8 @@ export default function Adhesion() {
 
                   {discountEur > 0 && (
                     <p className="text-muted-light" style={{ fontSize: '0.76rem', margin: 0 }}>
-                      Empreinte bancaire initiale de {basePrice} € (non débitée), validation finale
-                      sous 7 jours max.
+                      Empreinte bancaire initiale de {basePrice + stripeFeeEur} € (non débitée),
+                      validation finale sous 7 jours max.
                     </p>
                   )}
                 </div>

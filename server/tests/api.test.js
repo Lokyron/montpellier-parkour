@@ -2389,3 +2389,242 @@ test('Multi-role RBAC & encadrant emergency contact read access on members', asy
     403
   );
 });
+
+test('Adhesion fixes: required docs without droit_image/conditional medical, hold capture promo usage, payment_intent.canceled, minor <18, RGPD health purge, season filter, manual duplicate & apply email', async () => {
+  const db = getDb();
+  const admin = new TestClient();
+  await admin.login('theo.caffin@gmail.com', 'Parkour2026!');
+
+  const member = new TestClient();
+  await member.request('POST', '/api/auth/register', {
+    body: {
+      email: 'fixes.member@example.com',
+      password: 'Password123!',
+      first_name: 'Fixes',
+      last_name: 'Tester',
+    },
+  });
+  await member.login('fixes.member@example.com', 'Password123!');
+
+  // 1. Minors < 18 validation
+  const adultMinor = await member.request('POST', '/api/minors', {
+    body: { first_name: 'Adulte', last_name: 'Test', birth_date: '1995-01-01' },
+  });
+  assert.equal(adultMinor.status, 400);
+
+  const validMinor = await member.request('POST', '/api/minors', {
+    body: { first_name: 'Jeune', last_name: 'Test', birth_date: '2014-05-10' },
+  });
+  assert.equal(validMinor.status, 201);
+  const minorId = validMinor.data.minor.id;
+
+  const updateAdult = await member.request('PUT', `/api/minors/${minorId}`, {
+    body: { birth_date: '1990-01-01' },
+  });
+  assert.equal(updateAdult.status, 400);
+
+  // 2. Promo with max_uses=1 + hold capture increments current_uses
+  const promoRes = await admin.request('POST', '/api/admin/promos', {
+    body: {
+      code: 'HOLDONCE10',
+      kind: 'promo',
+      discount_type: 'fixed',
+      discount_value: 1000,
+      max_uses: 1,
+    },
+  });
+  assert.equal(promoRes.status, 201);
+
+  const g1014 = db.prepare("SELECT * FROM course_groups WHERE age_category = '10-14' LIMIT 1").get();
+
+  // Apply with minor + negative health questionnaire + Pass'Sport (triggers hold) + HOLDONCE10
+  const applyRes = await member.request('POST', '/api/memberships/apply', {
+    body: {
+      group_id: g1014.id,
+      minor_id: minorId,
+      season: '2027-2028',
+      pass_sport_code: 'PASSSPORT50',
+      promo_code: 'HOLDONCE10',
+      is_adult_practitioner: false,
+      health_questionnaire: { q1: 'non', q2: 'non' },
+    },
+  });
+  assert.equal(applyRes.status, 201);
+  const mId = applyRes.data.membership.id;
+
+  // Apply confirmation email logged in dry_run
+  const applyEmail = db
+    .prepare("SELECT * FROM email_logs WHERE recipient = ? AND template_code = 'membership_application' ORDER BY id DESC LIMIT 1")
+    .get('fixes.member@example.com');
+  assert.ok(applyEmail);
+  assert.equal(applyEmail.status, 'dry_run');
+
+  // Checkout -> authorized hold
+  const checkoutRes = await member.request('POST', `/api/memberships/${mId}/checkout`);
+  assert.equal(checkoutRes.status, 200);
+  await member.request('POST', '/api/payments/demo-confirm', {
+    body: { type: 'membership', session_id: checkoutRes.data.sessionId, entity_id: mId },
+  });
+
+  // Upload reglement, rc, photo (NO droit_image, NO medical since minor + all 'non')
+  const uploadDoc = async (docType, filename) => {
+    const fd = new FormData();
+    fd.append('membership_id', String(mId));
+    fd.append('doc_type', docType);
+    fd.append('file', new Blob([Buffer.from('%PDF-1.4 test')], { type: 'application/pdf' }), filename);
+    const r = await member.request('POST', '/api/documents/upload', { formData: fd });
+    assert.equal(r.status, 201);
+    return r.data.document.id;
+  };
+  const regId = await uploadDoc('reglement', 'reg.pdf');
+  const rcId = await uploadDoc('rc', 'rc.pdf');
+  const photoId = await uploadDoc('photo', 'photo.pdf');
+
+  // Check documents/:id/file works without mime_type
+  const fileRes = await member.request('GET', `/api/documents/${regId}/file`);
+  assert.equal(fileRes.status, 200);
+
+  // Count dossier_review emails before approving individual docs
+  const countReviewEmails = () =>
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM email_logs WHERE recipient = ? AND template_code = 'dossier_review'")
+      .get('fixes.member@example.com').cnt;
+
+  const beforeEmails = countReviewEmails();
+
+  // Approve reglement -> still pending_docs, should NOT spam email
+  const rev1 = await admin.request('PUT', `/api/admin/dossiers/${mId}/review`, {
+    body: { document_id: regId, status: 'approved' },
+  });
+  assert.equal(rev1.status, 200);
+  assert.equal(rev1.data.dossier.status, 'pending_docs');
+  assert.equal(countReviewEmails(), beforeEmails);
+
+  // Reject rc -> sends email naming doc_type 'rc'
+  const revReject = await admin.request('PUT', `/api/admin/dossiers/${mId}/review`, {
+    body: { document_id: rcId, status: 'rejected', review_note: 'Illisible' },
+  });
+  assert.equal(revReject.status, 200);
+  assert.equal(countReviewEmails(), beforeEmails + 1);
+  const rejectEmail = db
+    .prepare("SELECT * FROM email_logs WHERE recipient = ? AND template_code = 'dossier_review' ORDER BY id DESC LIMIT 1")
+    .get('fixes.member@example.com');
+  assert.ok(rejectEmail.subject.includes('rc'));
+
+  // Approve rc and photo -> all required docs approved -> status becomes 'active' (NOT 'pending_payment' since hold is authorized!) and sends 1 validation email
+  await admin.request('PUT', `/api/admin/dossiers/${mId}/review`, {
+    body: { document_id: rcId, status: 'approved' },
+  });
+  const revFinal = await admin.request('PUT', `/api/admin/dossiers/${mId}/review`, {
+    body: { document_id: photoId, status: 'approved' },
+  });
+  assert.equal(revFinal.status, 200);
+  assert.equal(revFinal.data.dossier.status, 'active');
+  assert.equal(countReviewEmails(), beforeEmails + 2);
+
+  // Card PDF must NOT be available while hold is only authorized (not captured)
+  const cardBeforeCapture = await member.request('GET', `/api/memberships/${mId}/card`);
+  assert.equal(cardBeforeCapture.status, 409);
+
+  // Capture hold -> increments HOLDONCE10 current_uses to 1 & sends deferred confirmation with PDF card
+  const capRes = await admin.request('POST', `/api/admin/memberships/${mId}/capture`, {
+    body: { action: 'capture_reduced' },
+  });
+  assert.equal(capRes.status, 200);
+  const promoRow = db.prepare("SELECT current_uses FROM promo_codes WHERE code = 'HOLDONCE10'").get();
+  assert.equal(promoRow.current_uses, 1);
+
+  const cardEmail = db
+    .prepare("SELECT * FROM email_logs WHERE recipient = ? AND template_code = 'membership_confirmed_with_card'")
+    .get('fixes.member@example.com');
+  assert.ok(cardEmail);
+
+  const cardAfterCapture = await member.request('GET', `/api/memberships/${mId}/card`);
+  assert.equal(cardAfterCapture.status, 200);
+  assert.ok(String(cardAfterCapture.headers['content-type']).includes('application/pdf'));
+  assert.equal(cardAfterCapture.bodyBuffer.subarray(0, 5).toString('ascii'), '%PDF-');
+
+  // 3. GET /api/admin/dossiers?season=...
+  const actualSeason = applyRes.data.membership.season;
+  const seasonDossiers = await admin.request('GET', `/api/admin/dossiers?season=${encodeURIComponent(actualSeason)}`);
+  assert.equal(seasonDossiers.status, 200);
+  assert.ok(seasonDossiers.data.dossiers.some((d) => d.id === mId));
+  assert.ok(seasonDossiers.data.dossiers.every((d) => d.season === actualSeason));
+  const emptySeasonDossiers = await admin.request('GET', '/api/admin/dossiers?season=1999-2000');
+  assert.equal(emptySeasonDossiers.status, 200);
+  assert.equal(emptySeasonDossiers.data.dossiers.length, 0);
+
+  // 4. POST /api/admin/memberships/manual duplicate check (409)
+  const memberRow = db.prepare("SELECT id FROM users WHERE email = 'fixes.member@example.com'").get();
+  const dupManual = await admin.request('POST', '/api/admin/memberships/manual', {
+    body: { user_id: memberRow.id, group_id: g1014.id, minor_id: minorId, season: actualSeason },
+  });
+  assert.equal(dupManual.status, 409);
+
+  // 5. RGPD purge clears health_questionnaire_json for purged memberships of that season
+  const purgeSeason = await admin.request('POST', '/api/admin/rgpd/purge', {
+    body: { season: actualSeason },
+  });
+  assert.equal(purgeSeason.status, 200);
+  assert.ok(purgeSeason.data.purgedHealthCount >= 1);
+  const mAfterPurge = db.prepare('SELECT health_questionnaire_json FROM memberships WHERE id = ?').get(mId);
+  assert.equal(mAfterPurge.health_questionnaire_json, null);
+
+  // 6. payment_intent.canceled webhook updates authorized hold to expired
+  db.prepare("UPDATE memberships SET capture_status = 'authorized', stripe_payment_intent_id = 'pi_test_cancel_1' WHERE id = ?").run(mId);
+  const cancelWebhook = await admin.request('POST', '/api/webhooks/stripe', {
+    body: {
+      id: 'evt_cancel_1',
+      type: 'payment_intent.canceled',
+      data: { object: { id: 'pi_test_cancel_1' } },
+    },
+  });
+  assert.equal(cancelWebhook.status, 200);
+  const mAfterCancel = db.prepare('SELECT capture_status FROM memberships WHERE id = ?').get(mId);
+  assert.equal(mAfterCancel.capture_status, 'expired');
+
+  // 7. Adult registration photo sets default user avatar_url automatically
+  const g15 = db.prepare("SELECT id FROM course_groups WHERE age_category = '15+' LIMIT 1").get();
+  const adultApply = await member.request('POST', '/api/memberships/apply', {
+    body: {
+      group_id: g15.id,
+      is_adult_practitioner: true,
+      birth_date: '1998-04-10',
+      image_rights_accepted: true,
+    },
+  });
+  assert.equal(adultApply.status, 201);
+  const { default: sharp } = await import('sharp');
+  const avatarPng = await sharp({
+    create: { width: 40, height: 40, channels: 3, background: { r: 2, g: 132, b: 199 } },
+  })
+    .png()
+    .toBuffer();
+  const fdAvatar = new FormData();
+  fdAvatar.append('membership_id', String(adultApply.data.membership.id));
+  fdAvatar.append('doc_type', 'photo');
+  fdAvatar.append('file', new Blob([avatarPng], { type: 'image/png' }), 'id-photo.png');
+  const upAvatar = await member.request('POST', '/api/documents/upload', { formData: fdAvatar });
+  assert.equal(upAvatar.status, 201);
+  const userWithAvatar = db
+    .prepare("SELECT avatar_url FROM users WHERE email = 'fixes.member@example.com'")
+    .get();
+  assert.ok(userWithAvatar.avatar_url && userWithAvatar.avatar_url.startsWith('/api/public/avatars/'));
+
+  // 8. Admin member export (RBAC, preview count, filters, presets, UTF-8 BOM CSV)
+  assert.equal((await member.request('GET', '/api/admin/members/export')).status, 403);
+  const expPreview = await admin.request(
+    'GET',
+    `/api/admin/members/export?preview=1&season=${encodeURIComponent(actualSeason)}&group_id=${g1014.id}&status=active`
+  );
+  assert.equal(expPreview.status, 200);
+  assert.ok(expPreview.data.count >= 1);
+
+  const expCsv = await admin.request(
+    'GET',
+    `/api/admin/members/export?season=${encodeURIComponent(actualSeason)}&group_id=${g1014.id}&status=active&preset=fpk&sort=name`
+  );
+  assert.equal(expCsv.status, 200);
+  assert.ok(String(expCsv.headers['content-type']).includes('text/csv'));
+  assert.ok(expCsv.bodyBuffer.toString('utf8').startsWith('\uFEFF"Nom";"Prénom"'));
+});

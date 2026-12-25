@@ -351,6 +351,7 @@ export default function AdminCockpit() {
   const [trashBusyId, setTrashBusyId] = useState(null);
   const [dossiers, setDossiers] = useState([]);
   const [dossierFilter, setDossierFilter] = useState('');
+  const [dossierSeasonFilter, setDossierSeasonFilter] = useState('');
   const [reviewNotes, setReviewNotes] = useState({});
 
   const [courseGroups, setCourseGroups] = useState([]);
@@ -507,11 +508,47 @@ export default function AdminCockpit() {
   const [manualForm, setManualForm] = useState({
     user_id: '',
     group_id: '',
+    minor_id: '',
     promo_code: '',
   });
   const [manualResult, setManualResult] = useState(null);
   const [creatingManual, setCreatingManual] = useState(false);
   const [copiedCheckout, setCopiedCheckout] = useState(false);
+
+  // Member export modal state
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportFilters, setExportFilters] = useState({
+    season: 'all',
+    group_id: 'all',
+    status: 'active',
+    category: 'all',
+    image_rights: 'all',
+    sort: 'name',
+    preset: 'full',
+  });
+  const [exportPreviewCount, setExportPreviewCount] = useState(null);
+  const [exportPreviewLoading, setExportPreviewLoading] = useState(false);
+
+  useEffect(() => {
+    if (!exportModalOpen) return undefined;
+    let active = true;
+    setExportPreviewLoading(true);
+    const params = new URLSearchParams({ ...exportFilters, preview: '1' });
+    api
+      .get(`/api/admin/members/export?${params.toString()}`)
+      .then((res) => {
+        if (active) setExportPreviewCount(typeof res?.count === 'number' ? res.count : 0);
+      })
+      .catch(() => {
+        if (active) setExportPreviewCount(null);
+      })
+      .finally(() => {
+        if (active) setExportPreviewLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [exportModalOpen, exportFilters]);
 
   const [emailLogs, setEmailLogs] = useState([]);
   const [rgpdSeason, setRgpdSeason] = useState('');
@@ -1799,6 +1836,10 @@ export default function AdminCockpit() {
 
   const handleCreateManualMembership = async (e) => {
     e.preventDefault();
+    if (!manualForm.user_id || !manualForm.group_id) {
+      setFeedback({ type: 'danger', text: 'Veuillez sélectionner un membre et un groupe.' });
+      return;
+    }
     setCreatingManual(true);
     setManualResult(null);
     setCopiedCheckout(false);
@@ -1806,6 +1847,7 @@ export default function AdminCockpit() {
       const res = await api.post('/api/admin/memberships/manual', {
         user_id: Number(manualForm.user_id),
         group_id: Number(manualForm.group_id),
+        minor_id: manualForm.minor_id ? Number(manualForm.minor_id) : null,
         promo_code: manualForm.promo_code.trim() || null,
       });
       setManualResult(res);
@@ -2193,6 +2235,27 @@ export default function AdminCockpit() {
                       >
                         <ShoppingBag size={14} />
                         <span>Boutique</span>
+                      </button>
+                    )}
+                    {hasRole('administrateur', 'president', 'secretaire', 'tresorier') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (dossiers.length === 0) {
+                            loadTabData('members');
+                          }
+                          const defaultSeason =
+                            campaigns.find((c) => c.is_active)?.season || dossierSeasons[0] || 'all';
+                          setExportFilters((prev) => ({
+                            ...prev,
+                            season: prev.season === 'all' && defaultSeason !== 'all' ? defaultSeason : prev.season,
+                          }));
+                          setExportModalOpen(true);
+                        }}
+                        className="btn btn-sm btn-primary"
+                      >
+                        <Download size={14} />
+                        <span>Exporter des adhérents</span>
                       </button>
                     )}
                   </div>
@@ -3748,10 +3811,37 @@ export default function AdminCockpit() {
           {/* TAB: MEMBERS & ROLES (Cazalia-inspired Directory + Modal Member Sheet) */}
           {/* TAB: ADHERENTS & DOSSIERS */}
           {activeTab === 'members' && (() => {
-            const pendingDocsCount = dossiers.filter((d) => d.status === 'pending_docs').length;
-            const filteredDossiers = dossierFilter
-              ? dossiers.filter((d) => d.status === dossierFilter)
+            const DOSSIER_STATUS_LABELS = {
+              active: 'Actif',
+              pending_docs: 'Pièces à valider',
+              pending_payment: 'Attente paiement',
+              draft: 'Brouillon',
+              rejected: 'Refusé',
+            };
+            const DOSSIER_DOC_TYPE_LABELS = {
+              reglement: 'Règlement intérieur',
+              rc: 'Responsabilité Civile',
+              photo: 'Photo d’identité',
+              medical: 'Certificat médical / Santé',
+              pass_sport: 'Justificatif Pass’Sport / Aide',
+            };
+            const DOSSIER_DOC_STATUS_LABELS = {
+              approved: 'Validée',
+              pending: 'En attente',
+              rejected: 'Refusée',
+            };
+            const dossierSeasons = Array.from(
+              new Set(dossiers.map((d) => d.season).filter(Boolean))
+            )
+              .sort()
+              .reverse();
+            const seasonDossiers = dossierSeasonFilter
+              ? dossiers.filter((d) => d.season === dossierSeasonFilter)
               : dossiers;
+            const pendingDocsCount = seasonDossiers.filter((d) => d.status === 'pending_docs').length;
+            const filteredDossiers = dossierFilter
+              ? seasonDossiers.filter((d) => d.status === dossierFilter)
+              : seasonDossiers;
             const activeDossier =
               filteredDossiers.find((d) => d.id === selectedDossierId) || filteredDossiers[0] || null;
 
@@ -3790,6 +3880,27 @@ export default function AdminCockpit() {
                         )}
                       </button>
                     )}
+                    {hasRole('administrateur', 'president', 'secretaire', 'tresorier') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (dossiers.length === 0) {
+                            loadTabData('members');
+                          }
+                          const defaultSeason =
+                            campaigns.find((c) => c.is_active)?.season || dossierSeasons[0] || 'all';
+                          setExportFilters((prev) => ({
+                            ...prev,
+                            season: prev.season === 'all' && defaultSeason !== 'all' ? defaultSeason : prev.season,
+                          }));
+                          setExportModalOpen(true);
+                        }}
+                        className="btn btn-sm btn-primary"
+                      >
+                        <Download size={14} />
+                        <span>Exporter des adhérents</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -3809,8 +3920,9 @@ export default function AdminCockpit() {
                         className="btn btn-primary"
                         onClick={() => {
                           setManualForm({
-                            user_id: members[0] ? String(members[0].id) : '',
-                            group_id: courseGroups[0] ? String(courseGroups[0].id) : '',
+                            user_id: '',
+                            group_id: '',
+                            minor_id: '',
                             promo_code: '',
                           });
                           setManualResult(null);
@@ -4723,9 +4835,9 @@ export default function AdminCockpit() {
                 {membersSubTab === 'dossiers' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                     <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
-                      <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <div className="flex-row" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                         {[
-                          { id: '', label: `Tous (${dossiers.length})` },
+                          { id: '', label: `Tous (${seasonDossiers.length})` },
                           { id: 'pending_docs', label: `À valider (${pendingDocsCount})` },
                           { id: 'pending_payment', label: 'Attente paiement' },
                           { id: 'active', label: 'Actifs' },
@@ -4740,6 +4852,22 @@ export default function AdminCockpit() {
                             {st.label}
                           </button>
                         ))}
+                        {dossierSeasons.length > 0 && (
+                          <select
+                            className="select"
+                            style={{ width: 'auto', minWidth: 150, padding: '5px 10px', fontSize: '0.82rem' }}
+                            value={dossierSeasonFilter}
+                            onChange={(e) => setDossierSeasonFilter(e.target.value)}
+                            aria-label="Filtrer par saison"
+                          >
+                            <option value="">Toutes saisons</option>
+                            {dossierSeasons.map((s) => (
+                              <option key={s} value={s}>
+                                Saison {s}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -4804,7 +4932,7 @@ export default function AdminCockpit() {
                                     }`}
                                     style={{ fontSize: '0.7rem' }}
                                   >
-                                    {d.status}
+                                    {DOSSIER_STATUS_LABELS[d.status] || d.status}
                                   </span>
                                 </div>
                                 <strong style={{ fontSize: '0.92rem' }}>
@@ -4831,9 +4959,14 @@ export default function AdminCockpit() {
                           >
                             <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
                               <div>
-                                <div className="flex-row" style={{ gap: 6 }}>
+                                <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
                                   <span className="badge badge-neutral-light font-mono">Dossier #{activeDossier.id}</span>
-                                  <span className="badge badge-accent-light font-mono">{activeDossier.status}</span>
+                                  {activeDossier.season && (
+                                    <span className="badge badge-neutral-light font-mono">Saison {activeDossier.season}</span>
+                                  )}
+                                  <span className="badge badge-accent-light font-mono">
+                                    {DOSSIER_STATUS_LABELS[activeDossier.status] || activeDossier.status}
+                                  </span>
                                 </div>
                                 <h3 className="display-md mt-2" style={{ fontSize: '1.15rem' }}>
                                   {activeDossier.minor_first_name
@@ -4894,6 +5027,11 @@ export default function AdminCockpit() {
                                   <strong>Empreinte bancaire Stripe active (7 jours max.)</strong> -{' '}
                                   Empreinte : <span className="font-mono">{((activeDossier.hold_amount_cents || activeDossier.base_price_cents || 0) / 100).toFixed(2)} €</span>{' '}
                                   · Montant réduit après aide : <span className="font-mono">{((activeDossier.final_price_cents || 0) / 100).toFixed(2)} €</span>
+                                  {activeDossier.hold_expires_at && (
+                                    <span className="font-mono" style={{ marginLeft: 8, fontSize: '0.78rem' }}>
+                                      (Expire le {new Date(activeDossier.hold_expires_at).toLocaleDateString('fr-FR')})
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
                                   <button
@@ -4920,6 +5058,166 @@ export default function AdminCockpit() {
                                 </div>
                               </div>
                             )}
+
+                            {/* Dossier detailed metadata: practitioner, emergency, options, aids, health questionnaire */}
+                            {(() => {
+                              let parsedOptions = [];
+                              if (activeDossier.selected_options_json) {
+                                try {
+                                  const rawOpts =
+                                    typeof activeDossier.selected_options_json === 'string'
+                                      ? JSON.parse(activeDossier.selected_options_json)
+                                      : activeDossier.selected_options_json;
+                                  if (Array.isArray(rawOpts)) parsedOptions = rawOpts;
+                                  else if (rawOpts && typeof rawOpts === 'object') {
+                                    parsedOptions = Object.entries(rawOpts).map(([k, v]) => ({
+                                      label: k,
+                                      value: v,
+                                    }));
+                                  }
+                                } catch {
+                                  parsedOptions = [];
+                                }
+                              }
+                              const hq = activeDossier.health_questionnaire;
+                              const hqEntries = Array.isArray(hq)
+                                ? hq.map((ans, idx) => [`Q${idx + 1}`, ans])
+                                : hq && typeof hq === 'object'
+                                ? Object.entries(hq)
+                                : [];
+                              const hasHealthYes = hqEntries.some(
+                                ([, v]) => String(v).toLowerCase() === 'oui'
+                              );
+                              const effectiveBirthDate =
+                                activeDossier.minor_birth_date || activeDossier.birth_date;
+
+                              return (
+                                <div className="grid grid-2" style={{ gap: 10 }}>
+                                  <div className="card card-light" style={{ padding: 12, fontSize: '0.84rem' }}>
+                                    <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', marginBottom: 6 }}>
+                                      PRATIQUANT &amp; AUTORISATIONS
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                      <div>
+                                        <strong>Naissance :</strong>{' '}
+                                        {effectiveBirthDate
+                                          ? new Date(effectiveBirthDate).toLocaleDateString('fr-FR')
+                                          : 'Non renseignée'}
+                                        {activeDossier.gender ? ` • Genre : ${activeDossier.gender}` : ''}
+                                      </div>
+                                      <div>
+                                        <strong>Droit à l&apos;image :</strong>{' '}
+                                        <span className={`badge ${activeDossier.image_rights_accepted ? 'badge-success' : 'badge-neutral-light'}`}>
+                                          {activeDossier.image_rights_accepted ? 'Accepté' : 'Refusé'}
+                                        </span>
+                                      </div>
+                                      {activeDossier.hold_expires_at && activeDossier.capture_status !== 'authorized' && (
+                                        <div>
+                                          <strong>Expiration empreinte :</strong>{' '}
+                                          {new Date(activeDossier.hold_expires_at).toLocaleDateString('fr-FR')}
+                                        </div>
+                                      )}
+                                      <div>
+                                        <strong>Contact d&apos;urgence :</strong>{' '}
+                                        {activeDossier.emergency_contact_name || 'Non renseigné'}
+                                        {activeDossier.emergency_contact_phone ? ` (${activeDossier.emergency_contact_phone})` : ''}
+                                        {activeDossier.emergency_contact_relationship
+                                          ? ` — ${activeDossier.emergency_contact_relationship}`
+                                          : ''}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="card card-light" style={{ padding: 12, fontSize: '0.84rem' }}>
+                                    <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem', marginBottom: 6 }}>
+                                      AIDES, CODES &amp; OPTIONS
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                      <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                                        {activeDossier.pass_sport_code && (
+                                          <span className="badge badge-accent-light font-mono">
+                                            Pass&apos;Sport : {activeDossier.pass_sport_code}
+                                          </span>
+                                        )}
+                                        {activeDossier.promo_code && (
+                                          <span className="badge badge-neutral-light font-mono">
+                                            Code promo : {activeDossier.promo_code}
+                                          </span>
+                                        )}
+                                        {activeDossier.coup_de_pouce && (
+                                          <span className="badge badge-accent-light font-mono">
+                                            Coup de Pouce
+                                          </span>
+                                        )}
+                                        {!activeDossier.pass_sport_code &&
+                                          !activeDossier.promo_code &&
+                                          !activeDossier.coup_de_pouce && (
+                                            <span className="text-muted-light">Aucune aide / code promo</span>
+                                          )}
+                                      </div>
+                                      {(activeDossier.include_tshirt || activeDossier.tshirt_size) && (
+                                        <div>
+                                          <strong>T-shirt :</strong>{' '}
+                                          {activeDossier.tshirt_size || 'Inclus'}
+                                        </div>
+                                      )}
+                                      {parsedOptions.length > 0 && (
+                                        <div>
+                                          <strong>Options :</strong>{' '}
+                                          {parsedOptions
+                                            .map((opt) =>
+                                              typeof opt === 'string'
+                                                ? opt
+                                                : `${opt.label || opt.name || opt.id || ''}${
+                                                    opt.size ? ` (${opt.size})` : opt.value ? ` (${opt.value})` : ''
+                                                  }`
+                                            )
+                                            .filter(Boolean)
+                                            .join(', ')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {hqEntries.length > 0 && (
+                                    <div
+                                      className="card card-light"
+                                      style={{
+                                        gridColumn: '1 / -1',
+                                        padding: 12,
+                                        fontSize: '0.84rem',
+                                        borderColor: hasHealthYes ? '#F59E0B' : undefined,
+                                      }}
+                                    >
+                                      <div className="flex-between" style={{ marginBottom: 6 }}>
+                                        <span className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
+                                          QUESTIONNAIRE DE SANTÉ ({hqEntries.length} réponses)
+                                        </span>
+                                        {hasHealthYes ? (
+                                          <span className="badge badge-warning">Au moins 1 « Oui » — certificat requis</span>
+                                        ) : (
+                                          <span className="badge badge-success">Tout « Non »</span>
+                                        )}
+                                      </div>
+                                      <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                                        {hqEntries.map(([k, v]) => {
+                                          const isYes = String(v).toLowerCase() === 'oui';
+                                          return (
+                                            <span
+                                              key={k}
+                                              className={`badge font-mono ${isYes ? 'badge-warning' : 'badge-neutral-light'}`}
+                                              style={{ fontSize: '0.74rem' }}
+                                            >
+                                              {k}: {String(v)}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             <div
                               className="card card-light"
@@ -4964,7 +5262,7 @@ export default function AdminCockpit() {
                                   <div key={doc.id} className="card card-light" style={{ padding: 12 }}>
                                     <div className="flex-between">
                                       <strong className="font-mono" style={{ fontSize: '0.82rem' }}>
-                                        {doc.doc_type}
+                                        {DOSSIER_DOC_TYPE_LABELS[doc.doc_type] || doc.doc_type}
                                       </strong>
                                       <span
                                         className={`badge ${
@@ -4975,7 +5273,7 @@ export default function AdminCockpit() {
                                             : 'badge-warning'
                                         }`}
                                       >
-                                        {doc.status}
+                                        {DOSSIER_DOC_STATUS_LABELS[doc.status] || doc.status}
                                       </span>
                                     </div>
                                     <div className="flex-between mt-2" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -6347,6 +6645,176 @@ export default function AdminCockpit() {
       {/* TAB: CONTENT & PHOTOS (administrateur, president & secretaire) */}
       {activeTab === 'content' && <SiteContentEditor onFeedback={setFeedback} />}
 
+      {/* Member Export Modal */}
+      {exportModalOpen &&
+        createPortal(
+          <div className="modal-backdrop" role="dialog" aria-modal="true">
+            <div className="modal-card" style={{ maxWidth: 620 }}>
+              <div className="modal-card__head">
+                <div>
+                  <span className="badge badge-accent-light">Export CSV trié</span>
+                  <h2 className="display-md mt-1" style={{ fontSize: '1.2rem' }}>
+                    Exporter des adhérents
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-light"
+                  onClick={() => setExportModalOpen(false)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="modal-card__body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="grid grid-2" style={{ gap: 12 }}>
+                  <label className="field">
+                    <span className="field-label">Saison</span>
+                    <select
+                      className="select"
+                      value={exportFilters.season}
+                      onChange={(e) => setExportFilters((p) => ({ ...p, season: e.target.value }))}
+                    >
+                      <option value="all">Toutes les saisons</option>
+                      {Array.from(
+                        new Set([
+                          ...campaigns.map((c) => c.season),
+                          ...dossiers.map((d) => d.season),
+                          '2026-2027',
+                        ].filter(Boolean))
+                      )
+                        .sort()
+                        .reverse()
+                        .map((s) => (
+                          <option key={s} value={s}>
+                            Saison {s}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span className="field-label">Groupe de cours</span>
+                    <select
+                      className="select"
+                      value={exportFilters.group_id}
+                      onChange={(e) => setExportFilters((p) => ({ ...p, group_id: e.target.value }))}
+                    >
+                      <option value="all">Tous les groupes</option>
+                      {courseGroups.map((g) => (
+                        <option key={g.id} value={String(g.id)}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span className="field-label">Statut du dossier</span>
+                    <select
+                      className="select"
+                      value={exportFilters.status}
+                      onChange={(e) => setExportFilters((p) => ({ ...p, status: e.target.value }))}
+                    >
+                      <option value="active">Actives (validées) uniquement</option>
+                      <option value="all">Tous les statuts</option>
+                      <option value="pending_docs">Pièces à valider</option>
+                      <option value="pending_payment">Attente paiement</option>
+                      <option value="rejected">Refusées</option>
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span className="field-label">Catégorie d’âge</span>
+                    <select
+                      className="select"
+                      value={exportFilters.category}
+                      onChange={(e) => setExportFilters((p) => ({ ...p, category: e.target.value }))}
+                    >
+                      <option value="all">Tous (mineurs &amp; majeurs)</option>
+                      <option value="minor">Mineurs uniquement</option>
+                      <option value="adult">Majeurs uniquement</option>
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span className="field-label">Droit à l’image</span>
+                    <select
+                      className="select"
+                      value={exportFilters.image_rights}
+                      onChange={(e) =>
+                        setExportFilters((p) => ({ ...p, image_rights: e.target.value }))
+                      }
+                    >
+                      <option value="all">Tous</option>
+                      <option value="accepted">Accepté uniquement</option>
+                      <option value="refused">Refusé uniquement</option>
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span className="field-label">Tri des lignes</span>
+                    <select
+                      className="select"
+                      value={exportFilters.sort}
+                      onChange={(e) => setExportFilters((p) => ({ ...p, sort: e.target.value }))}
+                    >
+                      <option value="name">Nom (A → Z)</option>
+                      <option value="group">Groupe puis Nom</option>
+                      <option value="dob">Date de naissance</option>
+                      <option value="created">Date d’inscription (récent)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label className="field">
+                  <span className="field-label">Colonnes de l’export</span>
+                  <select
+                    className="select"
+                    value={exportFilters.preset}
+                    onChange={(e) => setExportFilters((p) => ({ ...p, preset: e.target.value }))}
+                  >
+                    <option value="full">Complet (identité, contacts, urgences, droit image, aides, T-shirt, montant)</option>
+                    <option value="fpk">Déclaration Licence FPK (nom, prénom, naissance, genre, e-mail, tél, groupe)</option>
+                    <option value="coaching">Encadrement / Urgences (groupe, tél, contact urgence, alerte santé, droit image)</option>
+                  </select>
+                </label>
+
+                <div className="alert alert-info flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+                  <span>
+                    {exportPreviewLoading
+                      ? 'Calcul du nombre d’adhérents...'
+                      : exportPreviewCount !== null
+                      ? `${exportPreviewCount} adhérent(s) correspondent à vos critères.`
+                      : 'Aperçu prêt.'}
+                  </span>
+                  <span className="font-mono text-muted-light" style={{ fontSize: '0.78rem' }}>
+                    CSV UTF-8 (Excel / Sheets)
+                  </span>
+                </div>
+
+                <div className="flex-row" style={{ justifyContent: 'flex-end', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline-light"
+                    onClick={() => setExportModalOpen(false)}
+                  >
+                    Fermer
+                  </button>
+                  <a
+                    href={`/api/admin/members/export?${new URLSearchParams(exportFilters).toString()}`}
+                    download
+                    className="btn btn-primary"
+                  >
+                    <Download size={15} />
+                    <span>Télécharger le CSV</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
       {/* Manual Membership Modal */}
       {manualModalOpen &&
         createPortal(
@@ -6378,8 +6846,11 @@ export default function AdminCockpit() {
                   className="select"
                   required
                   value={manualForm.user_id}
-                  onChange={(e) => setManualForm((p) => ({ ...p, user_id: e.target.value }))}
+                  onChange={(e) =>
+                    setManualForm((p) => ({ ...p, user_id: e.target.value, minor_id: '' }))
+                  }
                 >
+                  <option value="">Choisir un membre...</option>
                   {members.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.first_name} {m.last_name} ({m.email})
@@ -6387,6 +6858,33 @@ export default function AdminCockpit() {
                   ))}
                 </select>
               </label>
+
+              {(() => {
+                const selectedManualMember = members.find(
+                  (m) => String(m.id) === String(manualForm.user_id)
+                );
+                const memberMinors = selectedManualMember?.minors || [];
+                if (memberMinors.length === 0) return null;
+                return (
+                  <label className="field">
+                    <span className="field-label">Pratiquant mineur (optionnel)</span>
+                    <select
+                      className="select"
+                      value={manualForm.minor_id}
+                      onChange={(e) => setManualForm((p) => ({ ...p, minor_id: e.target.value }))}
+                    >
+                      <option value="">
+                        Titulaire ({selectedManualMember.first_name} {selectedManualMember.last_name})
+                      </option>
+                      {memberMinors.map((mi) => (
+                        <option key={mi.id} value={mi.id}>
+                          {mi.first_name} {mi.last_name} (Mineur)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })()}
 
               <label className="field">
                 <span className="field-label">Groupe de cours</span>
@@ -6396,6 +6894,7 @@ export default function AdminCockpit() {
                   value={manualForm.group_id}
                   onChange={(e) => setManualForm((p) => ({ ...p, group_id: e.target.value }))}
                 >
+                  <option value="">Choisir un groupe...</option>
                   {courseGroups.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.name} ({formatEuros(g.annual_price_cents)})

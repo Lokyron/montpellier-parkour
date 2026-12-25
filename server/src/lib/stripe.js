@@ -6,6 +6,7 @@ import { AppError } from '../middleware/error.js';
 import { incrementPromoUsage } from './pricing.js';
 import { sendTransactionalEmail } from './brevo.js';
 import { notifyMemberSync } from './syncWebhook.js';
+import { sendDeferredConfirmationWithCardIfReady } from './membershipCard.js';
 
 export function isStripeConfigured() {
   const { stripeSecretKey } = getConfig();
@@ -214,6 +215,17 @@ export async function captureMembershipHold({ paymentIntentId, amountToCaptureCe
   };
 }
 
+export function incrementMembershipPromoUsage(membership) {
+  if (!membership) return;
+  const usedCodes = new Set(
+    [membership.pass_sport_code, membership.promo_code]
+      .map((c) => String(c || '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+  for (const code of usedCodes) {
+    incrementPromoUsage(code);
+  }
+}
 /**
  * Idempotently fulfill a completed payment (membership, shop order, or event ticket).
  */
@@ -249,6 +261,20 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
         ).run(piId, sessionId || null, membership.id);
 
         const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membership.id);
+        const user = db.prepare('SELECT email, first_name FROM users WHERE id = ?').get(membership.user_id);
+        const group = db.prepare('SELECT name FROM course_groups WHERE id = ?').get(membership.group_id);
+        if (user?.email) {
+          const holdEur = (Number(updated.hold_amount_cents || updated.base_price_cents || 0) / 100).toFixed(2);
+          const netEur = (Number(updated.final_price_cents || 0) / 100).toFixed(2);
+          emailJob = {
+            to: user.email,
+            subject: `Empreinte bancaire enregistrée — ${group?.name || 'Montpellier Parkour'}`,
+            templateCode: 'membership_hold_authorized',
+            html: `<p>Bonjour ${user.first_name || ''},</p>
+<p>Votre empreinte bancaire temporaire (${holdEur} €) pour le groupe <strong>${group?.name || ''}</strong> (saison ${updated.season}) a bien été enregistrée.</p>
+<p>Aucun montant n’est débité pour l’instant : dès que nos administrateurs auront validé vos aides (Pass’Sport / Coup de Pouce), seul le montant net de <strong>${netEur} €</strong> sera prélevé et vous recevrez votre confirmation définitive avec votre <strong>carte d’adhérent en PDF</strong>.</p>`,
+          };
+        }
         result = { alreadyProcessed: false, type, membership: updated, holdAuthorized: true };
         return;
       }
@@ -261,29 +287,10 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
          WHERE id = ?`
       ).run(sessionId || null, membership.id);
 
-      const usedCodes = new Set(
-        [membership.pass_sport_code, membership.promo_code]
-          .map((c) => String(c || '').trim().toUpperCase())
-          .filter(Boolean)
-      );
-      for (const code of usedCodes) {
-        incrementPromoUsage(code);
-      }
+      incrementMembershipPromoUsage(membership);
 
       const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membership.id);
-      const user = db.prepare('SELECT email, first_name FROM users WHERE id = ?').get(membership.user_id);
-      const group = db.prepare('SELECT name FROM course_groups WHERE id = ?').get(membership.group_id);
-
-      if (user?.email) {
-        emailJob = {
-          to: user.email,
-          subject: `Adhésion confirmée - ${group?.name || 'Montpellier Parkour'}`,
-          templateCode: 'membership_active',
-          html: `<p>Bonjour ${user.first_name},</p><p>Votre adhésion AMP (${group?.name || ''}) pour la saison ${updated.season} est désormais <strong>active</strong>.</p>`,
-        };
-      }
-
-      result = { alreadyProcessed: false, type, membership: updated };
+      result = { alreadyProcessed: false, type, membership: updated, sendCardConfirmation: true };
       return;
     }
 
@@ -392,6 +399,9 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
 
   if (result && !result.alreadyProcessed && result.type === 'membership' && result.membership?.status === 'active') {
     notifyMemberSync(result.membership.user_id, { db, force: true });
+    if (result.sendCardConfirmation) {
+      await sendDeferredConfirmationWithCardIfReady(db, result.membership.id);
+    }
   }
 
   if (emailJob) {

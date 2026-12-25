@@ -72,6 +72,19 @@ Le socle technique et métier (backend, base de données, espace membre, cockpit
 - [x] Ajout du lien « Mot de passe oublié ? » sur `AuthPages.jsx` (+ correction de l'import `Link`).
 - [x] Synchronisation dynamique des tarifs et de la pilule saison (`SAISON ... OUVERTE`) avec `/api/public/overview` sur `Landing.jsx` et `Cours.jsx`.
 - [x] Initialisation du compteur de messages non lus à `0` dans `Layout.jsx`.
+- [x] **Export adhérents filtré & trié pour l'administration** :
+  - Route `GET /api/admin/members/export` (`server/src/routes/admin.js`) avec filtres (saison, groupe, statut, catégorie mineur/majeur, droit à l'image), tri (nom, groupe, naissance, inscription), 3 préréglages de colonnes (`Complet`, `Licence FPK`, `Encadrement / Urgences`), aperçu compteur et export CSV UTF-8 BOM sécurisé.
+  - Modale dédiée « Exporter des adhérents » dans `AdminCockpit.jsx`.
+- [x] **Workflow post-adhésion & Carte d'adhérent PDF** :
+  - Générateur PDF nominatif (`server/src/lib/membershipCard.js` avec `pdfkit` + logos officiels AMP/FPK + photo d'inscription, sans QR code), bloqué tant que l'adhésion n'est pas `active` et payée/capturée.
+  - E-mail immédiat de prise en compte (réexplication de l'empreinte bancaire 7 jours si aides), puis e-mail différé de confirmation définitive avec carte PDF en pièce jointe (`brevo.js` + `confirmation_card_sent_at`).
+  - Route `GET /api/memberships/:id/card` et bouton de téléchargement dans `MemberPortal.jsx`.
+  - Reprise automatique de la photo d'inscription (`doc_type = 'photo'`) comme photo de profil par défaut (`users.avatar_url`) pour le titulaire.
+- [x] **Finalisation complète du tunnel d'adhésion (Front + Back)** :
+  - Correction des slugs `+15 ans` (`15-debutant`/`15-avance`) et synchronisation des tarifs/groupes/frais Stripe depuis `/api/public/overview` dans `Adhesion.jsx`, avec cumul Pass'Sport + Coup de Pouce, upload justificatif `pass_sport`, taille max 10 Mo, consentement RGPD, et nettoyage du code mort.
+  - Refonte du checkout panier (`Layout.jsx`) : file d'attente multi-articles (boutique + plusieurs adhésions), suppression du panier uniquement après confirmation Stripe, et notice d'empreinte temporaire.
+  - Correction du workflow pièces & capture (`admin.js`, `stripe.js`, `webhooks.js`, `documents.js`, `minors.js`, `memberships.js`) : suppression de `droit_image` des pièces uploadées, `medical` conditionnel, maintien du statut `active` si empreinte `authorized`, incrémentation `current_uses` à la capture réduite, gestion `payment_intent.canceled`, purge RGPD de `health_questionnaire_json`, validation âge `< 18` sur `minors`, e-mails de confirmation/rejet ciblés.
+  - Mise à jour de `MemberPortal.jsx` (compteur de pièces réel, confirmation immédiate via `/api/payments/session-status`, masquage du bouton de paiement si empreinte autorisée) et `AdminCockpit.jsx` (affichage santé/droit à l'image/T-shirt/expiration empreinte, filtre par saison, libellés FR, correction modale manuelle).
 - [x] **Éditeur CMS complet de la vitrine publique** :
   - Extension du schéma `site_content` (`server/src/lib/siteContent.js`) pour couvrir toutes les pages publiques (`global`, `landing`, `cours`, `association`, `parkour`, `cartes`, `stages`, `boutique`, `adhesion`, `documents`, `contact`) + route `GET /api/admin/media`.
   - Création de `SiteContentContext.jsx` avec synchronisation temps réel SSE (`content`) et raccordement de `Layout.jsx` + toutes les pages publiques.

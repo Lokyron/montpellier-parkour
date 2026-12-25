@@ -26,6 +26,7 @@ import {
   Award,
   Camera,
   Mail,
+  Download,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../lib/api';
@@ -53,13 +54,22 @@ const LEGACY_TAB_MAP = {
   dossiers: 'membership',
 };
 
-const DOC_TYPES = [
+const BASE_DOC_TYPES = [
   { key: 'reglement', label: 'Règlement intérieur signé' },
-  { key: 'droit_image', label: 'Droit à l’image' },
   { key: 'rc', label: 'Attestation Responsabilité Civile' },
-  { key: 'medical', label: 'Certificat médical / Questionnaire santé' },
   { key: 'photo', label: 'Photo d’identité' },
 ];
+
+function getRequiredDocTypes(membership) {
+  const docs = [...BASE_DOC_TYPES];
+  if (membership?.medical_cert_required || membership?.is_adult_practitioner) {
+    docs.push({ key: 'medical', label: 'Certificat médical / Questionnaire santé' });
+  }
+  if (membership?.pass_sport_code || membership?.promo_code) {
+    docs.push({ key: 'pass_sport', label: 'Justificatif Pass’Sport / Aide' });
+  }
+  return docs;
+}
 
 const MEMBERSHIP_STATUS_BADGE = {
   active: { cls: 'badge-success', label: 'Active' },
@@ -370,12 +380,25 @@ export default function MemberPortal() {
 
   useEffect(() => {
     const paymentParam = searchParams.get('payment');
+    const sessionId = searchParams.get('session_id');
     if (paymentParam === 'success') {
-      notify({ type: 'success', text: 'Paiement confirmé avec succès.' });
+      if (sessionId) {
+        api
+          .get(`/api/payments/session-status?session_id=${encodeURIComponent(sessionId)}`)
+          .then(() => {
+            notify({ type: 'success', text: 'Paiement confirmé avec succès.' });
+            loadAll();
+          })
+          .catch(() => {
+            notify({ type: 'success', text: 'Paiement confirmé avec succès.' });
+          });
+      } else {
+        notify({ type: 'success', text: 'Paiement confirmé avec succès.' });
+      }
     } else if (paymentParam === 'cancelled') {
       notify({ type: 'danger', text: 'Le paiement a été annulé.' });
     }
-  }, [searchParams, notify]);
+  }, [searchParams, notify, loadAll]);
 
   const switchTab = (tabId) => {
     setActiveTab(tabId);
@@ -393,7 +416,7 @@ export default function MemberPortal() {
     for (const m of memberships) {
       if (m.status === 'rejected') continue;
       const docMap = new Map((m.documents || []).map((d) => [d.doc_type, d]));
-      for (const dt of DOC_TYPES) {
+      for (const dt of getRequiredDocTypes(m)) {
         const doc = docMap.get(dt.key);
         if (!doc || doc.status === 'rejected') missingOrRejected += 1;
       }
@@ -1293,19 +1316,40 @@ export default function MemberPortal() {
                               <div className="font-mono" style={{ fontSize: '1.3rem', fontWeight: 700 }}>
                                 {formatEuros(m.final_price_cents)}
                               </div>
-                              {m.status === 'pending_payment' && (
-                                <button
-                                  type="button"
-                                  disabled={checkoutBusyId === m.id}
-                                  onClick={() => handleMembershipCheckout(m)}
-                                  className="btn btn-primary btn-sm mt-1"
-                                >
-                                  <CreditCard size={14} />
-                                  <span>
-                                    {checkoutBusyId === m.id ? 'Redirection...' : 'Régler maintenant'}
-                                  </span>
-                                </button>
+                              {m.capture_status === 'authorized' ? (
+                                <span className="badge badge-accent-light mt-1">
+                                  Empreinte validée — en attente de capture
+                                </span>
+                              ) : (
+                                (m.status === 'pending_payment' || m.status === 'pending_docs') &&
+                                Number(m.final_price_cents) > 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={checkoutBusyId === m.id}
+                                    onClick={() => handleMembershipCheckout(m)}
+                                    className="btn btn-primary btn-sm mt-1"
+                                  >
+                                    <CreditCard size={14} />
+                                    <span>
+                                      {checkoutBusyId === m.id ? 'Redirection...' : 'Régler maintenant'}
+                                    </span>
+                                  </button>
+                                )
                               )}
+                              {m.status === 'active' &&
+                                (Number(m.final_price_cents || 0) === 0 ||
+                                  m.capture_status === 'captured' ||
+                                  (m.paid_at && m.capture_status !== 'authorized')) && (
+                                  <a
+                                    href={`/api/memberships/${m.id}/card`}
+                                    download
+                                    className="btn btn-outline-light btn-sm mt-1"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                                  >
+                                    <Download size={14} />
+                                    <span>Carte d’adhérent (PDF)</span>
+                                  </a>
+                                )}
                             </div>
                           </div>
 
@@ -1376,7 +1420,7 @@ export default function MemberPortal() {
                             className="grid grid-2 mt-3"
                             style={{ gap: 12, paddingTop: 16, borderTop: '1px solid var(--border-light)' }}
                           >
-                            {DOC_TYPES.map((dt) => {
+                            {getRequiredDocTypes(m).map((dt) => {
                               const doc = docMap.get(dt.key);
                               const docBadge = doc
                                 ? DOC_STATUS_BADGE[doc.status] || {

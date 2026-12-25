@@ -5,6 +5,8 @@ import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculateMembershipPricing } from '../lib/pricing.js';
 import { createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
 import { validateGroupAgeEligibility } from '../lib/ageRules.js';
+import { escapeHtml, sendTransactionalEmail } from '../lib/brevo.js';
+import { generateMembershipCardPdf, isMembershipCardEligible } from '../lib/membershipCard.js';
 
 const router = Router();
 
@@ -387,10 +389,74 @@ router.post(
       )
       .get(info.lastInsertRowid);
 
+    if (req.user?.email) {
+      const hasAidsOrHold = Boolean(passSportCode || promoCode || pricing.discount_cents > 0);
+      const holdEur = ((pricing.base_price_cents + pricing.stripe_fee_cents) / 100).toFixed(2);
+      const netEur = (pricing.final_price_cents / 100).toFixed(2);
+      await sendTransactionalEmail({
+        to: req.user.email,
+        subject: `Prise en compte de votre dossier AMP — ${group.name}`,
+        templateCode: 'membership_application',
+        html: hasAidsOrHold
+          ? `<p>Bonjour ${escapeHtml(req.user.first_name || '')},</p>
+<p>Votre dossier d’adhésion pour le groupe <strong>${escapeHtml(group.name)}</strong> (saison ${escapeHtml(
+              effectiveSeason
+            )}) a bien été enregistré.</p>
+<p><strong>Comment fonctionne l’empreinte bancaire pour vos aides (Pass’Sport / Coup de Pouce) ?</strong><br/>
+Lors du règlement, une <strong>empreinte bancaire temporaire</strong> du montant plein (${holdEur} €) est autorisée pendant 7 jours maximum, sans débit immédiat. Cela nous permet de réserver votre place le temps que le bureau vérifie vos justificatifs d’aides.<br/>
+Une fois vos réductions validées par nos administrateurs, seul le montant réduit (<strong>${netEur} €</strong>) sera réellement prélevé, et vous recevrez votre <strong>e-mail de confirmation définitive accompagné de votre carte d’adhérent en PDF</strong>.</p>`
+          : `<p>Bonjour ${escapeHtml(req.user.first_name || '')},</p>
+<p>Votre dossier d’adhésion pour le groupe <strong>${escapeHtml(group.name)}</strong> (saison ${escapeHtml(
+              effectiveSeason
+            )}) a bien été pris en compte.</p>
+<p>Dès que vos pièces justificatives et votre règlement seront validés par l’équipe bénévole, vous recevrez votre confirmation d’inscription définitive accompagnée de votre <strong>carte d’adhérent nominative en PDF</strong>.</p>`,
+      });
+    }
+
     res.status(201).json({
       membership: attachDocuments(db, [row])[0],
       pricing,
     });
+  })
+);
+
+router.get(
+  '/:id/card',
+  asyncHandler(async (req, res) => {
+    const membershipId = Number(req.params.id);
+    if (!membershipId || !Number.isInteger(membershipId)) {
+      throw new AppError(400, 'Identifiant d’adhésion invalide.');
+    }
+
+    const db = getDb();
+    const membership = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membershipId);
+    if (!membership) {
+      throw new AppError(404, 'Adhésion introuvable.');
+    }
+
+    if (
+      membership.user_id !== req.user.id &&
+      !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire', 'tresorier')
+    ) {
+      throw new AppError(403, 'Accès refusé à cette carte d’adhérent.');
+    }
+
+    if (!isMembershipCardEligible(membership)) {
+      throw new AppError(
+        409,
+        'La carte d’adhérent n’est disponible qu’une fois l’adhésion validée et le paiement confirmé.'
+      );
+    }
+
+    const generated = await generateMembershipCardPdf(db, membershipId);
+    if (!generated) {
+      throw new AppError(404, 'Impossible de générer la carte d’adhérent.');
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${generated.filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(generated.buffer);
   })
 );
 

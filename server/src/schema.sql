@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS memberships (
   health_questionnaire_json TEXT,
   stripe_session_id TEXT,
   paid_at TEXT,
+  confirmation_card_sent_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

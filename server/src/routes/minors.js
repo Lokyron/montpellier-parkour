@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getDb } from '../db.js';
 import { authenticate, parseUserRoles, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
+import { computeAgeFromBirthDate } from '../lib/ageRules.js';
 
 const router = Router();
 
@@ -58,6 +59,10 @@ router.post(
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
       throw new AppError(400, 'Date de naissance invalide (format attendu AAAA-MM-JJ).');
+    }
+    const age = computeAgeFromBirthDate(birthDate);
+    if (age === null || age < 0 || age >= 18) {
+      throw new AppError(400, 'La date de naissance doit correspondre à un mineur (moins de 18 ans).');
     }
 
     const db = getDb();
@@ -138,6 +143,12 @@ router.put(
 
     if (!firstName || !lastName || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
       throw new AppError(400, 'Informations mineur invalides.');
+    }
+    if (req.body?.birth_date !== undefined) {
+      const age = computeAgeFromBirthDate(birthDate);
+      if (age === null || age < 0 || age >= 18) {
+        throw new AppError(400, 'La date de naissance doit correspondre à un mineur (moins de 18 ans).');
+      }
     }
 
     db.prepare(

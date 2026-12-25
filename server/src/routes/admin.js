@@ -10,7 +10,12 @@ import { AppError, asyncHandler } from '../middleware/error.js';
 import { escapeHtml, sendTransactionalEmail, syncContactsToBrevo } from '../lib/brevo.js';
 import { issueEmailVerification, issuePasswordReset } from './auth.js';
 import { buildUserSnapshot, moveToTrash, restoreFromTrash } from '../lib/trash.js';
-import { captureMembershipHold, createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
+import {
+  captureMembershipHold,
+  createCheckoutSession,
+  fulfillCheckoutSession,
+  incrementMembershipPromoUsage,
+} from '../lib/stripe.js';
 import { notifyCourseSync, notifyMemberSync } from '../lib/syncWebhook.js';
 import {
   calculateMembershipPricing,
@@ -29,6 +34,7 @@ import {
 import { formatEventRow } from './events.js';
 import { generateRecurringDates } from '../lib/schoolHolidays.js';
 import { convertUploadedImageToWebp, isAcceptedDisplayImage } from '../lib/images.js';
+import { isMembershipCardEligible, sendDeferredConfirmationWithCardIfReady } from '../lib/membershipCard.js';
 
 const router = Router();
 
@@ -643,7 +649,6 @@ router.post(
     }
 
     const season = String(req.body?.season || getSetting('current_season', '2026-2027')).trim();
-
     let membershipId = null;
     const tx = db.transaction(() => {
       const existingActive = minorId !== null
@@ -1175,6 +1180,18 @@ router.get(
   (req, res) => {
     const db = getDb();
     const statusFilter = req.query?.status ? String(req.query.status).trim() : null;
+    const seasonFilter = req.query?.season ? String(req.query.season).trim() : null;
+    const conditions = [];
+    const params = [];
+    if (statusFilter) {
+      conditions.push('m.status = ?');
+      params.push(statusFilter);
+    }
+    if (seasonFilter) {
+      conditions.push('m.season = ?');
+      params.push(seasonFilter);
+    }
+    const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const rows = db
       .prepare(
@@ -1186,10 +1203,10 @@ router.get(
          JOIN users u ON u.id = m.user_id
          JOIN course_groups cg ON cg.id = m.group_id
          LEFT JOIN minors mi ON mi.id = m.minor_id
-         ${statusFilter ? 'WHERE m.status = ?' : ''}
+         ${whereClause}
          ORDER BY m.created_at DESC, m.id DESC`
       )
-      .all(...(statusFilter ? [statusFilter] : []));
+      .all(...params);
 
     if (!rows.length) {
       return res.json({ dossiers: [] });
@@ -1247,6 +1264,7 @@ router.put(
       throw new AppError(404, 'Dossier d’adhésion introuvable.');
     }
 
+    let reviewedDoc = null;
     if (documentId) {
       if (!['approved', 'rejected', 'pending'].includes(status)) {
         throw new AppError(400, "Statut de pièce invalide ('approved' ou 'rejected').");
@@ -1257,6 +1275,7 @@ router.put(
       if (!doc) {
         throw new AppError(404, 'Pièce justificative introuvable pour ce dossier.');
       }
+      reviewedDoc = doc;
 
       db.prepare(
         `UPDATE documents
@@ -1268,7 +1287,31 @@ router.put(
       const allDocs = db
         .prepare('SELECT doc_type, status FROM documents WHERE membership_id = ?')
         .all(membershipId);
-      const requiredTypes = ['reglement', 'droit_image', 'rc', 'medical', 'photo'];
+      const requiredTypes = ['reglement', 'rc', 'photo'];
+      let healthRequiresMedical = false;
+      if (membership.health_questionnaire_json) {
+        try {
+          const parsedHealth = JSON.parse(membership.health_questionnaire_json);
+          const values = Array.isArray(parsedHealth)
+            ? parsedHealth
+            : parsedHealth && typeof parsedHealth === 'object'
+            ? Object.values(parsedHealth)
+            : [];
+          healthRequiresMedical = values.some(
+            (v) => v === true || String(v || '').trim().toLowerCase() === 'oui'
+          );
+        } catch {
+          healthRequiresMedical = false;
+        }
+      }
+      if (
+        membership.is_adult_practitioner ||
+        membership.medical_cert_required ||
+        healthRequiresMedical
+      ) {
+        requiredTypes.push('medical');
+      }
+
       const approvedTypes = new Set(
         allDocs.filter((d) => d.status === 'approved').map((d) => d.doc_type)
       );
@@ -1277,15 +1320,21 @@ router.put(
       if (status === 'rejected' && membership.status === 'pending_payment') {
         db.prepare("UPDATE memberships SET status = 'pending_docs' WHERE id = ?").run(membershipId);
       } else if (hasAllRequired && membership.status === 'pending_docs') {
-        const nextStatus =
-          membership.paid_at || membership.final_price_cents === 0 ? 'active' : 'pending_payment';
+        const isPaidOrAuthorized =
+          Boolean(membership.paid_at) ||
+          membership.final_price_cents === 0 ||
+          membership.capture_status === 'authorized';
+        const nextStatus = isPaidOrAuthorized ? 'active' : 'pending_payment';
         db.prepare('UPDATE memberships SET status = ? WHERE id = ?').run(nextStatus, membershipId);
       }
     } else {
       let nextStatus = status;
       if (status === 'approved') {
-        nextStatus =
-          membership.paid_at || membership.final_price_cents === 0 ? 'active' : 'pending_payment';
+        const isPaidOrAuthorized =
+          Boolean(membership.paid_at) ||
+          membership.final_price_cents === 0 ||
+          membership.capture_status === 'authorized';
+        nextStatus = isPaidOrAuthorized ? 'active' : 'pending_payment';
         db.prepare(
           `UPDATE documents
            SET status = 'approved', reviewed_by = ?, reviewed_at = datetime('now')
@@ -1330,16 +1379,53 @@ router.put(
       )
       .all(membershipId);
 
-    await sendTransactionalEmail({
-      to: membership.email,
-      subject: `Mise à jour de votre dossier AMP - ${membership.group_name}`,
-      templateCode: 'dossier_review',
-      html: `<p>Bonjour ${membership.first_name},</p><p>Votre dossier pour <strong>${
-        membership.group_name
-      }</strong> a été mis à jour (statut : <strong>${updatedMembership.status}</strong>)${
-        reviewNote ? ` - Note : ${reviewNote}` : ''
-      }.</p>`,
-    });
+    if (reviewedDoc) {
+      if (status === 'rejected') {
+        await sendTransactionalEmail({
+          to: membership.email,
+          subject: `Pièce justificative refusée (${reviewedDoc.doc_type}) - ${membership.group_name}`,
+          templateCode: 'dossier_review',
+          html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>Votre document <strong>${escapeHtml(
+            reviewedDoc.doc_type
+          )}</strong> (${escapeHtml(reviewedDoc.original_name)}) pour le dossier <strong>${escapeHtml(
+            membership.group_name
+          )}</strong> a été refusé${reviewNote ? ` : ${escapeHtml(reviewNote)}` : ''}.</p>`,
+        });
+      } else if (
+        status === 'approved' &&
+        updatedMembership.status !== membership.status &&
+        ['pending_payment', 'active'].includes(updatedMembership.status)
+      ) {
+        await sendTransactionalEmail({
+          to: membership.email,
+          subject: `Dossier validé - ${membership.group_name}`,
+          templateCode: 'dossier_review',
+          html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>Toutes les pièces de votre dossier pour <strong>${escapeHtml(
+            membership.group_name
+          )}</strong> ont été validées (statut : <strong>${escapeHtml(
+            updatedMembership.status
+          )}</strong>)${reviewNote ? ` - Note : ${escapeHtml(reviewNote)}` : ''}.</p>`,
+        });
+      }
+    } else if (isMembershipCardEligible(updatedMembership)) {
+      await sendDeferredConfirmationWithCardIfReady(db, membershipId);
+    } else if (
+      updatedMembership.status === 'rejected' ||
+      updatedMembership.status === 'active' ||
+      updatedMembership.status === 'pending_payment' ||
+      updatedMembership.status !== membership.status
+    ) {
+      await sendTransactionalEmail({
+        to: membership.email,
+        subject: `Mise à jour de votre dossier AMP - ${membership.group_name}`,
+        templateCode: 'dossier_review',
+        html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>Votre dossier pour <strong>${escapeHtml(
+          membership.group_name
+        )}</strong> a été mis à jour (statut : <strong>${escapeHtml(
+          updatedMembership.status
+        )}</strong>)${reviewNote ? ` - Note : ${escapeHtml(reviewNote)}` : ''}.</p>`,
+      });
+    }
 
     res.json({
       dossier: {
@@ -1471,6 +1557,7 @@ router.post(
              paid_at = COALESCE(paid_at, datetime('now'))
          WHERE id = ?`
       ).run(membershipId);
+      incrementMembershipPromoUsage(membership);
     }
 
     const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membershipId);
@@ -1478,15 +1565,30 @@ router.post(
       notifyMemberSync(updated.user_id, { db, force: true });
     }
 
-    await sendTransactionalEmail({
-      to: membership.email,
-      subject: `Validation de votre paiement AMP - ${membership.group_name}`,
-      templateCode: 'membership_capture',
-      html:
-        action === 'cancel'
-          ? `<p>Bonjour ${membership.first_name},</p><p>L’empreinte bancaire pour votre dossier <strong>${membership.group_name}</strong> a été annulée sans débit.</p>`
-          : `<p>Bonjour ${membership.first_name},</p><p>Votre dossier <strong>${membership.group_name}</strong> a été validé. Le montant final prélevé sur votre empreinte bancaire est de <strong>${(amountToCapture / 100).toFixed(2)} €</strong>.</p>`,
-    });
+    if (action === 'cancel') {
+      await sendTransactionalEmail({
+        to: membership.email,
+        subject: `Annulation de votre empreinte bancaire AMP — ${membership.group_name}`,
+        templateCode: 'membership_capture',
+        html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>L’empreinte bancaire pour votre dossier <strong>${escapeHtml(
+          membership.group_name
+        )}</strong> a été annulée sans débit.</p>`,
+      });
+    } else {
+      const cardRes = await sendDeferredConfirmationWithCardIfReady(db, membershipId);
+      if (!cardRes?.sent) {
+        await sendTransactionalEmail({
+          to: membership.email,
+          subject: `Validation de votre paiement AMP — ${membership.group_name}`,
+          templateCode: 'membership_capture',
+          html: `<p>Bonjour ${escapeHtml(membership.first_name)},</p><p>Votre dossier <strong>${escapeHtml(
+            membership.group_name
+          )}</strong> a été validé. Le montant final prélevé sur votre empreinte bancaire est de <strong>${(
+            amountToCapture / 100
+          ).toFixed(2)} €</strong>.</p>`,
+        });
+      }
+    }
 
     res.json({
       ok: true,
@@ -3215,6 +3317,222 @@ router.delete(
   })
 );
 
+function escapeCsvCell(val) {
+  let str = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+router.get(
+  '/members/export',
+  requireRole('administrateur', 'president', 'secretaire', 'tresorier'),
+  (req, res) => {
+    const db = getDb();
+    const season = String(req.query.season || '').trim();
+    const groupId = req.query.group_id ? Number(req.query.group_id) : null;
+    const status = String(req.query.status || 'active').trim();
+    const category = String(req.query.category || 'all').trim();
+    const imageRights = String(req.query.image_rights || 'all').trim();
+    const sort = String(req.query.sort || 'name').trim();
+    const preset = String(req.query.preset || 'full').trim();
+    const preview = String(req.query.preview || '') === '1';
+
+    const where = ['1=1'];
+    const params = [];
+
+    if (season && season !== 'all') {
+      where.push('m.season = ?');
+      params.push(season);
+    }
+    if (groupId && Number.isInteger(groupId) && groupId > 0) {
+      where.push('m.group_id = ?');
+      params.push(groupId);
+    }
+    if (status && status !== 'all') {
+      where.push('m.status = ?');
+      params.push(status);
+    }
+    if (category === 'minor') {
+      where.push('(m.minor_id IS NOT NULL OR m.is_adult_practitioner = 0)');
+    } else if (category === 'adult') {
+      where.push('(m.minor_id IS NULL AND m.is_adult_practitioner = 1)');
+    }
+    if (imageRights === 'accepted') {
+      where.push('m.image_rights_accepted = 1');
+    } else if (imageRights === 'refused') {
+      where.push('m.image_rights_accepted = 0');
+    }
+
+    const lastNameExpr = "UPPER(COALESCE(mi.last_name, u.last_name, ''))";
+    const firstNameExpr = "COALESCE(mi.first_name, u.first_name, '')";
+    const dobExpr = "COALESCE(mi.birth_date, m.birth_date, u.birth_date, '')";
+
+    let orderBy = `${lastNameExpr} ASC, ${firstNameExpr} ASC`;
+    if (sort === 'group') {
+      orderBy = `cg.name ASC, ${lastNameExpr} ASC, ${firstNameExpr} ASC`;
+    } else if (sort === 'dob') {
+      orderBy = `${dobExpr} ASC, ${lastNameExpr} ASC`;
+    } else if (sort === 'created') {
+      orderBy = `m.created_at DESC, m.id DESC`;
+    }
+
+    const rows = db
+      .prepare(
+        `SELECT m.*,
+                u.email AS user_email, u.phone AS user_phone,
+                u.first_name AS user_first_name, u.last_name AS user_last_name, u.birth_date AS user_birth_date, u.gender AS user_gender,
+                mi.first_name AS minor_first_name, mi.last_name AS minor_last_name, mi.birth_date AS minor_birth_date, mi.gender AS minor_gender,
+                mi.emergency_contact_name AS minor_emergency_name, mi.emergency_contact_phone AS minor_emergency_phone, mi.emergency_contact_relationship AS minor_emergency_rel,
+                cg.name AS group_name
+         FROM memberships m
+         JOIN users u ON u.id = m.user_id
+         JOIN course_groups cg ON cg.id = m.group_id
+         LEFT JOIN minors mi ON mi.id = m.minor_id
+         WHERE ${where.join(' AND ')}
+         ORDER BY ${orderBy}`
+      )
+      .all(...params);
+
+    if (preview) {
+      return res.json({ count: rows.length });
+    }
+
+    const mapped = rows.map((r) => {
+      const isMinor = Boolean(r.minor_id || !r.is_adult_practitioner);
+      const lastName = (r.minor_id ? r.minor_last_name : r.user_last_name) || '';
+      const firstName = (r.minor_id ? r.minor_first_name : r.user_first_name) || '';
+      const birthDate = (r.minor_id ? r.minor_birth_date : r.birth_date || r.user_birth_date) || '';
+      const gender = (r.minor_id ? r.minor_gender : r.gender || r.user_gender) || '';
+      const emergencyName = r.emergency_contact_name || r.minor_emergency_name || '';
+      const emergencyPhone = r.emergency_contact_phone || r.minor_emergency_phone || '';
+      const emergencyRel = r.emergency_contact_relationship || r.minor_emergency_rel || '';
+      let hasHealthAlert = 'Non';
+      if (r.health_questionnaire_json) {
+        try {
+          const parsed = JSON.parse(r.health_questionnaire_json);
+          if (Array.isArray(parsed) && parsed.some((a) => String(a).toLowerCase() === 'oui' || a === true)) {
+            hasHealthAlert = 'Oui';
+          }
+        } catch {
+          // ignore
+        }
+      }
+      const aids = [r.pass_sport_code, r.promo_code].filter(Boolean).join(' + ');
+      const tshirt = r.include_tshirt ? `Oui${r.tshirt_size ? ` (${r.tshirt_size})` : ''}` : 'Non';
+
+      return {
+        id: r.id,
+        lastName: lastName.toUpperCase(),
+        firstName,
+        birthDate,
+        gender,
+        category: isMinor ? 'Mineur' : 'Majeur',
+        season: r.season || '',
+        groupName: r.group_name || '',
+        status: r.status || '',
+        email: r.user_email || '',
+        phone: r.user_phone || '',
+        emergencyName,
+        emergencyPhone,
+        emergencyRel,
+        imageRights: r.image_rights_accepted ? 'Oui' : 'Non',
+        hasHealthAlert,
+        aids,
+        tshirt,
+        paidEur: (Number(r.final_price_cents || 0) / 100).toFixed(2),
+      };
+    });
+
+    let headers;
+    let rowMapper;
+    if (preset === 'fpk') {
+      headers = ['Nom', 'Prénom', 'Date de naissance', 'Genre', 'E-mail', 'Téléphone', 'Groupe', 'Saison'];
+      rowMapper = (m) => [m.lastName, m.firstName, m.birthDate, m.gender, m.email, m.phone, m.groupName, m.season];
+    } else if (preset === 'coaching') {
+      headers = [
+        'Nom',
+        'Prénom',
+        'Groupe',
+        'Catégorie',
+        'Téléphone',
+        'Contact urgence',
+        'Tél urgence',
+        'Lien urgence',
+        'Alerte santé',
+        'Droit image',
+      ];
+      rowMapper = (m) => [
+        m.lastName,
+        m.firstName,
+        m.groupName,
+        m.category,
+        m.phone,
+        m.emergencyName,
+        m.emergencyPhone,
+        m.emergencyRel,
+        m.hasHealthAlert,
+        m.imageRights,
+      ];
+    } else {
+      headers = [
+        'ID Adhésion',
+        'Nom',
+        'Prénom',
+        'Date de naissance',
+        'Genre',
+        'Catégorie',
+        'Saison',
+        'Groupe',
+        'Statut',
+        'E-mail',
+        'Téléphone',
+        'Contact urgence',
+        'Tél urgence',
+        'Droit image',
+        'Alerte santé',
+        'Aides / Promo',
+        'T-shirt',
+        'Montant payé (€)',
+      ];
+      rowMapper = (m) => [
+        m.id,
+        m.lastName,
+        m.firstName,
+        m.birthDate,
+        m.gender,
+        m.category,
+        m.season,
+        m.groupName,
+        m.status,
+        m.email,
+        m.phone,
+        m.emergencyName,
+        m.emergencyPhone,
+        m.imageRights,
+        m.hasHealthAlert,
+        m.aids,
+        m.tshirt,
+        m.paidEur,
+      ];
+    }
+
+    const lines = [headers.map(escapeCsvCell).join(';')];
+    for (const item of mapped) {
+      lines.push(rowMapper(item).map(escapeCsvCell).join(';'));
+    }
+
+    const safeSeasonSlug = (season && season !== 'all' ? season : 'toutes-saisons').replace(/[^a-zA-Z0-9_-]/g, '');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="amp-adherents-${safeSeasonSlug}-${preset}.csv"`
+    );
+    res.send('\uFEFF' + lines.join('\n'));
+  }
+);
+
 router.get(
   '/finance/export',
   requireRole('administrateur', 'president', 'tresorier'),
@@ -3392,14 +3710,14 @@ router.post(
     const targetDocs = season
       ? db
           .prepare(
-            `SELECT d.id, d.file_path
+            `SELECT d.id, d.file_path, d.membership_id
              FROM documents d
              JOIN memberships m ON m.id = d.membership_id
              WHERE d.doc_type IN (${placeholders}) AND m.season = ?`
           )
           .all(...docTypes, season)
       : db
-          .prepare(`SELECT id, file_path FROM documents WHERE doc_type IN (${placeholders})`)
+          .prepare(`SELECT id, file_path, membership_id FROM documents WHERE doc_type IN (${placeholders})`)
           .all(...docTypes);
 
     let deletedFilesCount = 0;
@@ -3416,6 +3734,7 @@ router.post(
     }
 
     let purgedCount = 0;
+    let purgedHealthCount = 0;
     if (targetDocs.length > 0) {
       const delRes = db
         .prepare(
@@ -3423,11 +3742,24 @@ router.post(
         )
         .run(...targetDocs.map((d) => d.id));
       purgedCount = delRes.changes;
+
+      const purgedMembershipIds = [...new Set(targetDocs.map((d) => d.membership_id).filter(Boolean))];
+      if (purgedMembershipIds.length > 0) {
+        const healthRes = db
+          .prepare(
+            `UPDATE memberships SET health_questionnaire_json = NULL WHERE id IN (${purgedMembershipIds
+              .map(() => '?')
+              .join(',')}) AND health_questionnaire_json IS NOT NULL`
+          )
+          .run(...purgedMembershipIds);
+        purgedHealthCount = healthRes.changes;
+      }
     }
 
     res.json({
       purgedCount,
       deletedFilesCount,
+      purgedHealthCount,
       docTypes,
       season: season || 'all',
     });
@@ -3550,6 +3882,24 @@ router.post(
       promoCode,
     });
 
+    const duplicate = minorId === null
+      ? db
+          .prepare(
+            `SELECT id FROM memberships
+             WHERE user_id = ? AND minor_id IS NULL AND season = ? AND status != 'rejected'`
+          )
+          .get(user.id, season)
+      : db
+          .prepare(
+            `SELECT id FROM memberships
+             WHERE user_id = ? AND minor_id = ? AND season = ? AND status != 'rejected'`
+          )
+          .get(user.id, minorId, season);
+
+    if (duplicate) {
+      throw new AppError(409, 'Une adhésion existe déjà pour cette personne sur cette saison.');
+    }
+
     const info = db
       .prepare(
         `INSERT INTO memberships (
@@ -3612,7 +3962,7 @@ router.post(
         type: 'membership',
         entityId: membershipId,
         title: `Adhésion AMP ${season} - ${group.name}`,
-        description: 'Cotisation annuelle, assurance, licence FPK et t-shirt AMP inclus.',
+        description: 'Cotisation annuelle, assurance et licence FPK.',
         amountCents: pricing.final_price_cents,
         uiMode: 'hosted',
         customerEmail: user.email,

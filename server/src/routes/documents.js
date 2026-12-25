@@ -8,6 +8,7 @@ import { getDb } from '../db.js';
 import { authenticate, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { compressDocumentImageInPlace } from '../lib/images.js';
+import sharp from 'sharp';
 
 const router = Router();
 
@@ -138,6 +139,30 @@ router.post(
       db.prepare("UPDATE memberships SET status = 'pending_docs' WHERE id = ?").run(membershipId);
     }
 
+    // Use the registration photo as the member's default profile avatar if none is set yet
+    if (docType === 'photo' && !membership.minor_id) {
+      const owner = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(membership.user_id);
+      if (owner && !owner.avatar_url) {
+        try {
+          const avatarsDir = path.join(getConfig().uploadsDir, 'avatars');
+          fs.mkdirSync(avatarsDir, { recursive: true });
+          const avatarFilename = `${crypto.randomUUID()}.webp`;
+          const avatarPath = path.join(avatarsDir, avatarFilename);
+          await sharp(file.path)
+            .rotate()
+            .resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 82, effort: 4 })
+            .toFile(avatarPath);
+          db.prepare('UPDATE users SET avatar_url = ? WHERE id = ?').run(
+            `/api/public/avatars/${avatarFilename}`,
+            membership.user_id
+          );
+        } catch {
+          // Ignore if uploaded photo cannot be converted to avatar
+        }
+      }
+    }
+
     const doc = db
       .prepare(
         `SELECT id, membership_id, user_id, doc_type, original_name, status, review_note, reviewed_by, reviewed_at, created_at
@@ -177,7 +202,7 @@ router.get(
       throw new AppError(404, 'Fichier introuvable sur le disque.');
     }
 
-    const isPdf = path.extname(resolvedPath).toLowerCase() === '.pdf' || String(doc.mime_type || '').toLowerCase() === 'application/pdf';
+    const isPdf = path.extname(resolvedPath).toLowerCase() === '.pdf';
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader(
