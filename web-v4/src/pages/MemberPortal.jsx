@@ -1159,7 +1159,7 @@ export default function MemberPortal() {
                           </div>
                         ) : (
                           memberships.map((m) => {
-                            const statusMeta = STATUS_BADGE[m.status] || { label: m.status, cls: 'badge-neutral-light' };
+                            const statusMeta = MEMBERSHIP_STATUS_BADGE[m.status] || { label: m.status, cls: 'badge-neutral-light' };
                             const personName = m.minor_first_name
                               ? `${m.minor_first_name} ${m.minor_last_name} (Mineur)`
                               : `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || 'Adhérent';
