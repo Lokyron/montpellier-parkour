@@ -421,7 +421,7 @@ export default function MemberPortal() {
   const pendingDocsCount = useMemo(() => {
     let missingOrRejected = 0;
     for (const m of memberships) {
-      if (m.status === 'rejected') continue;
+      if (m.status === 'rejected' || m.status === 'draft') continue;
       const docMap = new Map((m.documents || []).map((d) => [d.doc_type, d]));
       for (const dt of getRequiredDocTypes(m)) {
         const doc = docMap.get(dt.key);
@@ -988,133 +988,223 @@ export default function MemberPortal() {
                     </div>
                   </div>
 
-                  <div className="grid grid-4">
-                    <div className="card card-dark">
-                      <div className="font-mono text-muted-dark" style={{ fontSize: '0.72rem' }}>
-                        ADHÉSIONS ACTIVES
+                  {(() => {
+                    const draftCount = memberships.filter((m) => m.status === 'draft').length;
+                    if (pendingDocsCount === 0 && draftCount === 0) return null;
+                    return (
+                      <div className="alert alert-warning flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+                        <div className="flex-row" style={{ gap: 10 }}>
+                          <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                          <span>
+                            <strong>Action requise :</strong>{' '}
+                            {draftCount > 0 && `${draftCount} dossier(s) en brouillon en attente de paiement`}
+                            {draftCount > 0 && pendingDocsCount > 0 && ' · '}
+                            {pendingDocsCount > 0 && `${pendingDocsCount} pièce(s) refusée(s) ou manquante(s) à déposer`}
+                            .
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => switchTab('membership')}
+                          className="btn btn-sm btn-primary"
+                        >
+                          <span>Gérer mes dossiers</span>
+                        </button>
                       </div>
-                      <div
-                        className="font-mono text-accent mt-1"
-                        style={{ fontSize: '2rem', fontWeight: 700 }}
-                      >
-                        {activeMemberships.length}
-                      </div>
-                      <div className="text-muted-dark" style={{ fontSize: '0.82rem' }}>
-                        sur {memberships.length} dossier(s)
-                      </div>
-                    </div>
+                    );
+                  })()}
 
-                    <div className="card card-offwhite">
-                      <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                        PIÈCES À FOURNIR
+                  <div className="workspace-kpi-grid">
+                    <button
+                      type="button"
+                      className="workspace-kpi"
+                      onClick={() => switchTab('membership')}
+                    >
+                      <div className="workspace-kpi__head">
+                        <span>Adhésions actives</span>
+                        <ShieldCheck size={16} className="text-accent" />
+                      </div>
+                      <div className="workspace-kpi__value">{activeMemberships.length}</div>
+                      <div className="workspace-kpi__sub">sur {memberships.length} dossier(s)</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="workspace-kpi"
+                      onClick={() => switchTab('membership')}
+                    >
+                      <div className="workspace-kpi__head">
+                        <span>Pièces à corriger</span>
+                        <FileCheck2 size={16} style={{ color: pendingDocsCount > 0 ? '#D97706' : '#059669' }} />
                       </div>
                       <div
-                        className="font-mono mt-1"
-                        style={{
-                          fontSize: '2rem',
-                          fontWeight: 700,
-                          color: pendingDocsCount > 0 ? '#D97706' : '#059669',
-                        }}
+                        className="workspace-kpi__value"
+                        style={{ color: pendingDocsCount > 0 ? '#D97706' : '#059669' }}
                       >
                         {pendingDocsCount}
                       </div>
-                      <div className="text-muted-light" style={{ fontSize: '0.82rem' }}>
-                        justificatif(s) manquant(s) ou refusé(s)
+                      <div className="workspace-kpi__sub">
+                        {pendingDocsCount > 0 ? 'justificatif(s) à remplacer' : 'tout est en ordre'}
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="card card-offwhite">
-                      <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                        MINEURS RATTACHÉS
+                    <button
+                      type="button"
+                      className="workspace-kpi"
+                      onClick={() => switchTab('calendar')}
+                    >
+                      <div className="workspace-kpi__head">
+                        <span>Prochain cours</span>
+                        <Calendar size={16} className="text-accent" />
                       </div>
-                      <div className="font-mono mt-1" style={{ fontSize: '2rem', fontWeight: 700 }}>
-                        {minors.length}
+                      <div className="workspace-kpi__value" style={{ fontSize: '1.15rem' }}>
+                        {nextSession ? `${nextSession.session_date} · ${nextSession.start_time}` : 'Aucun'}
                       </div>
-                      <div className="text-muted-light" style={{ fontSize: '0.82rem' }}>
-                        profil(s) enfant(s)
+                      <div className="workspace-kpi__sub">
+                        {nextSession ? nextSession.group_name : 'Voir le planning'}
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="card card-offwhite">
-                      <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                        INSCRIPTIONS QR &amp; COMMANDES
+                    <button
+                      type="button"
+                      className="workspace-kpi"
+                      onClick={() => switchTab('tickets')}
+                    >
+                      <div className="workspace-kpi__head">
+                        <span>Billets &amp; Commandes</span>
+                        <Ticket size={16} className="text-accent" />
                       </div>
-                      <div className="font-mono mt-1" style={{ fontSize: '2rem', fontWeight: 700 }}>
+                      <div className="workspace-kpi__value">
                         {tickets.length} / {orders.length}
                       </div>
-                      <div className="text-muted-light" style={{ fontSize: '0.82rem' }}>
-                        inscriptions / commandes
-                      </div>
-                    </div>
+                      <div className="workspace-kpi__sub">billets / commandes boutique</div>
+                    </button>
                   </div>
 
-                  {pendingDocsCount > 0 && (
-                    <div className="alert alert-info flex-between">
-                      <div className="flex-row">
-                        <AlertCircle size={18} className="text-accent-light" />
-                        <span>
-                          Vous avez <strong>{pendingDocsCount} pièce(s)</strong> à déposer ou
-                          corriger pour finaliser vos dossiers d’adhésion.
-                        </span>
+                  {/* Operational 2-column dashboard */}
+                  <div className="workspace-split">
+                    <div className="workspace-panel">
+                      <div className="workspace-panel__head">
+                        <h2 className="workspace-panel__title">
+                          <Calendar size={16} className="text-accent" />
+                          <span>Prochaines séances</span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => switchTab('calendar')}
+                          className="btn btn-sm btn-outline-light"
+                        >
+                          Tout le planning
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => switchTab('membership')}
-                        className="btn btn-sm btn-dark"
-                      >
-                        Déposer mes pièces
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Next Training Session */}
-                  <div className="card card-offwhite">
-                    <div className="flex-between mb-2">
-                      <div>
-                        <div className="eyebrow eyebrow--light">Prochaine séance</div>
-                        <h2 className="display-md mt-1">Point de rendez-vous &amp; Cours</h2>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => switchTab('calendar')}
-                        className="btn btn-sm btn-outline-light"
-                      >
-                        Tout le planning
-                      </button>
-                    </div>
-
-                    {nextSession ? (
-                      <div className="card card-dark mt-2">
-                        <div className="flex-between">
-                          <span className="badge badge-accent-dark">{nextSession.group_name}</span>
-                          <span className="badge badge-neutral-dark font-mono">
-                            {nextSession.location_type === 'indoor' ? 'Gymnase (Indoor)' : 'Extérieur (Tram)'}
-                          </span>
-                        </div>
-                        <h3 className="display-md mt-2" style={{ fontSize: '1.2rem' }}>
-                          {nextSession.title}
-                        </h3>
-                        <div className="grid grid-2 mt-2" style={{ gap: 10, fontSize: '0.9rem' }}>
-                          <div className="flex-row text-muted-dark">
-                            <Clock size={15} className="text-accent" />
-                            <span className="font-mono">
-                              {nextSession.session_date} • {nextSession.start_time}-{nextSession.end_time}
-                            </span>
+                      <div className="workspace-list">
+                        {sessions.filter((s) => (s.session_date || '').slice(0, 10) >= todayIso).length === 0 ? (
+                          <div className="workspace-panel__body text-muted-light" style={{ fontSize: '0.9rem' }}>
+                            Aucune séance planifiée prochainement.
                           </div>
-                          <div className="flex-row text-muted-dark">
-                            <MapPin size={15} className="text-accent" />
-                            <span>{nextSession.meeting_point}</span>
-                          </div>
-                        </div>
-                        {nextSession.notes && (
-                          <p className="text-muted-dark mt-2" style={{ fontSize: '0.86rem', marginBottom: 0 }}>
-                            Note encadrant : {nextSession.notes}
-                          </p>
+                        ) : (
+                          sessions
+                            .filter((s) => (s.session_date || '').slice(0, 10) >= todayIso)
+                            .slice(0, 3)
+                            .map((s) => (
+                              <div key={s.id} className="workspace-row">
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="flex-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                                    <span className="badge badge-accent-light">{s.group_name}</span>
+                                    <span className="font-mono text-muted-light" style={{ fontSize: '0.78rem' }}>
+                                      {s.session_date} · {s.start_time}-{s.end_time}
+                                    </span>
+                                  </div>
+                                  <div style={{ fontWeight: 600, fontSize: '0.94rem', marginTop: 4 }}>
+                                    {s.title}
+                                  </div>
+                                  <div className="flex-row text-muted-light" style={{ gap: 6, fontSize: '0.8rem', marginTop: 2 }}>
+                                    <MapPin size={13} />
+                                    <span>{s.meeting_point}</span>
+                                  </div>
+                                </div>
+                                <span className="badge badge-neutral-light">
+                                  {s.location_type === 'indoor' ? 'Gymnase' : 'Extérieur'}
+                                </span>
+                              </div>
+                            ))
                         )}
                       </div>
-                    ) : (
-                      <p className="text-muted-light">Aucune séance planifiée prochainement.</p>
-                    )}
+                    </div>
+
+                    <div className="workspace-panel">
+                      <div className="workspace-panel__head">
+                        <h2 className="workspace-panel__title">
+                          <FileCheck2 size={16} className="text-accent" />
+                          <span>État des dossiers</span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => switchTab('membership')}
+                          className="btn btn-sm btn-outline-light"
+                        >
+                          Gérer
+                        </button>
+                      </div>
+                      <div className="workspace-list">
+                        {memberships.length === 0 ? (
+                          <div className="workspace-panel__body">
+                            <p className="text-muted-light" style={{ margin: '0 0 10px', fontSize: '0.9rem' }}>
+                              Aucun dossier d’adhésion pour le moment.
+                            </p>
+                            <Link to="/adhesion" className="btn btn-sm btn-primary">
+                              <Plus size={14} />
+                              <span>Démarrer une adhésion</span>
+                            </Link>
+                          </div>
+                        ) : (
+                          memberships.map((m) => {
+                            const statusMeta = STATUS_BADGE[m.status] || { label: m.status, cls: 'badge-neutral-light' };
+                            const personName = m.minor_first_name
+                              ? `${m.minor_first_name} ${m.minor_last_name} (Mineur)`
+                              : `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || 'Adhérent';
+                            const rejectedCount = (m.documents || []).filter((d) => d.status === 'rejected').length;
+                            return (
+                              <div key={m.id} className="workspace-row">
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontWeight: 600, fontSize: '0.92rem' }}>{personName}</div>
+                                  <div className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                                    {m.group_name} · Saison {m.season}
+                                  </div>
+                                  {rejectedCount > 0 && (
+                                    <div style={{ fontSize: '0.76rem', color: '#DC2626', fontWeight: 600, marginTop: 2 }}>
+                                      {rejectedCount} pièce(s) refusée(s) à remplacer
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="flex-row" style={{ gap: 8 }}>
+                                  <span className={`badge ${statusMeta.cls}`}>{statusMeta.label}</span>
+                                  {m.status === 'draft' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMembershipCheckout(m)}
+                                      disabled={checkoutBusyId === m.id}
+                                      className="btn btn-sm btn-primary"
+                                    >
+                                      Payer
+                                    </button>
+                                  )}
+                                  {rejectedCount > 0 && m.status !== 'draft' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => switchTab('membership')}
+                                      className="btn btn-sm btn-outline-light"
+                                    >
+                                      Corriger
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Personal Info Form */}
@@ -1673,24 +1763,35 @@ export default function MemberPortal() {
                                             </span>
                                           )}
 
-                                          <label
-                                            className="btn btn-sm btn-dark"
-                                            style={{ cursor: isUploading ? 'wait' : 'pointer' }}
-                                          >
-                                            <Upload size={12} />
-                                            <span>{isUploading ? 'Envoi...' : doc ? 'Remplacer' : 'Déposer'}</span>
-                                            <input
-                                              type="file"
-                                              accept=".pdf,.jpg,.jpeg,.png,.webp"
-                                              style={{ display: 'none' }}
-                                              disabled={isUploading}
-                                              onChange={(e) => {
-                                                const f = e.target.files?.[0];
-                                                if (f) handleUploadDoc(m.id, dt.key, f);
-                                                e.target.value = '';
-                                              }}
-                                            />
-                                          </label>
+                                          {!doc || doc.status === 'rejected' ? (
+                                            <label
+                                              className="btn btn-sm btn-dark"
+                                              style={{ cursor: isUploading ? 'wait' : 'pointer' }}
+                                            >
+                                              <Upload size={12} />
+                                              <span>{isUploading ? 'Envoi...' : doc ? 'Remplacer' : 'Déposer'}</span>
+                                              <input
+                                                type="file"
+                                                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                                style={{ display: 'none' }}
+                                                disabled={isUploading}
+                                                onChange={(e) => {
+                                                  const f = e.target.files?.[0];
+                                                  if (f) handleUploadDoc(m.id, dt.key, f);
+                                                  e.target.value = '';
+                                                }}
+                                              />
+                                            </label>
+                                          ) : (
+                                            <span
+                                              className="flex-row text-muted-light"
+                                              style={{ gap: 4, fontSize: '0.75rem' }}
+                                              title="Pièce verrouillée après dépôt"
+                                            >
+                                              <Lock size={12} />
+                                              <span>Verrouillée</span>
+                                            </span>
+                                          )}
                                         </div>
                                       </div>
                                     );
@@ -1701,7 +1802,8 @@ export default function MemberPortal() {
 
                             {/* Card Footer Actions */}
                             {(m.capture_status === 'authorized' ||
-                              ((m.status === 'pending_payment' || m.status === 'pending_docs') &&
+                              m.status === 'draft' ||
+                              ((m.status === 'pending_payment' || (m.status === 'pending_docs' && !m.paid_at)) &&
                                 Number(m.final_price_cents) > 0) ||
                               (m.status === 'active' &&
                                 (Number(m.final_price_cents || 0) === 0 ||
@@ -1722,8 +1824,9 @@ export default function MemberPortal() {
                                     Empreinte validée — en attente de capture
                                   </span>
                                 ) : (
-                                  (m.status === 'pending_payment' || m.status === 'pending_docs') &&
-                                  Number(m.final_price_cents) > 0 && (
+                                  (m.status === 'draft' ||
+                                    ((m.status === 'pending_payment' || (m.status === 'pending_docs' && !m.paid_at)) &&
+                                      Number(m.final_price_cents) > 0)) && (
                                     <button
                                       type="button"
                                       disabled={checkoutBusyId === m.id}
@@ -1732,7 +1835,11 @@ export default function MemberPortal() {
                                     >
                                       <CreditCard size={14} />
                                       <span>
-                                        {checkoutBusyId === m.id ? 'Redirection...' : 'Régler maintenant'}
+                                        {checkoutBusyId === m.id
+                                          ? 'Redirection...'
+                                          : m.status === 'draft'
+                                          ? 'Finaliser le paiement'
+                                          : 'Régler maintenant'}
                                       </span>
                                     </button>
                                   )

@@ -1,11 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
+import { getConfig } from '../config.js';
 import { getDb, getSetting } from '../db.js';
 import { authenticate, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculateMembershipPricing } from '../lib/pricing.js';
 import { createCheckoutSession, fulfillCheckoutSession } from '../lib/stripe.js';
 import { validateGroupAgeEligibility } from '../lib/ageRules.js';
-import { escapeHtml, renderAmpEmailHtml, renderEmailNoticeBox, sendTransactionalEmail } from '../lib/brevo.js';
 import { generateMembershipCardPdf, isMembershipCardEligible } from '../lib/membershipCard.js';
 
 const router = Router();
@@ -242,19 +244,38 @@ router.post(
     const duplicate = minorId === null
       ? db
           .prepare(
-            `SELECT id FROM memberships
+            `SELECT id, status FROM memberships
              WHERE user_id = ? AND minor_id IS NULL AND season = ? AND status != 'rejected'`
           )
           .get(req.user.id, effectiveSeasonCheck)
       : db
           .prepare(
-            `SELECT id FROM memberships
+            `SELECT id, status FROM memberships
              WHERE user_id = ? AND minor_id = ? AND season = ? AND status != 'rejected'`
           )
           .get(req.user.id, minorId, effectiveSeasonCheck);
 
     if (duplicate) {
-      throw new AppError(409, 'Une adhésion existe déjà pour cette personne sur cette saison.');
+      if (duplicate.status === 'draft') {
+        const draftDocs = db
+          .prepare('SELECT file_path FROM documents WHERE membership_id = ?')
+          .all(duplicate.id);
+        const uploadsRoot = path.resolve(getConfig().uploadsDir);
+        for (const d of draftDocs) {
+          const filePath = path.resolve(uploadsRoot, path.basename(d.file_path));
+          if (filePath.startsWith(uploadsRoot + path.sep) && fs.existsSync(filePath)) {
+            try {
+              fs.unlinkSync(filePath);
+            } catch {
+              // Ignore cleanup errors
+            }
+          }
+        }
+        db.prepare('DELETE FROM documents WHERE membership_id = ?').run(duplicate.id);
+        db.prepare('DELETE FROM memberships WHERE id = ?').run(duplicate.id);
+      } else {
+        throw new AppError(409, 'Une adhésion existe déjà pour cette personne sur cette saison.');
+      }
     }
 
     const includeTshirt = parseBooleanFlag(req.body?.include_tshirt, false);
@@ -338,7 +359,7 @@ router.post(
            parent_relationship, emergency_contact_name, emergency_contact_phone,
            emergency_contact_relationship, health_questionnaire_json,
            include_tshirt, tshirt_size, selected_options_json
-         ) VALUES (?, ?, ?, ?, ?, ?, 'pending_docs', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.id,
@@ -388,38 +409,6 @@ router.post(
          WHERE m.id = ?`
       )
       .get(info.lastInsertRowid);
-
-    if (req.user?.email) {
-      const hasAidsOrHold = Boolean(passSportCode || promoCode || pricing.discount_cents > 0);
-      const holdEur = ((pricing.base_price_cents + pricing.stripe_fee_cents) / 100).toFixed(2).replace('.', ',');
-      const netEur = (pricing.final_price_cents / 100).toFixed(2).replace('.', ',');
-      await sendTransactionalEmail({
-        to: req.user.email,
-        subject: `Dossier pris en compte - ${group.name} (Saison ${effectiveSeason})`,
-        templateCode: 'membership_application',
-        html: renderAmpEmailHtml({
-          eyebrow: `Saison ${effectiveSeason}`,
-          title: 'Votre dossier est pris en compte et en cours de révision',
-          bodyHtml: `<p>Bonjour <strong>${escapeHtml(req.user.first_name || '')}</strong>,</p>
-<p>Nous vous confirmons que votre dossier d’adhésion pour le groupe <strong>${escapeHtml(
-            group.name
-          )}</strong> (saison ${escapeHtml(
-            effectiveSeason
-          )}) a bien été pris en compte et transmis à l’équipe de l’association pour révision.</p>
-${
-  hasAidsOrHold
-    ? renderEmailNoticeBox({
-        tone: 'info',
-        title: `Empreinte bancaire temporaire : ${holdEur} €`,
-        bodyHtml: `Une <strong>empreinte bancaire de ${holdEur} €</strong> est effectuée (sans débit immédiat) le temps que l’équipe de l’association vérifie vos pièces justificatives et vos aides éventuelles.<br/>Cette empreinte sera ensuite révisée et validée en fonction de vos justificatifs pour un prélèvement final de <strong>${netEur} €</strong>. Dès validation complète, vous recevrez votre confirmation d’inscription accompagnée de votre <strong>carte d’adhérent en PDF</strong>.`,
-      })
-    : `<p>Montant de l’adhésion : <strong>${netEur} €</strong>. Dès que vos pièces justificatives et votre règlement seront validés par l’équipe bénévole, vous recevrez votre confirmation d’inscription définitive accompagnée de votre <strong>carte d’adhérent nominative en PDF</strong>.</p>`
-}`,
-          ctaLabel: 'Suivre mon dossier',
-          ctaUrl: '/espace-membre',
-        }),
-      });
-    }
 
     res.status(201).json({
       membership: attachDocuments(db, [row])[0],
@@ -529,6 +518,7 @@ router.post(
       amountCents: holdAmountCents,
       captureMethod: hasAidToVerify ? 'manual' : 'automatic',
       customerEmail: req.user.email,
+      uiMode: 'hosted',
       successPath: `/espace-membre?payment=success&membership_id=${membership.id}`,
       cancelPath: `/espace-membre?payment=cancelled&membership_id=${membership.id}`,
     });

@@ -538,7 +538,7 @@ test('Minors CRUD, membership application, document upload, Stripe webhook signa
   const membership = applyRes.data.membership;
   assert.equal(membership.discount_cents, 6300);
   assert.equal(membership.final_price_cents, 11700);
-  assert.equal(membership.status, 'pending_docs');
+  assert.equal(membership.status, 'draft');
 
   // Upload medical certificate and reglement PDF
   const fdMedical = new FormData();
@@ -962,7 +962,7 @@ test('V3 demo accounts, membership fields on apply/get/admin dossiers, and SQLit
   assert.equal(myMemberships.data.memberships[0].birth_date, '1998-11-23');
   assert.deepEqual(myMemberships.data.memberships[0].health_questionnaire, questionnairePayload);
 
-  const dossiersRes = await superAdmin.request('GET', '/api/admin/dossiers');
+  const dossiersRes = await superAdmin.request('GET', '/api/admin/dossiers?status=draft');
   assert.equal(dossiersRes.status, 200);
   const adminDossier = dossiersRes.data.dossiers.find((d) => d.id === created.id);
   assert.ok(adminDossier);
@@ -2452,19 +2452,24 @@ test('Adhesion fixes: required docs without droit_image/conditional medical, hol
   assert.equal(applyRes.status, 201);
   const mId = applyRes.data.membership.id;
 
-  // Apply confirmation email logged in dry_run
-  const applyEmail = db
+  // No confirmation email before payment
+  const prePayEmail = db
     .prepare("SELECT * FROM email_logs WHERE recipient = ? AND template_code = 'membership_application' ORDER BY id DESC LIMIT 1")
     .get('fixes.member@example.com');
-  assert.ok(applyEmail);
-  assert.equal(applyEmail.status, 'dry_run');
+  assert.equal(prePayEmail, undefined);
 
-  // Checkout -> authorized hold
+  // Checkout -> authorized hold -> confirmation email logged
   const checkoutRes = await member.request('POST', `/api/memberships/${mId}/checkout`);
   assert.equal(checkoutRes.status, 200);
   await member.request('POST', '/api/payments/demo-confirm', {
     body: { type: 'membership', session_id: checkoutRes.data.sessionId, entity_id: mId },
   });
+
+  const applyEmail = db
+    .prepare("SELECT * FROM email_logs WHERE recipient = ? AND template_code = 'membership_application' ORDER BY id DESC LIMIT 1")
+    .get('fixes.member@example.com');
+  assert.ok(applyEmail);
+  assert.equal(applyEmail.status, 'dry_run');
 
   // Upload reglement, rc, photo (NO droit_image, NO medical since minor + all 'non')
   const uploadDoc = async (docType, filename) => {
@@ -2502,6 +2507,14 @@ test('Adhesion fixes: required docs without droit_image/conditional medical, hol
   assert.equal(rev1.data.dossier.status, 'pending_docs');
   assert.equal(countReviewEmails(), beforeEmails);
 
+  // Member cannot replace a pending document before admin rejects it
+  const blockedReplaceFd = new FormData();
+  blockedReplaceFd.append('membership_id', String(mId));
+  blockedReplaceFd.append('doc_type', 'rc');
+  blockedReplaceFd.append('file', new Blob([Buffer.from('%PDF-1.4 blocked')], { type: 'application/pdf' }), 'rc2.pdf');
+  const blockedReplaceRes = await member.request('POST', '/api/documents/upload', { formData: blockedReplaceFd });
+  assert.equal(blockedReplaceRes.status, 403);
+
   // Reject rc -> sends email naming doc_type 'rc'
   const revReject = await admin.request('PUT', `/api/admin/dossiers/${mId}/review`, {
     body: { document_id: rcId, status: 'rejected', review_note: 'Illisible' },
@@ -2512,6 +2525,10 @@ test('Adhesion fixes: required docs without droit_image/conditional medical, hol
     .prepare("SELECT * FROM email_logs WHERE recipient = ? AND template_code = 'dossier_review' ORDER BY id DESC LIMIT 1")
     .get('fixes.member@example.com');
   assert.ok(rejectEmail.subject.includes('rc'));
+
+  // Member CAN replace a rejected document
+  const allowedReplaceId = await uploadDoc('rc', 'rc-fixed.pdf');
+  assert.equal(allowedReplaceId, rcId);
 
   // Approve rc and photo -> all required docs approved -> status becomes 'active' (NOT 'pending_payment' since hold is authorized!) and sends 1 validation email
   await admin.request('PUT', `/api/admin/dossiers/${mId}/review`, {

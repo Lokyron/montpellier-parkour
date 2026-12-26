@@ -98,20 +98,29 @@ router.post(
       throw new AppError(404, 'Dossier d’adhésion introuvable.');
     }
 
+    const isStaff = userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire');
     if (
       membership.user_id !== req.user.id &&
-      !userHasAnyRole(req.user, 'administrateur', 'president', 'secretaire')
+      !isStaff
     ) {
       cleanupUploadedFile(file.path);
       throw new AppError(403, 'Accès refusé à ce dossier.');
     }
 
-    await compressDocumentImageInPlace(file, { maxDimension: 2400, quality: 82 });
-    const relativeFilename = path.basename(file.path);
-
     const existing = db
       .prepare('SELECT * FROM documents WHERE membership_id = ? AND doc_type = ?')
       .get(membershipId, docType);
+
+    if (existing && !isStaff && existing.status !== 'rejected') {
+      cleanupUploadedFile(file.path);
+      throw new AppError(
+        403,
+        'Ce document ne peut plus être modifié. Seule une pièce refusée par l’administration peut être remplacée.'
+      );
+    }
+
+    await compressDocumentImageInPlace(file, { maxDimension: 2400, quality: 82 });
+    const relativeFilename = path.basename(file.path);
 
     let documentId;
     if (existing) {
@@ -135,7 +144,7 @@ router.post(
       documentId = info.lastInsertRowid;
     }
 
-    if (membership.status === 'draft' || membership.status === 'rejected') {
+    if (membership.status === 'rejected') {
       db.prepare("UPDATE memberships SET status = 'pending_docs' WHERE id = ?").run(membershipId);
     }
 

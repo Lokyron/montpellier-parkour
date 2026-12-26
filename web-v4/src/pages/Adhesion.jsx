@@ -15,11 +15,9 @@ import {
   LogIn,
   AlertTriangle,
   Lock,
-  ShoppingBag,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { useCart } from '../context/CartContext';
 import { COURSE_GROUPS, INCLUDED_KIT, RELATIONSHIP_OPTIONS } from '../data/ampData';
 import { useSiteContent } from '../context/SiteContentContext';
 
@@ -65,7 +63,6 @@ export default function Adhesion() {
   const adh = content.adhesion || {};
   const [searchParams] = useSearchParams();
   const { isAuthenticated, user, register, refresh: refreshAuth } = useAuth();
-  const { addMembershipItem, openDrawer } = useCart();
 
   const explicitGroupParam = searchParams.get('group');
   const hasExplicitGroup = Boolean(explicitGroupParam);
@@ -655,32 +652,19 @@ export default function Adhesion() {
         }
       }
 
-      if (membershipId) {
-        const finalCents =
-          res?.pricing?.final_price_cents ??
-          res?.membership?.final_price_cents ??
-          Math.round(finalPrice * 100);
-        const holdCents =
-          discountEur > 0
-            ? Math.round(basePrice * 100) + stripeFeeCents
-            : finalCents;
-        const participantFullName =
-          `${participantFirstName} ${participantLastName}`.trim() ||
-          `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''}`.trim() ||
-          'Adhérent AMP';
-
-        addMembershipItem({
-          membershipId,
-          groupName: selectedGroup.title,
-          participantName: participantFullName,
-          finalPriceCents: finalCents,
-          holdAmountCents: holdCents,
-          promoCode: appliedCodesLabel,
-        });
-      }
-
       if (!isMinorParticipant) {
         await refreshAuth().catch(() => {});
+      }
+
+      if (membershipId) {
+        const checkoutRes = await api.post(`/api/memberships/${membershipId}/checkout`, {});
+        if (checkoutRes?.checkoutUrl) {
+          window.location.href = checkoutRes.checkoutUrl;
+          return;
+        }
+        setUploadedSummary(uploadedList);
+        setDossierCreated(checkoutRes?.membership || res?.dossier || res?.membership || { id: membershipId });
+        return;
       }
 
       setUploadedSummary(uploadedList);
@@ -939,11 +923,7 @@ export default function Adhesion() {
               </div>
 
               <div className="flex-row mt-3">
-                <button type="button" onClick={openDrawer} className="btn btn-primary">
-                  <ShoppingBag size={16} />
-                  <span>Payer maintenant ({finalPrice} €)</span>
-                </button>
-                <Link to="/espace-membre" className="btn btn-outline-light">
+                <Link to="/espace-membre" className="btn btn-primary">
                   <span>Suivre mon dossier dans l’Espace Membre</span>
                 </Link>
                 <Link to="/documents-et-rgpd" className="btn btn-outline-light">
@@ -1859,10 +1839,10 @@ export default function Adhesion() {
 
                 <button type="submit" disabled={submitting} className="btn btn-primary btn-lg">
                   {submitting
-                    ? 'Enregistrement et envoi des pièces...'
+                    ? 'Enregistrement et redirection vers le paiement...'
                     : discountEur > 0
-                    ? `Valider mon dossier (Empreinte ${basePrice} € → Net ${finalPrice} €)`
-                    : `Valider mon dossier (${finalPrice} €)`}
+                    ? `Valider et passer au paiement (Empreinte ${basePrice} € → Net ${finalPrice} €)`
+                    : `Valider et passer au paiement (${finalPrice} €)`}
                 </button>
               </form>
 

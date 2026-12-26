@@ -6,7 +6,7 @@ import { AppError } from '../middleware/error.js';
 import { incrementPromoUsage } from './pricing.js';
 import { escapeHtml, renderAmpEmailHtml, renderEmailNoticeBox, sendTransactionalEmail } from './brevo.js';
 import { notifyMemberSync } from './syncWebhook.js';
-import { sendDeferredConfirmationWithCardIfReady } from './membershipCard.js';
+import { areRequiredDocumentsApproved, sendDeferredConfirmationWithCardIfReady } from './membershipCard.js';
 
 export function isStripeConfigured() {
   const { stripeSecretKey } = getConfig();
@@ -230,6 +230,51 @@ export function incrementMembershipPromoUsage(membership) {
     incrementPromoUsage(code);
   }
 }
+
+function buildMembershipApplicationEmail(db, membership, { hasHold = false } = {}) {
+  const user = db
+    .prepare('SELECT email, first_name FROM users WHERE id = ?')
+    .get(membership.user_id);
+  const group = db
+    .prepare('SELECT name FROM course_groups WHERE id = ?')
+    .get(membership.group_id);
+  if (!user?.email) return null;
+
+  const groupName = group?.name || 'Cours AMP';
+  const season = membership.season || '';
+  const holdEur = ((Number(membership.base_price_cents || 0) + Number(membership.stripe_fee_cents || 0)) / 100)
+    .toFixed(2)
+    .replace('.', ',');
+  const netEur = (Number(membership.final_price_cents || 0) / 100).toFixed(2).replace('.', ',');
+
+  return {
+    to: user.email,
+    subject: `Dossier pris en compte - ${groupName} (Saison ${season})`,
+    templateCode: 'membership_application',
+    html: renderAmpEmailHtml({
+      eyebrow: `Saison ${season}`,
+      title: 'Votre dossier est pris en compte et en cours de révision',
+      bodyHtml: `<p>Bonjour <strong>${escapeHtml(user.first_name || '')}</strong>,</p>
+<p>Nous vous confirmons que votre dossier d’adhésion pour le groupe <strong>${escapeHtml(
+        groupName
+      )}</strong> (saison ${escapeHtml(
+        season
+      )}) a bien été pris en compte et transmis à l’équipe de l’association pour révision.</p>
+${
+  hasHold
+    ? renderEmailNoticeBox({
+        tone: 'info',
+        title: `Empreinte bancaire temporaire : ${holdEur} €`,
+        bodyHtml: `Une <strong>empreinte bancaire de ${holdEur} €</strong> est effectuée (sans débit immédiat) le temps que l’équipe de l’association vérifie vos pièces justificatives et vos aides éventuelles.<br/>Cette empreinte sera ensuite révisée et validée en fonction de vos justificatifs pour un prélèvement final de <strong>${netEur} €</strong>. Dès validation complète, vous recevrez votre confirmation d’inscription accompagnée de votre <strong>carte d’adhérent en PDF</strong>.`,
+      })
+    : `<p>Votre règlement de <strong>${netEur} €</strong> a bien été enregistré. Dès que vos pièces justificatives seront validées par l’équipe bénévole, vous recevrez votre confirmation d’inscription définitive accompagnée de votre <strong>carte d’adhérent nominative en PDF</strong>.</p>`
+}`,
+      ctaLabel: 'Suivre mon dossier',
+      ctaUrl: '/espace-membre',
+    }),
+  };
+}
+
 /**
  * Idempotently fulfill a completed payment (membership, shop order, or event ticket).
  */
@@ -265,22 +310,41 @@ export async function fulfillCheckoutSession({ type, entityId, sessionId, paymen
         ).run(piId, sessionId || null, membership.id);
 
         const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membership.id);
+        if (membership.status === 'draft') {
+          emailJob = buildMembershipApplicationEmail(db, updated, { hasHold: true });
+        }
         result = { alreadyProcessed: false, type, membership: updated, holdAuthorized: true };
         return;
       }
 
+      const docsApproved =
+        membership.status === 'pending_payment'
+          ? true
+          : areRequiredDocumentsApproved(db, membership);
+      const nextStatus = docsApproved ? 'active' : 'pending_docs';
+
       db.prepare(
         `UPDATE memberships
-         SET status = 'active',
+         SET status = ?,
              paid_at = COALESCE(paid_at, datetime('now')),
              stripe_session_id = COALESCE(stripe_session_id, ?)
          WHERE id = ?`
-      ).run(sessionId || null, membership.id);
+      ).run(nextStatus, sessionId || null, membership.id);
 
-      incrementMembershipPromoUsage(membership);
+      if (nextStatus === 'active') {
+        incrementMembershipPromoUsage(membership);
+      }
 
       const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membership.id);
-      result = { alreadyProcessed: false, type, membership: updated, sendCardConfirmation: true };
+      if (nextStatus === 'pending_docs' && membership.status === 'draft') {
+        emailJob = buildMembershipApplicationEmail(db, updated, { hasHold: false });
+      }
+      result = {
+        alreadyProcessed: false,
+        type,
+        membership: updated,
+        sendCardConfirmation: nextStatus === 'active',
+      };
       return;
     }
 

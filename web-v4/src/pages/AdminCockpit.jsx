@@ -2073,7 +2073,7 @@ export default function AdminCockpit() {
           }
         }
         const pendingDossiersList = dossiers.filter((d) =>
-          ['draft', 'pending_docs', 'pending_payment'].includes(d.status)
+          ['pending_docs', 'pending_payment'].includes(d.status)
         );
         const todayIso = toLocalIso(new Date());
         const upcomingAgenda = calendarItems
@@ -2097,14 +2097,37 @@ export default function AdminCockpit() {
           .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
           .slice(0, 6);
 
+  const authorizedHoldsCount = dossiers.filter((d) => d.capture_status === 'authorized').length;
+
   return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            {authorizedHoldsCount > 0 && allowedTabs.some((t) => t.id === 'members') && (
+              <div className="alert alert-warning flex-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+                <div className="flex-row" style={{ gap: 10 }}>
+                  <ShieldAlert size={18} style={{ flexShrink: 0 }} />
+                  <span>
+                    <strong>{authorizedHoldsCount} empreinte(s) bancaire(s) Stripe</strong> en attente de capture (validité max 7 jours).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('members');
+                    setMembersSubTab('dossiers');
+                    setSearchParams({ tab: 'members' }, { replace: true });
+                  }}
+                  className="btn btn-sm btn-primary"
+                >
+                  <span>Examiner et capturer</span>
+                </button>
+              </div>
+            )}
+
             {/* Top Executive KPI Strip (4 cartes cliquables) */}
-            <div className="grid grid-4" style={{ gap: 14 }}>
+            <div className="workspace-kpi-grid">
               <button
                 type="button"
-                className="card"
-                style={{ textAlign: 'left', cursor: 'pointer' }}
+                className="workspace-kpi"
                 onClick={() => {
                   if (allowedTabs.some((t) => t.id === 'members')) {
                     setActiveTab('members');
@@ -2113,21 +2136,17 @@ export default function AdminCockpit() {
                   }
                 }}
               >
-                <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                  ADHÉRENTS ACTIFS
+                <div className="workspace-kpi__head">
+                  <span>Adhérents actifs</span>
+                  <Users size={16} className="text-accent" />
                 </div>
-                <div className="font-mono mt-1" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
-                  {stats.active_memberships}
-                </div>
-                <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
-                  {stats.total_users} compte(s) inscrit(s)
-                </div>
+                <div className="workspace-kpi__value">{stats.active_memberships}</div>
+                <div className="workspace-kpi__sub">{stats.total_users} compte(s) inscrit(s)</div>
               </button>
 
               <button
                 type="button"
-                className="card card-dark"
-                style={{ textAlign: 'left', cursor: 'pointer' }}
+                className="workspace-kpi"
                 onClick={() => {
                   if (allowedTabs.some((t) => t.id === 'finance')) {
                     setActiveTab('finance');
@@ -2135,21 +2154,19 @@ export default function AdminCockpit() {
                   }
                 }}
               >
-                <div className="font-mono text-muted-dark" style={{ fontSize: '0.72rem' }}>
-                  RECETTES TOTALES
+                <div className="workspace-kpi__head">
+                  <span>Recettes totales</span>
+                  <BarChart3 size={16} className="text-accent" />
                 </div>
-                <div className="font-mono text-accent mt-1" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
+                <div className="workspace-kpi__value" style={{ color: 'var(--accent)' }}>
                   {formatEuros(stats.revenue?.total_cents)}
                 </div>
-                <div className="text-muted-dark font-mono" style={{ fontSize: '0.75rem' }}>
-                  Saison {stats.settings?.current_season}
-                </div>
+                <div className="workspace-kpi__sub">Saison {stats.settings?.current_season}</div>
               </button>
 
               <button
                 type="button"
-                className="card"
-                style={{ textAlign: 'left', cursor: 'pointer' }}
+                className="workspace-kpi"
                 onClick={() => {
                   if (allowedTabs.some((t) => t.id === 'members')) {
                     setActiveTab('members');
@@ -2158,28 +2175,31 @@ export default function AdminCockpit() {
                   }
                 }}
               >
-                <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                  À TRAITER (DOSSIERS / CMD)
+                <div className="workspace-kpi__head">
+                  <span>À traiter (Dossiers / Cmd)</span>
+                  <FileCheck2
+                    size={16}
+                    style={{
+                      color: stats.pending_dossiers + actionableOrders.length > 0 ? '#D97706' : '#059669',
+                    }}
+                  />
                 </div>
                 <div
-                  className="font-mono mt-1"
+                  className="workspace-kpi__value"
                   style={{
-                    fontSize: '1.75rem',
-                    fontWeight: 700,
                     color: stats.pending_dossiers + actionableOrders.length > 0 ? '#D97706' : '#059669',
                   }}
                 >
                   {stats.pending_dossiers + actionableOrders.length}
                 </div>
-                <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
+                <div className="workspace-kpi__sub">
                   {stats.pending_dossiers} dossier(s) · {actionableOrders.length} commande(s)
                 </div>
               </button>
 
               <button
                 type="button"
-                className="card"
-                style={{ textAlign: 'left', cursor: 'pointer' }}
+                className="workspace-kpi"
                 onClick={() => {
                   if (allowedTabs.some((t) => t.id === 'calendar')) {
                     setActiveTab('calendar');
@@ -2187,13 +2207,14 @@ export default function AdminCockpit() {
                   }
                 }}
               >
-                <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                  PROCHAINS RDV
+                <div className="workspace-kpi__head">
+                  <span>Prochains RDV</span>
+                  <Calendar size={16} className="text-accent" />
                 </div>
-                <div className="font-mono mt-1" style={{ fontSize: '1.75rem', fontWeight: 700 }}>
+                <div className="workspace-kpi__value">
                   {stats.upcoming_sessions_count + stats.active_events_count}
                 </div>
-                <div className="text-muted-light" style={{ fontSize: '0.8rem' }}>
+                <div className="workspace-kpi__sub">
                   {stats.upcoming_sessions_count} séance(s) · {stats.active_events_count} événement(s)
                 </div>
               </button>

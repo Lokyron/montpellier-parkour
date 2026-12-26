@@ -78,7 +78,7 @@ webhooksRouter.post(
         ).run(sessionId);
       } else if (type === 'membership' && sessionId) {
         db.prepare(
-          "UPDATE memberships SET stripe_session_id = NULL, capture_status = 'none' WHERE stripe_session_id = ? AND status = 'pending_payment'"
+          "UPDATE memberships SET stripe_session_id = NULL, capture_status = 'none' WHERE stripe_session_id = ? AND status IN ('draft', 'pending_payment')"
         ).run(sessionId);
       }
 

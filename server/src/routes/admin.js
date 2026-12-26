@@ -40,7 +40,7 @@ import {
 import { formatEventRow } from './events.js';
 import { generateRecurringDates } from '../lib/schoolHolidays.js';
 import { convertUploadedImageToWebp, isAcceptedDisplayImage } from '../lib/images.js';
-import { isMembershipCardEligible, sendDeferredConfirmationWithCardIfReady } from '../lib/membershipCard.js';
+import { areRequiredDocumentsApproved, isMembershipCardEligible, sendDeferredConfirmationWithCardIfReady } from '../lib/membershipCard.js';
 
 const router = Router();
 
@@ -184,7 +184,7 @@ router.get(
       .get().c;
     const pendingDossiers = db
       .prepare(
-        "SELECT COUNT(*) AS c FROM memberships WHERE status IN ('draft', 'pending_docs', 'pending_payment')"
+        "SELECT COUNT(*) AS c FROM memberships WHERE status IN ('pending_docs', 'pending_payment')"
       )
       .get().c;
 
@@ -1201,6 +1201,8 @@ router.get(
     if (statusFilter) {
       conditions.push('m.status = ?');
       params.push(statusFilter);
+    } else {
+      conditions.push("m.status != 'draft'");
     }
     if (seasonFilter) {
       conditions.push('m.season = ?');
@@ -1299,40 +1301,9 @@ router.put(
       ).run(status, reviewNote, req.user.id, documentId);
 
       // Automatically evaluate dossier completeness
-      const allDocs = db
-        .prepare('SELECT doc_type, status FROM documents WHERE membership_id = ?')
-        .all(membershipId);
-      const requiredTypes = ['reglement', 'rc', 'photo'];
-      let healthRequiresMedical = false;
-      if (membership.health_questionnaire_json) {
-        try {
-          const parsedHealth = JSON.parse(membership.health_questionnaire_json);
-          const values = Array.isArray(parsedHealth)
-            ? parsedHealth
-            : parsedHealth && typeof parsedHealth === 'object'
-            ? Object.values(parsedHealth)
-            : [];
-          healthRequiresMedical = values.some(
-            (v) => v === true || String(v || '').trim().toLowerCase() === 'oui'
-          );
-        } catch {
-          healthRequiresMedical = false;
-        }
-      }
-      if (
-        membership.is_adult_practitioner ||
-        membership.medical_cert_required ||
-        healthRequiresMedical
-      ) {
-        requiredTypes.push('medical');
-      }
+      const hasAllRequired = areRequiredDocumentsApproved(db, membership);
 
-      const approvedTypes = new Set(
-        allDocs.filter((d) => d.status === 'approved').map((d) => d.doc_type)
-      );
-      const hasAllRequired = requiredTypes.every((t) => approvedTypes.has(t));
-
-      if (status === 'rejected' && membership.status === 'pending_payment') {
+      if (status === 'rejected' && (membership.status === 'pending_payment' || membership.status === 'active')) {
         db.prepare("UPDATE memberships SET status = 'pending_docs' WHERE id = ?").run(membershipId);
       } else if (hasAllRequired && membership.status === 'pending_docs') {
         const isPaidOrAuthorized =
@@ -1576,25 +1547,29 @@ router.post(
          SET capture_status = 'cancelled', status = 'rejected'
          WHERE id = ?`
       ).run(membershipId);
-    } else if (action === 'capture_full') {
-      db.prepare(
-        `UPDATE memberships
-         SET capture_status = 'captured',
-             discount_cents = 0,
-             final_price_cents = ?,
-             status = 'active',
-             paid_at = COALESCE(paid_at, datetime('now'))
-         WHERE id = ?`
-      ).run(amountToCapture, membershipId);
     } else {
-      db.prepare(
-        `UPDATE memberships
-         SET capture_status = 'captured',
-             status = 'active',
-             paid_at = COALESCE(paid_at, datetime('now'))
-         WHERE id = ?`
-      ).run(membershipId);
-      incrementMembershipPromoUsage(membership);
+      const docsApproved = areRequiredDocumentsApproved(db, membership);
+      const nextStatus = docsApproved ? 'active' : 'pending_docs';
+      if (action === 'capture_full') {
+        db.prepare(
+          `UPDATE memberships
+           SET capture_status = 'captured',
+               discount_cents = 0,
+               final_price_cents = ?,
+               status = ?,
+               paid_at = COALESCE(paid_at, datetime('now'))
+           WHERE id = ?`
+        ).run(amountToCapture, nextStatus, membershipId);
+      } else {
+        db.prepare(
+          `UPDATE memberships
+           SET capture_status = 'captured',
+               status = ?,
+               paid_at = COALESCE(paid_at, datetime('now'))
+           WHERE id = ?`
+        ).run(nextStatus, membershipId);
+        incrementMembershipPromoUsage(membership);
+      }
     }
 
     const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(membershipId);

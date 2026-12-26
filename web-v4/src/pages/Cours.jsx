@@ -117,14 +117,10 @@ export default function Cours() {
   const [calcLevel, setCalcLevel] = useState('Débutant');
   const [calcPassSport, setCalcPassSport] = useState(false);
   const [calcCoupDePouce, setCalcCoupDePouce] = useState(false);
-  const [calcSelectedOptions, setCalcSelectedOptions] = useState([]);
   const [calcConfig, setCalcConfig] = useState({
     aid_reference_season: '2026-2027',
     pass_sport_amount_cents: 5000,
     coup_de_pouce_amount_cents: 5000,
-    options: [
-      { id: 'tshirt-amp', label: 'T-shirt officiel AMP', price_cents: 2000, has_sizes: true, active: true },
-    ],
   });
 
   useEffect(() => {
@@ -191,20 +187,11 @@ export default function Cours() {
     );
   }, [courseGroups, calcAge, calcLevel]);
 
-  const activeOptions = (calcConfig.options || []).filter((o) => o.active !== false);
-  const toggleCalcOption = (optId) => {
-    setCalcSelectedOptions((prev) =>
-      prev.includes(optId) ? prev.filter((id) => id !== optId) : [...prev, optId]
-    );
-  };
-
   const passSportEur = (Number(calcConfig.pass_sport_amount_cents) || 5000) / 100;
   const coupDePouceEur = (Number(calcConfig.coup_de_pouce_amount_cents) || 5000) / 100;
   const calcBase = calcGroup.priceEur;
-  const calcOptionsList = activeOptions.filter((o) => calcSelectedOptions.includes(o.id));
-  const calcOptionsTotal = calcOptionsList.reduce((sum, o) => sum + (Number(o.price_cents) || 0) / 100, 0);
   const calcAidTotal = (calcPassSport ? passSportEur : 0) + (calcCoupDePouce ? coupDePouceEur : 0);
-  const calcNet = Math.max(0, calcBase + calcOptionsTotal - calcAidTotal);
+  const calcNet = Math.max(0, calcBase - calcAidTotal);
 
   return (
     <>
@@ -415,35 +402,6 @@ export default function Cours() {
                     </label>
                   </div>
                 </div>
-
-                {activeOptions.length > 0 && (
-                  <div>
-                    <div className="field-label mb-1">4. Options complémentaires</div>
-                    <div className="t4-calc-list">
-                      {activeOptions.map((opt) => {
-                        const optEur = (Number(opt.price_cents) || 0) / 100;
-                        const checked = calcSelectedOptions.includes(opt.id);
-                        return (
-                          <label key={opt.id} className={`t4-calc-row${checked ? ' is-checked' : ''}`}>
-                            <span className="t4-calc-row__left">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleCalcOption(opt.id)}
-                              />
-                              <span>
-                                <strong>{opt.label}</strong>
-                              </span>
-                            </span>
-                            <span className="font-mono text-accent-light" style={{ fontWeight: 700, fontSize: '0.86rem' }}>
-                              +{optEur} €
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
               </div>
 
               <div className="t4-calc-summary">
@@ -454,12 +412,6 @@ export default function Cours() {
                       <span className="text-muted-light">Cotisation {calcGroup.title}</span>
                       <span className="font-mono">{calcBase} €</span>
                     </div>
-                    {calcOptionsList.map((opt) => (
-                      <div key={opt.id} className="flex-between">
-                        <span className="text-muted-light">Option {opt.label}</span>
-                        <span className="font-mono">+{(Number(opt.price_cents) || 0) / 100} €</span>
-                      </div>
-                    ))}
                     {calcAidTotal > 0 && (
                       <div className="flex-between text-accent-light">
                         <span>Aides ({calcConfig.aid_reference_season || '2026-2027'})</span>
@@ -476,12 +428,12 @@ export default function Cours() {
                   </div>
                   {calcAidTotal > 0 && (
                     <p className="text-muted-light" style={{ fontSize: '0.78rem', margin: 0, lineHeight: 1.45 }}>
-                      Empreinte bancaire de {calcBase + calcOptionsTotal} € à l’inscription ; montant
+                      Empreinte bancaire de {calcBase} € à l’inscription ; montant
                       réduit validé sous 7 jours max après vérification.
                     </p>
                   )}
                   <Link
-                    to={`/adhesion?group=${calcGroup.id}${calcSelectedOptions.length > 0 ? `&options=${encodeURIComponent(calcSelectedOptions.join(','))}` : ''}`}
+                    to={`/adhesion?group=${calcGroup.id}`}
                     className="btn btn-primary"
                     style={{ width: '100%' }}
                   >

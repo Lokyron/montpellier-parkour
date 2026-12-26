@@ -51,6 +51,39 @@ export function isMembershipCardEligible(membership) {
   return false;
 }
 
+/**
+ * Checks whether all required documents for a membership are approved.
+ */
+export function areRequiredDocumentsApproved(db, membership) {
+  if (!membership) return false;
+  const requiredTypes = ['reglement', 'rc', 'photo'];
+  let healthRequiresMedical = false;
+  if (membership.health_questionnaire_json) {
+    try {
+      const parsed = JSON.parse(membership.health_questionnaire_json);
+      const values = Array.isArray(parsed) ? parsed : Object.values(parsed || {});
+      healthRequiresMedical = values.some(
+        (v) => v === true || String(v || '').trim().toLowerCase() === 'oui'
+      );
+    } catch {
+      healthRequiresMedical = false;
+    }
+  }
+  if (
+    membership.is_adult_practitioner ||
+    membership.medical_cert_required ||
+    healthRequiresMedical
+  ) {
+    requiredTypes.push('medical');
+  }
+
+  const approvedRows = db
+    .prepare("SELECT doc_type FROM documents WHERE membership_id = ? AND status = 'approved'")
+    .all(membership.id);
+  const approvedTypes = new Set(approvedRows.map((d) => d.doc_type));
+  return requiredTypes.every((t) => approvedTypes.has(t));
+}
+
 export function formatMemberCardNumber(membership) {
   const seasonYear = String(membership?.season || '2026').slice(0, 4) || '2026';
   return `AMP-${seasonYear}-${String(membership?.id || 0).padStart(4, '0')}`;
