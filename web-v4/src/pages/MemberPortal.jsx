@@ -23,6 +23,8 @@ import {
   Unlock,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Award,
   Camera,
   Mail,
@@ -124,6 +126,11 @@ export default function MemberPortal() {
   );
   const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(new Date()));
   const [groupFilter, setGroupFilter] = useState('all');
+  const [membershipSeasonFilter, setMembershipSeasonFilter] = useState('all');
+  const [membershipAgeFilter, setMembershipAgeFilter] = useState('all');
+  const [membershipGroupFilter, setMembershipGroupFilter] = useState('all');
+  const [membershipSort, setMembershipSort] = useState('season_desc');
+  const [expandedDocsIds, setExpandedDocsIds] = useState({});
   const [miniCalOpen, setMiniCalOpen] = useState(false);
   const [miniCalMonth, setMiniCalMonth] = useState(() => {
     const d = new Date();
@@ -501,6 +508,55 @@ export default function MemberPortal() {
     }
     return Array.from(map.values());
   }, [memberships]);
+
+  const membershipFilterOptions = useMemo(() => {
+    const seasons = [...new Set(memberships.map((m) => m.season).filter(Boolean))].sort((a, b) =>
+      String(b).localeCompare(String(a))
+    );
+    const ageCategories = [...new Set(memberships.map((m) => m.age_category).filter(Boolean))].sort();
+    const groups = [...new Set(memberships.map((m) => m.group_name).filter(Boolean))].sort((a, b) =>
+      String(a).localeCompare(String(b), 'fr')
+    );
+    return { seasons, ageCategories, groups };
+  }, [memberships]);
+
+  const filteredMemberships = useMemo(() => {
+    const list = memberships.filter((m) => {
+      if (membershipSeasonFilter !== 'all' && m.season !== membershipSeasonFilter) return false;
+      if (membershipAgeFilter !== 'all' && m.age_category !== membershipAgeFilter) return false;
+      if (membershipGroupFilter !== 'all' && m.group_name !== membershipGroupFilter) return false;
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (membershipSort === 'season_asc') {
+        return String(a.season || '').localeCompare(String(b.season || '')) || b.id - a.id;
+      }
+      if (membershipSort === 'group_asc') {
+        return String(a.group_name || '').localeCompare(String(b.group_name || ''), 'fr');
+      }
+      if (membershipSort === 'age_asc') {
+        return String(a.age_category || '').localeCompare(String(b.age_category || ''), 'fr');
+      }
+      if (membershipSort === 'person_asc') {
+        const nameA = a.minor_first_name
+          ? `${a.minor_first_name} ${a.minor_last_name}`
+          : `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''}`;
+        const nameB = b.minor_first_name
+          ? `${b.minor_first_name} ${b.minor_last_name}`
+          : `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''}`;
+        return nameA.localeCompare(nameB, 'fr');
+      }
+      return String(b.season || '').localeCompare(String(a.season || '')) || b.id - a.id;
+    });
+  }, [
+    memberships,
+    membershipSeasonFilter,
+    membershipAgeFilter,
+    membershipGroupFilter,
+    membershipSort,
+    user,
+  ]);
 
   const miniCalCells = useMemo(() => {
     const year = miniCalMonth.getFullYear();
@@ -1257,11 +1313,11 @@ export default function MemberPortal() {
               {/* TAB 3: DOSSIERS & DOCUMENTS */}
               {activeTab === 'membership' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                  <div className="flex-between">
+                  <div className="flex-between" style={{ flexWrap: 'wrap', gap: 12 }}>
                     <div>
                       <h2 className="display-md">Mon Adhésion &amp; Aides</h2>
                       <p className="text-muted-light" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
-                        Récapitulatif financier (tarif de base, Pass’Sport, Coup de Pouce, promo) et dépôt des 5 pièces.
+                        Vue synthétique de vos adhésions (titulaire et mineurs), aides appliquées et pièces justificatives.
                       </p>
                     </div>
                     <Link to="/adhesion" className="btn btn-sm btn-primary">
@@ -1270,6 +1326,98 @@ export default function MemberPortal() {
                     </Link>
                   </div>
 
+                  {memberships.length > 0 && (
+                    <div
+                      className="card card-offwhite"
+                      style={{
+                        padding: 14,
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                        alignItems: 'flex-end',
+                      }}
+                    >
+                      <label className="field" style={{ flex: '1 1 150px', margin: 0 }}>
+                        <span className="field-label" style={{ fontSize: '0.75rem' }}>Saison / Année</span>
+                        <select
+                          className="select"
+                          value={membershipSeasonFilter}
+                          onChange={(e) => setMembershipSeasonFilter(e.target.value)}
+                        >
+                          <option value="all">Toutes les saisons</option>
+                          {membershipFilterOptions.seasons.map((s) => (
+                            <option key={s} value={s}>
+                              Saison {s}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="field" style={{ flex: '1 1 150px', margin: 0 }}>
+                        <span className="field-label" style={{ fontSize: '0.75rem' }}>Tranche d’âge</span>
+                        <select
+                          className="select"
+                          value={membershipAgeFilter}
+                          onChange={(e) => setMembershipAgeFilter(e.target.value)}
+                        >
+                          <option value="all">Toutes les tranches</option>
+                          {membershipFilterOptions.ageCategories.map((ageCat) => (
+                            <option key={ageCat} value={ageCat}>
+                              {ageCat} ans
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="field" style={{ flex: '1 1 180px', margin: 0 }}>
+                        <span className="field-label" style={{ fontSize: '0.75rem' }}>Groupe</span>
+                        <select
+                          className="select"
+                          value={membershipGroupFilter}
+                          onChange={(e) => setMembershipGroupFilter(e.target.value)}
+                        >
+                          <option value="all">Tous les groupes</option>
+                          {membershipFilterOptions.groups.map((grp) => (
+                            <option key={grp} value={grp}>
+                              {grp}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="field" style={{ flex: '1 1 170px', margin: 0 }}>
+                        <span className="field-label" style={{ fontSize: '0.75rem' }}>Trier par</span>
+                        <select
+                          className="select"
+                          value={membershipSort}
+                          onChange={(e) => setMembershipSort(e.target.value)}
+                        >
+                          <option value="season_desc">Saison (récente → ancienne)</option>
+                          <option value="season_asc">Saison (ancienne → récente)</option>
+                          <option value="age_asc">Tranche d’âge</option>
+                          <option value="group_asc">Groupe (A → Z)</option>
+                          <option value="person_asc">Pratiquant (A → Z)</option>
+                        </select>
+                      </label>
+
+                      {(membershipSeasonFilter !== 'all' ||
+                        membershipAgeFilter !== 'all' ||
+                        membershipGroupFilter !== 'all') && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-light"
+                          onClick={() => {
+                            setMembershipSeasonFilter('all');
+                            setMembershipAgeFilter('all');
+                            setMembershipGroupFilter('all');
+                          }}
+                        >
+                          Réinitialiser
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {memberships.length === 0 ? (
                     <div className="card">
                       Vous n’avez pas encore de dossier d’adhésion.{' '}
@@ -1277,106 +1425,137 @@ export default function MemberPortal() {
                         Déposer une adhésion
                       </Link>
                     </div>
+                  ) : filteredMemberships.length === 0 ? (
+                    <div className="card card-offwhite">
+                      Aucune adhésion ne correspond aux filtres sélectionnés.
+                    </div>
                   ) : (
-                    memberships.map((m) => {
-                      const badge = MEMBERSHIP_STATUS_BADGE[m.status] || {
-                        cls: 'badge-neutral-light',
-                        label: m.status,
-                      };
-                      const personName = m.minor_first_name
-                        ? `${m.minor_first_name} ${m.minor_last_name} (Mineur)`
-                        : `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''} (Titulaire)`;
-                      const docMap = new Map((m.documents || []).map((d) => [d.doc_type, d]));
-                      const basePrice = m.base_price_cents ?? m.final_price_cents ?? 0;
-                      const discountCents = m.discount_cents || 0;
-                      const hasAids =
-                        discountCents > 0 ||
-                        Boolean(m.pass_sport_code) ||
-                        Boolean(m.promo_code) ||
-                        Boolean(m.coup_de_pouce);
+                    <div className="grid grid-2" style={{ gap: 16, alignItems: 'start' }}>
+                      {filteredMemberships.map((m) => {
+                        const badge = MEMBERSHIP_STATUS_BADGE[m.status] || {
+                          cls: 'badge-neutral-light',
+                          label: m.status,
+                        };
+                        const isMinor = Boolean(m.minor_first_name);
+                        const personName = isMinor
+                          ? `${m.minor_first_name} ${m.minor_last_name}`
+                          : `${user?.firstName || user?.first_name || ''} ${user?.lastName || user?.last_name || ''}`.trim();
+                        const requiredDocs = getRequiredDocTypes(m);
+                        const docMap = new Map((m.documents || []).map((d) => [d.doc_type, d]));
+                        const approvedCount = requiredDocs.filter(
+                          (dt) => docMap.get(dt.key)?.status === 'approved'
+                        ).length;
+                        const missingOrRejectedCount = requiredDocs.filter((dt) => {
+                          const doc = docMap.get(dt.key);
+                          return !doc || doc.status === 'rejected';
+                        }).length;
+                        const isDocsExpanded =
+                          expandedDocsIds[m.id] !== undefined
+                            ? expandedDocsIds[m.id]
+                            : missingOrRejectedCount > 0;
 
-                      return (
-                        <div key={m.id} className="card">
-                          <div className="flex-between">
-                            <div>
-                              <div className="flex-row">
-                                <span className="badge badge-neutral-light font-mono">
-                                  Saison {m.season}
-                                </span>
-                                <span className={`badge ${badge.cls}`}>{badge.label}</span>
-                              </div>
-                              <h3 className="display-md mt-2" style={{ fontSize: '1.2rem' }}>
-                                {m.group_name} - {personName}
-                              </h3>
-                            </div>
-                            <div style={{ textAlign: 'right' }}>
-                              <div className="font-mono text-muted-light" style={{ fontSize: '0.72rem' }}>
-                                MONTANT NET PAYÉ
-                              </div>
-                              <div className="font-mono" style={{ fontSize: '1.3rem', fontWeight: 700 }}>
-                                {formatEuros(m.final_price_cents)}
-                              </div>
-                              {m.capture_status === 'authorized' ? (
-                                <span className="badge badge-accent-light mt-1">
-                                  Empreinte validée — en attente de capture
-                                </span>
-                              ) : (
-                                (m.status === 'pending_payment' || m.status === 'pending_docs') &&
-                                Number(m.final_price_cents) > 0 && (
-                                  <button
-                                    type="button"
-                                    disabled={checkoutBusyId === m.id}
-                                    onClick={() => handleMembershipCheckout(m)}
-                                    className="btn btn-primary btn-sm mt-1"
-                                  >
-                                    <CreditCard size={14} />
-                                    <span>
-                                      {checkoutBusyId === m.id ? 'Redirection...' : 'Régler maintenant'}
-                                    </span>
-                                  </button>
-                                )
-                              )}
-                              {m.status === 'active' &&
-                                (Number(m.final_price_cents || 0) === 0 ||
-                                  m.capture_status === 'captured' ||
-                                  (m.paid_at && m.capture_status !== 'authorized')) && (
-                                  <a
-                                    href={`/api/memberships/${m.id}/card`}
-                                    download
-                                    className="btn btn-outline-light btn-sm mt-1"
-                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                                  >
-                                    <Download size={14} />
-                                    <span>Carte d’adhérent (PDF)</span>
-                                  </a>
-                                )}
-                            </div>
-                          </div>
+                        const basePrice = m.base_price_cents ?? m.final_price_cents ?? 0;
+                        const discountCents = m.discount_cents || 0;
+                        const hasAids =
+                          discountCents > 0 ||
+                          Boolean(m.pass_sport_code) ||
+                          Boolean(m.promo_code) ||
+                          Boolean(m.coup_de_pouce);
 
-                          {/* Financial & Aids Recap */}
-                          <div
-                            className="grid grid-3 mt-3"
+                        return (
+                          <article
+                            key={m.id}
+                            className="card accent-bar-top"
                             style={{
-                              gap: 12,
-                              padding: 14,
-                              backgroundColor: 'var(--bg-offwhite)',
-                              border: '1px solid var(--border-light)',
-                              borderRadius: 'var(--radius)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 14,
+                              padding: 18,
                             }}
                           >
-                            <div>
-                              <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
-                                TARIF DE BASE
+                            {/* Card Header: Badges + Person + Group */}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              <div className="flex-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                                <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                                  <span className="badge badge-neutral-light font-mono">
+                                    Saison {m.season}
+                                  </span>
+                                  {m.age_category && (
+                                    <span className="badge badge-neutral-light">
+                                      {m.age_category} ans
+                                    </span>
+                                  )}
+                                  <span className="badge badge-neutral-light">
+                                    {isMinor ? 'Mineur' : 'Titulaire'}
+                                  </span>
+                                </div>
+                                <span className={`badge ${badge.cls}`}>{badge.label}</span>
                               </div>
-                              <div className="font-mono" style={{ fontWeight: 700, marginTop: 4 }}>
-                                {formatEuros(basePrice)}
+
+                              <div>
+                                <h3 className="display-md" style={{ fontSize: '1.15rem', margin: 0 }}>
+                                  {personName || 'Adhérent'}
+                                </h3>
+                                <div
+                                  className="text-muted-light"
+                                  style={{ fontSize: '0.88rem', fontWeight: 600, marginTop: 2 }}
+                                >
+                                  {m.group_name}
+                                </div>
                               </div>
                             </div>
-                            <div>
-                              <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
-                                AIDES &amp; RÉDUCTIONS APPLIQUÉES
+
+                            {/* Financial & Aids Strip */}
+                            <div
+                              className="grid grid-3"
+                              style={{
+                                gap: 10,
+                                padding: 12,
+                                backgroundColor: 'var(--bg-offwhite)',
+                                border: '1px solid var(--border-light)',
+                                borderRadius: 'var(--radius)',
+                              }}
+                            >
+                              <div>
+                                <div className="font-mono text-muted-light" style={{ fontSize: '0.68rem' }}>
+                                  TARIF DE BASE
+                                </div>
+                                <div className="font-mono" style={{ fontWeight: 700, fontSize: '0.95rem', marginTop: 2 }}>
+                                  {formatEuros(basePrice)}
+                                </div>
                               </div>
-                              <div className="flex-row mt-1" style={{ gap: 6 }}>
+                              <div>
+                                <div className="font-mono text-muted-light" style={{ fontSize: '0.68rem' }}>
+                                  AIDES / RÉDUC.
+                                </div>
+                                <div
+                                  className="font-mono"
+                                  style={{
+                                    fontWeight: 700,
+                                    fontSize: '0.95rem',
+                                    marginTop: 2,
+                                    color: discountCents > 0 ? '#059669' : undefined,
+                                  }}
+                                >
+                                  {discountCents > 0 ? `-${formatEuros(discountCents)}` : '0,00 €'}
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right' }}>
+                                <div className="font-mono text-muted-light" style={{ fontSize: '0.68rem' }}>
+                                  MONTANT NET
+                                </div>
+                                <div
+                                  className="font-mono text-accent-light"
+                                  style={{ fontWeight: 800, fontSize: '1.1rem', marginTop: 2 }}
+                                >
+                                  {formatEuros(m.final_price_cents)}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Aids Badges */}
+                            {hasAids && (
+                              <div className="flex-row" style={{ gap: 6, flexWrap: 'wrap' }}>
                                 {m.pass_sport_code && (
                                   <span className="badge badge-accent-light font-mono">
                                     <Award size={12} /> Pass’Sport ({m.pass_sport_code})
@@ -1392,114 +1571,192 @@ export default function MemberPortal() {
                                     Code {m.promo_code}
                                   </span>
                                 )}
-                                {!hasAids && (
-                                  <span className="text-muted-light" style={{ fontSize: '0.82rem' }}>
-                                    Aucune aide appliquée
-                                  </span>
-                                )}
                               </div>
-                            </div>
-                            <div>
-                              <div className="font-mono text-muted-light" style={{ fontSize: '0.7rem' }}>
-                                MONTANT DÉDUIT
-                              </div>
-                              <div
-                                className="font-mono"
+                            )}
+
+                            {/* Documents Toggle Header */}
+                            <div
+                              style={{
+                                borderTop: '1px solid var(--border-light)',
+                                paddingTop: 12,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 10,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedDocsIds((prev) => ({
+                                    ...prev,
+                                    [m.id]: !isDocsExpanded,
+                                  }))
+                                }
+                                className="flex-between"
                                 style={{
-                                  fontWeight: 700,
-                                  marginTop: 4,
-                                  color: discountCents > 0 ? 'var(--accent-on-light)' : undefined,
+                                  width: '100%',
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: 0,
+                                  cursor: 'pointer',
+                                  color: 'inherit',
+                                  textAlign: 'left',
                                 }}
                               >
-                                {discountCents > 0 ? `-${formatEuros(discountCents)}` : '0,00 €'}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div
-                            className="grid grid-2 mt-3"
-                            style={{ gap: 12, paddingTop: 16, borderTop: '1px solid var(--border-light)' }}
-                          >
-                            {getRequiredDocTypes(m).map((dt) => {
-                              const doc = docMap.get(dt.key);
-                              const docBadge = doc
-                                ? DOC_STATUS_BADGE[doc.status] || {
-                                    cls: 'badge-neutral-light',
-                                    label: doc.status,
-                                  }
-                                : null;
-                              const isUploading = uploadingKey === `${m.id}-${dt.key}`;
-
-                              return (
-                                <div
-                                  key={dt.key}
-                                  className="card card-light"
-                                  style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
-                                >
-                                  <div className="flex-between">
-                                    <strong style={{ fontSize: '0.9rem' }}>{dt.label}</strong>
-                                    {docBadge ? (
-                                      <span className={`badge ${docBadge.cls}`}>{docBadge.label}</span>
-                                    ) : (
-                                      <span className="badge badge-neutral-light">Non déposé</span>
-                                    )}
-                                  </div>
-
-                                  {doc?.review_note && (
-                                    <div
-                                      className="text-muted-light"
-                                      style={{
-                                        fontSize: '0.8rem',
-                                        color: doc.status === 'rejected' ? '#DC2626' : undefined,
-                                      }}
+                                <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+                                  Pièces justificatives ({approvedCount}/{requiredDocs.length} validées)
+                                  {missingOrRejectedCount > 0 && (
+                                    <span
+                                      className="badge badge-warning"
+                                      style={{ marginLeft: 8, fontSize: '0.7rem' }}
                                     >
-                                      Note : {doc.review_note}
-                                    </div>
+                                      {missingOrRejectedCount} à compléter
+                                    </span>
                                   )}
+                                </span>
+                                {isDocsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                              </button>
 
-                                  <div className="flex-between mt-1">
-                                    {doc?.file_url ? (
-                                      <a
-                                        href={doc.file_url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="btn btn-sm btn-outline-light"
+                              {isDocsExpanded && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                  {requiredDocs.map((dt) => {
+                                    const doc = docMap.get(dt.key);
+                                    const docBadge = doc
+                                      ? DOC_STATUS_BADGE[doc.status] || {
+                                          cls: 'badge-neutral-light',
+                                          label: doc.status,
+                                        }
+                                      : null;
+                                    const isUploading = uploadingKey === `${m.id}-${dt.key}`;
+
+                                    return (
+                                      <div
+                                        key={dt.key}
+                                        className="card card-light"
+                                        style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}
                                       >
-                                        <ExternalLink size={13} />
-                                        <span>Voir ({doc.original_name})</span>
-                                      </a>
-                                    ) : (
-                                      <span className="text-muted-light" style={{ fontSize: '0.8rem' }}>
-                                        Aucun fichier
-                                      </span>
-                                    )}
+                                        <div className="flex-between" style={{ gap: 8 }}>
+                                          <strong style={{ fontSize: '0.84rem' }}>{dt.label}</strong>
+                                          {docBadge ? (
+                                            <span className={`badge ${docBadge.cls}`}>{docBadge.label}</span>
+                                          ) : (
+                                            <span className="badge badge-neutral-light">Non déposé</span>
+                                          )}
+                                        </div>
 
-                                    <label
-                                      className="btn btn-sm btn-dark"
-                                      style={{ cursor: isUploading ? 'wait' : 'pointer' }}
-                                    >
-                                      <Upload size={13} />
-                                      <span>{isUploading ? 'Envoi...' : doc ? 'Remplacer' : 'Déposer'}</span>
-                                      <input
-                                        type="file"
-                                        accept=".pdf,.jpg,.jpeg,.png,.webp"
-                                        style={{ display: 'none' }}
-                                        disabled={isUploading}
-                                        onChange={(e) => {
-                                          const f = e.target.files?.[0];
-                                          if (f) handleUploadDoc(m.id, dt.key, f);
-                                          e.target.value = '';
-                                        }}
-                                      />
-                                    </label>
-                                  </div>
+                                        {doc?.review_note && (
+                                          <div
+                                            className="text-muted-light"
+                                            style={{
+                                              fontSize: '0.78rem',
+                                              color: doc.status === 'rejected' ? '#DC2626' : undefined,
+                                            }}
+                                          >
+                                            Note : {doc.review_note}
+                                          </div>
+                                        )}
+
+                                        <div className="flex-between" style={{ gap: 8 }}>
+                                          {doc?.file_url ? (
+                                            <a
+                                              href={doc.file_url}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="btn btn-sm btn-outline-light"
+                                            >
+                                              <ExternalLink size={12} />
+                                              <span>Voir</span>
+                                            </a>
+                                          ) : (
+                                            <span className="text-muted-light" style={{ fontSize: '0.78rem' }}>
+                                              Aucun fichier
+                                            </span>
+                                          )}
+
+                                          <label
+                                            className="btn btn-sm btn-dark"
+                                            style={{ cursor: isUploading ? 'wait' : 'pointer' }}
+                                          >
+                                            <Upload size={12} />
+                                            <span>{isUploading ? 'Envoi...' : doc ? 'Remplacer' : 'Déposer'}</span>
+                                            <input
+                                              type="file"
+                                              accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                              style={{ display: 'none' }}
+                                              disabled={isUploading}
+                                              onChange={(e) => {
+                                                const f = e.target.files?.[0];
+                                                if (f) handleUploadDoc(m.id, dt.key, f);
+                                                e.target.value = '';
+                                              }}
+                                            />
+                                          </label>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })
+                              )}
+                            </div>
+
+                            {/* Card Footer Actions */}
+                            {(m.capture_status === 'authorized' ||
+                              ((m.status === 'pending_payment' || m.status === 'pending_docs') &&
+                                Number(m.final_price_cents) > 0) ||
+                              (m.status === 'active' &&
+                                (Number(m.final_price_cents || 0) === 0 ||
+                                  m.capture_status === 'captured' ||
+                                  (m.paid_at && m.capture_status !== 'authorized')))) && (
+                              <div
+                                style={{
+                                  borderTop: '1px solid var(--border-light)',
+                                  paddingTop: 12,
+                                  display: 'flex',
+                                  justifyContent: 'flex-end',
+                                  gap: 8,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                {m.capture_status === 'authorized' ? (
+                                  <span className="badge badge-accent-light">
+                                    Empreinte validée — en attente de capture
+                                  </span>
+                                ) : (
+                                  (m.status === 'pending_payment' || m.status === 'pending_docs') &&
+                                  Number(m.final_price_cents) > 0 && (
+                                    <button
+                                      type="button"
+                                      disabled={checkoutBusyId === m.id}
+                                      onClick={() => handleMembershipCheckout(m)}
+                                      className="btn btn-primary btn-sm"
+                                    >
+                                      <CreditCard size={14} />
+                                      <span>
+                                        {checkoutBusyId === m.id ? 'Redirection...' : 'Régler maintenant'}
+                                      </span>
+                                    </button>
+                                  )
+                                )}
+                                {m.status === 'active' &&
+                                  (Number(m.final_price_cents || 0) === 0 ||
+                                    m.capture_status === 'captured' ||
+                                    (m.paid_at && m.capture_status !== 'authorized')) && (
+                                    <a
+                                      href={`/api/memberships/${m.id}/card`}
+                                      download
+                                      className="btn btn-outline-light btn-sm"
+                                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                                    >
+                                      <Download size={14} />
+                                      <span>Carte d’adhérent (PDF)</span>
+                                    </a>
+                                  )}
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               )}
