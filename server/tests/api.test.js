@@ -2628,3 +2628,161 @@ test('Adhesion fixes: required docs without droit_image/conditional medical, hol
   assert.ok(String(expCsv.headers['content-type']).includes('text/csv'));
   assert.ok(expCsv.bodyBuffer.toString('utf8').startsWith('\uFEFF"Nom";"Prénom"'));
 });
+
+test('Regression: legacy users.gender CHECK migration, memberships.review_note, group delete, inactive shop & checkin PATCH', async () => {
+  // 1. Verify legacy DB with CHECK(gender IN ('M','F','Autre')) is migrated cleanly in an isolated process
+  const legacyTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'amp-legacy-gender-'));
+  const legacyDbPath = path.join(legacyTmpDir, 'legacy.db');
+  const legacyDb = new Database(legacyDbPath);
+  legacyDb.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL,
+      phone TEXT,
+      birth_date TEXT,
+      gender TEXT CHECK(gender IN ('M','F','Autre') OR gender IS NULL),
+      role TEXT NOT NULL DEFAULT 'membre' CHECK(role IN ('administrateur','president','tresorier','secretaire','encadrant','membre')),
+      roles_json TEXT NOT NULL DEFAULT '["membre"]',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  legacyDb.close();
+
+  try {
+    const out = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { initDb, closeDb } from './src/db.js';
+         const db = initDb(${JSON.stringify(legacyDbPath)});
+         const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
+         closeDb();
+         if (sql.includes("CHECK(gender IN ('M','F','Autre')")) process.exit(1);
+         console.log('MIGRATED_OK');`,
+      ],
+      {
+        cwd: path.resolve(process.cwd()),
+        env: { ...process.env, DB_PATH: legacyDbPath, UPLOADS_DIR: path.join(legacyTmpDir, 'uploads') },
+        encoding: 'utf8',
+      }
+    );
+    assert.match(out, /MIGRATED_OK/);
+  } finally {
+    fs.rmSync(legacyTmpDir, { recursive: true, force: true });
+  }
+
+  // 2. Full app tests for profile gender, memberships.review_note, group delete, shop?all=1 & checkin PATCH
+  const db = getDb();
+
+  const admin = new TestClient();
+  const adminLogin = await admin.login('theo.caffin@gmail.com');
+  assert.equal(adminLogin.status, 200);
+
+  const member = new TestClient();
+  const reg = await member.request('POST', '/api/auth/register', {
+    body: {
+      email: 'reg.audit@example.com',
+      password: 'Password123!',
+      first_name: 'Audit',
+      last_name: 'User',
+    },
+  });
+  assert.equal(reg.status, 201);
+  const userId = reg.data.user.id;
+
+  // Profile gender update
+  const profRes = await member.request('PUT', '/api/auth/profile', {
+    body: {
+      first_name: 'Audit',
+      last_name: 'User',
+      gender: 'homme',
+    },
+  });
+  assert.equal(profRes.status, 200);
+  assert.equal(profRes.data.user.gender, 'homme');
+
+  // Create group, assign to user, then delete group (should null assigned_group_id and succeed)
+  const grpRes = await admin.request('POST', '/api/admin/course-groups', {
+    body: {
+      name: 'Groupe Temporaire Audit',
+      age_category: '15+',
+      level: 'tous',
+      annual_price_cents: 15000,
+      schedule_json: [{ day: 'Mercredi', start: '18:00', end: '19:30', location: 'Antigone' }],
+    },
+  });
+  assert.equal(grpRes.status, 201);
+  const tmpGroupId = grpRes.data.course_group.id;
+  db.prepare('UPDATE users SET assigned_group_id = ? WHERE id = ?').run(tmpGroupId, userId);
+
+  const delGrpRes = await admin.request('DELETE', `/api/admin/course-groups/${tmpGroupId}`);
+  assert.equal(delGrpRes.status, 200);
+  assert.equal(db.prepare('SELECT assigned_group_id FROM users WHERE id = ?').get(userId).assigned_group_id, null);
+
+  // Memberships review_note on delete & bulk change_group: null
+  const mainGrp = db.prepare('SELECT id FROM course_groups LIMIT 1').get();
+  const apply1 = await member.request('POST', '/api/memberships/apply', {
+    body: {
+      group_id: mainGrp.id,
+      is_adult_practitioner: true,
+      birth_date: '1995-05-05',
+      image_rights_accepted: true,
+    },
+  });
+  assert.equal(apply1.status, 201);
+  const mId1 = apply1.data.membership.id;
+
+  const delMemRes = await admin.request('DELETE', `/api/admin/members/${userId}/memberships/${mId1}`);
+  assert.equal(delMemRes.status, 200);
+  assert.equal(db.prepare('SELECT status, review_note FROM memberships WHERE id = ?').get(mId1).status, 'rejected');
+
+  const bulkRes = await admin.request('POST', '/api/admin/members/bulk', {
+    body: {
+      user_ids: [userId],
+      action: 'change_group',
+      group_id: null,
+    },
+  });
+  assert.equal(bulkRes.status, 200);
+
+  // Inactive shop product hidden publicly, visible with ?all=1 for staff
+  const prod = db.prepare('SELECT id FROM products LIMIT 1').get();
+  db.prepare('UPDATE products SET active = 0 WHERE id = ?').run(prod.id);
+  const pubProds = await member.request('GET', '/api/shop/products');
+  assert.equal(pubProds.status, 200);
+  assert.ok(!pubProds.data.products.some((p) => p.id === prod.id));
+
+  const staffProds = await admin.request('GET', '/api/shop/products?all=1');
+  assert.equal(staffProds.status, 200);
+  assert.ok(staffProds.data.products.some((p) => p.id === prod.id));
+
+  // Event registration & PATCH checkin
+  const evRes = await admin.request('POST', '/api/admin/events', {
+    body: {
+      title: 'Stage Test Patch Checkin',
+      event_type: 'stage',
+      start_date: '2027-07-01',
+      location: 'Antigone',
+      price_member_cents: 0,
+      price_non_member_cents: 0,
+    },
+  });
+  assert.equal(evRes.status, 201);
+  const evId = evRes.data.event.id;
+
+  const regEv = await member.request('POST', `/api/events/${evId}/register`, {
+    body: { participant_name: 'Audit User' },
+  });
+  assert.equal(regEv.status, 201);
+  const regId = regEv.data.registrations[0].id;
+
+  const patchIn = await admin.request('PATCH', `/api/events/${evId}/registrations/${regId}/checkin`, {
+    body: { checked_in: true },
+  });
+  assert.equal(patchIn.status, 200);
+  assert.ok(patchIn.data.registration.checked_in_at);
+});

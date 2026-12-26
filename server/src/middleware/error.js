@@ -52,6 +52,14 @@ export function errorHandler(err, req, res, _next) {
     return res.status(400).json({ error: 'Données invalides ou référence inexistante.' });
   }
 
+  if (typeof err?.type === 'string' && err.type.startsWith('Stripe')) {
+    console.error('[AMP Stripe Error]', err.type, err.message);
+    const status = err.type === 'StripeInvalidRequestError' || err.type === 'StripeCardError' ? 400 : 502;
+    return res.status(status).json({
+      error: err.message || 'Erreur lors de la communication avec le prestataire de paiement.',
+    });
+  }
+
   console.error('[AMP Error]', err);
   return res.status(500).json({ error: 'Erreur interne du serveur.' });
 }

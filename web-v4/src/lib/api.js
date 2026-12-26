@@ -47,6 +47,7 @@ export const api = {
   get: (path, options) => apiFetch(path, { method: 'GET', ...options }),
   post: (path, body, options) => apiFetch(path, { method: 'POST', body, ...options }),
   put: (path, body, options) => apiFetch(path, { method: 'PUT', body, ...options }),
+  patch: (path, body, options) => apiFetch(path, { method: 'PATCH', body, ...options }),
   del: (path, options) => apiFetch(path, { method: 'DELETE', ...options }),
   upload: (path, formData, options) => apiFetch(path, { method: 'POST', body: formData, ...options }),
 };

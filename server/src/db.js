@@ -206,6 +206,10 @@ const TABLE_COLUMN_MIGRATIONS = {
       name: 'emergency_contact_relationship',
       sql: 'ALTER TABLE memberships ADD COLUMN emergency_contact_relationship TEXT',
     },
+    {
+      name: 'review_note',
+      sql: 'ALTER TABLE memberships ADD COLUMN review_note TEXT',
+    },
   ],
   promo_codes: [
     {
@@ -518,7 +522,9 @@ function ensureSchemaMigrations(db) {
     .get();
   if (
     usersTable?.sql &&
-    (usersTable.sql.includes("'super_admin'") || usersTable.sql.includes("'tresoriere'"))
+    (usersTable.sql.includes("'super_admin'") ||
+      usersTable.sql.includes("'tresoriere'") ||
+      usersTable.sql.includes("CHECK(gender IN ('M','F','Autre')"))
   ) {
     const existingCols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
     const hasRolesJson = existingCols.has('roles_json');
@@ -538,7 +544,7 @@ function ensureSchemaMigrations(db) {
         last_name TEXT NOT NULL,
         phone TEXT,
         birth_date TEXT,
-        gender TEXT CHECK(gender IN ('M','F','Autre') OR gender IS NULL),
+        gender TEXT,
         role TEXT NOT NULL DEFAULT 'membre' CHECK(role IN ('administrateur','president','tresorier','secretaire','encadrant','membre')),
         roles_json TEXT NOT NULL DEFAULT '["membre"]',
         avatar_url TEXT,

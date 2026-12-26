@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getDb } from '../db.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, optionalAuth, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { calculatePricing, incrementPromoUsage } from '../lib/pricing.js';
 import { createCheckoutSession } from '../lib/stripe.js';
@@ -24,9 +24,13 @@ function parseProductGallery(p) {
   return list;
 }
 
-router.get('/products', (_req, res) => {
+router.get('/products', optionalAuth, (req, res) => {
   const db = getDb();
-  const products = db.prepare('SELECT * FROM products WHERE active = 1 ORDER BY id ASC').all();
+  const isStaff = userHasAnyRole(req.user, 'administrateur', 'president', 'tresorier', 'secretaire');
+  const showAll = isStaff && (req.query.all === '1' || req.query.all === 'true');
+  const products = db
+    .prepare(`SELECT * FROM products ${showAll ? '' : 'WHERE active = 1 '}ORDER BY id ASC`)
+    .all();
   const variants = db.prepare('SELECT * FROM product_variants ORDER BY id ASC').all();
 
   const map = new Map();

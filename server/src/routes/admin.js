@@ -3330,6 +3330,28 @@ router.delete(
         );
       }
 
+      const sessionsCount = db
+        .prepare('SELECT COUNT(*) AS c FROM planning_sessions WHERE group_id = ?')
+        .get(id).c;
+      if (sessionsCount > 0) {
+        throw new AppError(
+          409,
+          `Impossible de supprimer ce groupe de cours : ${sessionsCount} séance(s) de planning y sont rattachée(s).`
+        );
+      }
+
+      const eventsCount = db
+        .prepare('SELECT COUNT(*) AS c FROM events WHERE group_id = ?')
+        .get(id).c;
+      if (eventsCount > 0) {
+        throw new AppError(
+          409,
+          `Impossible de supprimer ce groupe de cours : ${eventsCount} événement(s) y sont rattaché(s).`
+        );
+      }
+
+      db.prepare('UPDATE users SET assigned_group_id = NULL WHERE assigned_group_id = ?').run(id);
+
       moveToTrash(db, {
         entityType: 'course_group',
         entityId: id,

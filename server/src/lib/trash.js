@@ -73,18 +73,27 @@ export function restoreFromTrash(db, trashId, adminUser) {
         ? db.prepare('SELECT id FROM users WHERE email = ?').get(u.email).id
         : u.id;
 
+      const minorIdMap = new Map();
       for (const m of snapshot.minors || []) {
+        const oldMinorId = m.id;
         const minorRow = { ...m, parent_user_id: restoredUserId };
         if (db.prepare('SELECT id FROM minors WHERE id = ?').get(minorRow.id)) {
           delete minorRow.id;
         }
-        insertRow(db, 'minors', minorRow);
+        const info = insertRow(db, 'minors', minorRow);
+        if (oldMinorId !== undefined && oldMinorId !== null) {
+          minorIdMap.set(oldMinorId, Number(info.lastInsertRowid));
+        }
       }
 
       for (const ms of snapshot.memberships || []) {
         const groupExists = db.prepare('SELECT id FROM course_groups WHERE id = ?').get(ms.group_id);
         if (!groupExists) continue;
-        const msRow = { ...ms, user_id: restoredUserId, minor_id: null };
+        const mappedMinorId =
+          ms.minor_id !== undefined && ms.minor_id !== null
+            ? (minorIdMap.get(ms.minor_id) ?? null)
+            : null;
+        const msRow = { ...ms, user_id: restoredUserId, minor_id: mappedMinorId };
         if (db.prepare('SELECT id FROM memberships WHERE id = ?').get(msRow.id)) {
           delete msRow.id;
         }

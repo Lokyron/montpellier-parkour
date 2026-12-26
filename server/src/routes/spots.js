@@ -5,7 +5,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { getConfig } from '../config.js';
 import { getDb } from '../db.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, requireRole, userHasAnyRole } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { moveToTrash } from '../lib/trash.js';
 import { convertUploadedImageToWebp, isAcceptedDisplayImage } from '../lib/images.js';
@@ -149,7 +149,7 @@ router.post(
       throw new AppError(400, 'Coordonnées GPS invalides.');
     }
 
-    const isStaff = STAFF_ROLES.includes(req.user.role);
+    const isStaff = userHasAnyRole(req.user, ...STAFF_ROLES);
     const status = isStaff ? 'approved' : 'pending';
     const db = getDb();
 

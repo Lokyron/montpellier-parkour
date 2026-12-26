@@ -727,7 +727,7 @@ export default function AdminCockpit() {
         setCalendarStats(calRes?.stats || null);
       } else if (tabId === 'shop') {
         const [prodRes, ordRes] = await Promise.all([
-          api.get('/api/shop/products'),
+          api.get('/api/shop/products?all=1'),
           api.get('/api/admin/orders'),
         ]);
         setProducts(prodRes?.products || []);

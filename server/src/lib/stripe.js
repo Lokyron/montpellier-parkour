@@ -53,6 +53,10 @@ export async function createCheckoutSession({
     };
   }
 
+  if (finalAmount > 0 && finalAmount < 50) {
+    throw new AppError(400, 'Le montant minimum pour un paiement par carte est de 0,50 €.');
+  }
+
   const returnUrl = `${publicUrl}${successPath}${
     successPath.includes('?') ? '&' : '?'
   }session_id={CHECKOUT_SESSION_ID}`;

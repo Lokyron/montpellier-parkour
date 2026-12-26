@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS memberships (
   emergency_contact_phone TEXT,
   emergency_contact_relationship TEXT,
   health_questionnaire_json TEXT,
+  review_note TEXT,
   stripe_session_id TEXT,
   paid_at TEXT,
   confirmation_card_sent_at TEXT,
