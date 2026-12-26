@@ -2724,7 +2724,7 @@ test('Regression: legacy users.gender CHECK migration, memberships.review_note, 
   assert.equal(db.prepare('SELECT assigned_group_id FROM users WHERE id = ?').get(userId).assigned_group_id, null);
 
   // Memberships review_note on delete & bulk change_group: null
-  const mainGrp = db.prepare('SELECT id FROM course_groups LIMIT 1').get();
+  const mainGrp = db.prepare("SELECT id FROM course_groups WHERE age_category = '15+' LIMIT 1").get();
   const apply1 = await member.request('POST', '/api/memberships/apply', {
     body: {
       group_id: mainGrp.id,
