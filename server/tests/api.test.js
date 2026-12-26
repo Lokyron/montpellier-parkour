@@ -2480,9 +2480,11 @@ test('Adhesion fixes: required docs without droit_image/conditional medical, hol
   const rcId = await uploadDoc('rc', 'rc.pdf');
   const photoId = await uploadDoc('photo', 'photo.pdf');
 
-  // Check documents/:id/file works without mime_type
+  // Check documents/:id/file works without mime_type and opens inline in a new tab
   const fileRes = await member.request('GET', `/api/documents/${regId}/file`);
   assert.equal(fileRes.status, 200);
+  assert.match(fileRes.headers['content-disposition'] || '', /^inline;/);
+  assert.equal(fileRes.headers['content-security-policy'], "default-src 'self'; object-src 'self'");
 
   // Count dossier_review emails before approving individual docs
   const countReviewEmails = () =>

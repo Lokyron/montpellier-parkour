@@ -204,10 +204,13 @@ router.get(
 
     const isPdf = path.extname(resolvedPath).toLowerCase() === '.pdf';
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader(
+      'Content-Security-Policy',
+      isPdf ? "default-src 'self'; object-src 'self'" : "default-src 'none'; sandbox"
+    );
     res.setHeader(
       'Content-Disposition',
-      `${isPdf ? 'attachment' : 'inline'}; filename="${encodeURIComponent(doc.original_name)}"`
+      `inline; filename="${encodeURIComponent(doc.original_name)}"`
     );
     res.sendFile(resolvedPath);
   })
